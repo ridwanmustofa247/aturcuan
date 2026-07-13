@@ -1,0 +1,188 @@
+const { PrismaClient } = require('@prisma/client');
+const bcrypt = require('bcryptjs');
+
+const prisma = new PrismaClient();
+
+const DEFAULT_EXPENSE_CATEGORIES = [
+  { name: 'Operasional', type: 'EXPENSE', icon: 'Building2', color: '#3b82f6' },
+  { name: 'Gaji & SDM', type: 'EXPENSE', icon: 'Users', color: '#8b5cf6' },
+  { name: 'Bahan Baku', type: 'EXPENSE', icon: 'Package', color: '#f59e0b' },
+  { name: 'Marketing', type: 'EXPENSE', icon: 'Megaphone', color: '#ec4899' },
+  { name: 'Pajak & Legal', type: 'EXPENSE', icon: 'FileText', color: '#ef4444' },
+  { name: 'Transportasi', type: 'EXPENSE', icon: 'Truck', color: '#06b6d4' },
+  { name: 'Lain-lain', type: 'EXPENSE', icon: 'MoreHorizontal', color: '#6b7280' },
+];
+
+const DEFAULT_INCOME_CATEGORIES = [
+  { name: 'Penjualan Produk', type: 'INCOME', icon: 'ShoppingBag', color: '#10b981' },
+  { name: 'Jasa / Layanan', type: 'INCOME', icon: 'Briefcase', color: '#14b8a6' },
+  { name: 'Investasi', type: 'INCOME', icon: 'TrendingUp', color: '#22c55e' },
+  { name: 'Pendapatan Lain', type: 'INCOME', icon: 'Plus', color: '#84cc16' },
+];
+
+const DEFAULT_ALLOCATION_CATEGORIES = [
+  { name: 'Operasional', color: '#3b82f6', icon: 'Building2', sortOrder: 0 },
+  { name: 'Gaji & SDM', color: '#8b5cf6', icon: 'Users', sortOrder: 1 },
+  { name: 'Bahan Baku', color: '#f59e0b', icon: 'Package', sortOrder: 2 },
+  { name: 'Tabungan', color: '#10b981', icon: 'PiggyBank', sortOrder: 3 },
+  { name: 'Lain-lain', color: '#6b7280', icon: 'MoreHorizontal', sortOrder: 4 },
+];
+
+const DEFAULT_ACCOUNTS = [
+  { name: 'Kas', type: 'CASH', initialBalance: 5000000, color: '#10b981' },
+  { name: 'Rekening Bank', type: 'BANK', initialBalance: 15000000, color: '#3b82f6' },
+];
+
+async function main() {
+  console.log('🌱 Seeding database...');
+
+  const hashedPassword = await bcrypt.hash('demo1234', 10);
+
+  const user = await prisma.user.upsert({
+    where: { email: 'demo@aturcuan.com' },
+    update: {},
+    create: {
+      email: 'demo@aturcuan.com',
+      password: hashedPassword,
+      name: 'Demo User',
+    },
+  });
+
+  const company = await prisma.company.create({
+    data: {
+      name: 'Toko Sejahtera',
+      address: 'Jl. Merdeka No. 123, Jakarta',
+      phone: '081234567890',
+      fiscalYearStart: 1,
+    },
+  });
+
+  await prisma.member.create({
+    data: {
+      userId: user.id,
+      companyId: company.id,
+      role: 'OWNER',
+    },
+  });
+
+  const allCategories = [...DEFAULT_INCOME_CATEGORIES, ...DEFAULT_EXPENSE_CATEGORIES];
+  const createdCategories = [];
+
+  for (const cat of allCategories) {
+    const created = await prisma.category.create({
+      data: { ...cat, companyId: company.id },
+    });
+    createdCategories.push(created);
+  }
+
+  const createdAllocationCategories = [];
+  for (const cat of DEFAULT_ALLOCATION_CATEGORIES) {
+    const created = await prisma.allocationCategory.create({
+      data: { ...cat, companyId: company.id },
+    });
+    createdAllocationCategories.push(created);
+  }
+
+  const createdAccounts = [];
+  for (const acc of DEFAULT_ACCOUNTS) {
+    const created = await prisma.account.create({
+      data: { ...acc, companyId: company.id },
+    });
+    createdAccounts.push(created);
+  }
+
+  const kasAccount = createdAccounts.find((a) => a.name === 'Kas');
+  const bankAccount = createdAccounts.find((a) => a.name === 'Rekening Bank');
+
+  const now = new Date();
+  const incomeCategories = createdCategories.filter((c) => c.type === 'INCOME');
+  const expenseCategories = createdCategories.filter((c) => c.type === 'EXPENSE');
+
+  for (let monthOffset = 5; monthOffset >= 0; monthOffset--) {
+    const month = new Date(now.getFullYear(), now.getMonth() - monthOffset, 1);
+
+    const baseIncome = 15000000 + Math.random() * 10000000;
+    for (let i = 0; i < 8; i++) {
+      const day = Math.floor(Math.random() * 28) + 1;
+      const cat = incomeCategories[Math.floor(Math.random() * incomeCategories.length)];
+      await prisma.transaction.create({
+        data: {
+          date: new Date(month.getFullYear(), month.getMonth(), day),
+          amount: Math.round((baseIncome / 8 + (Math.random() - 0.5) * 2000000) / 1000) * 1000,
+          description: `${cat.name} - ${month.toLocaleString('id-ID', { month: 'long' })} #${i + 1}`,
+          type: 'INCOME',
+          categoryId: cat.id,
+          accountId: Math.random() > 0.3 ? kasAccount.id : bankAccount.id,
+          companyId: company.id,
+          createdById: user.id,
+        },
+      });
+    }
+
+    const baseExpense = 10000000 + Math.random() * 5000000;
+    for (let i = 0; i < 12; i++) {
+      const day = Math.floor(Math.random() * 28) + 1;
+      const cat = expenseCategories[Math.floor(Math.random() * expenseCategories.length)];
+      await prisma.transaction.create({
+        data: {
+          date: new Date(month.getFullYear(), month.getMonth(), day),
+          amount: Math.round((baseExpense / 12 + (Math.random() - 0.5) * 1000000) / 1000) * 1000,
+          description: `${cat.name} - ${month.toLocaleString('id-ID', { month: 'long' })} #${i + 1}`,
+          type: 'EXPENSE',
+          categoryId: cat.id,
+          accountId: Math.random() > 0.5 ? kasAccount.id : bankAccount.id,
+          companyId: company.id,
+          createdById: user.id,
+        },
+      });
+    }
+  }
+
+  const currentPeriod = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const budgetAllocations = [
+    { name: 'Operasional', percentage: 25 },
+    { name: 'Gaji & SDM', percentage: 30 },
+    { name: 'Bahan Baku', percentage: 20 },
+    { name: 'Tabungan', percentage: 15 },
+    { name: 'Lain-lain', percentage: 10 },
+  ];
+
+  for (const alloc of budgetAllocations) {
+    const cat = createdAllocationCategories.find((c) => c.name === alloc.name);
+    if (cat) {
+      await prisma.budgetAllocation.create({
+        data: {
+          allocationCategoryId: cat.id,
+          companyId: company.id,
+          percentage: alloc.percentage,
+          period: currentPeriod,
+        },
+      });
+    }
+  }
+
+  await prisma.accountTransfer.create({
+    data: {
+      date: new Date(now.getFullYear(), now.getMonth(), 5),
+      amount: 2000000,
+      description: 'Setor tunai ke bank',
+      fromAccountId: kasAccount.id,
+      toAccountId: bankAccount.id,
+      companyId: company.id,
+      createdById: user.id,
+    },
+  });
+
+  console.log('✅ Seed completed!');
+  console.log(`📧 Demo login: demo@aturcuan.com / demo1234`);
+  console.log(`🏢 Company: ${company.name}`);
+}
+
+main()
+  .catch((e) => {
+    console.error('❌ Seed failed:', e);
+    process.exit(1);
+  })
+  .finally(async () => {
+    await prisma.$disconnect();
+  });

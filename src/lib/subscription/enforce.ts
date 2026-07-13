@@ -1,0 +1,177 @@
+import { NextResponse } from 'next/server';
+import { prisma } from '@/lib/prisma';
+import { DEFAULT_CATEGORY_NAMES } from '@/lib/bootstrap-company';
+import type { SubscriptionFeature, SubscriptionPlan } from './types';
+import { canUseFeature, isWithinLimit } from './plans';
+import {
+  countMonthlyTransactions,
+  countOwnedCompanies,
+  getCompanySubscription,
+  getEffectivePlanForCompany,
+} from './service';
+import { resolveEffectivePlan } from './trial';
+
+export type SubscriptionViolation = {
+  code: string;
+  message: string;
+  upgradePlan?: SubscriptionPlan;
+};
+
+export function subscriptionError(violation: SubscriptionViolation, status = 403) {
+  return NextResponse.json(
+    {
+      error: violation.message,
+      code: violation.code,
+      upgradePlan: violation.upgradePlan ?? 'PRO',
+    },
+    { status }
+  );
+}
+
+export async function countCustomCategories(companyId: string) {
+  const categories = await prisma.category.findMany({
+    where: { companyId },
+    select: { name: true },
+  });
+  return categories.filter((c) => !DEFAULT_CATEGORY_NAMES.has(c.name)).length;
+}
+
+export async function requireFeature(
+  companyId: string,
+  feature: SubscriptionFeature
+): Promise<SubscriptionViolation | null> {
+  const plan = await getEffectivePlanForCompany(companyId);
+  if (!canUseFeature(plan, feature)) {
+    const messages: Record<SubscriptionFeature, string> = {
+      custom_dashboard_period: 'Periode custom dashboard hanya tersedia di plan Pro ke atas.',
+      export_reports: 'Export laporan hanya tersedia di plan Pro ke atas.',
+      business_account_type: 'Tipe akun bisnis hanya tersedia di plan Pro ke atas.',
+      company_branding: 'Logo perusahaan hanya tersedia di plan Pro ke atas.',
+    };
+    return {
+      code: 'FEATURE_LOCKED',
+      message: messages[feature],
+      upgradePlan: 'PRO',
+    };
+  }
+  return null;
+}
+
+export async function requireTransactionQuota(companyId: string): Promise<SubscriptionViolation | null> {
+  const plan = await getEffectivePlanForCompany(companyId);
+  const count = await countMonthlyTransactions(companyId);
+  if (!isWithinLimit(plan, 'transactionsPerMonth', count)) {
+    return {
+      code: 'TRANSACTION_LIMIT',
+      message: `Kuota transaksi bulan ini (${count}) sudah penuh. Upgrade ke Pro untuk transaksi unlimited.`,
+      upgradePlan: 'PRO',
+    };
+  }
+  return null;
+}
+
+export async function requireAccountLimit(companyId: string): Promise<SubscriptionViolation | null> {
+  const plan = await getEffectivePlanForCompany(companyId);
+  const count = await prisma.account.count({ where: { companyId } });
+  if (!isWithinLimit(plan, 'maxAccounts', count)) {
+    return {
+      code: 'ACCOUNT_LIMIT',
+      message: `Batas rekening untuk plan ${plan} sudah tercapai. Upgrade untuk menambah rekening.`,
+      upgradePlan: plan === 'FREE' ? 'PRO' : 'BUSINESS',
+    };
+  }
+  return null;
+}
+
+export async function requireMemberLimit(companyId: string): Promise<SubscriptionViolation | null> {
+  const plan = await getEffectivePlanForCompany(companyId);
+  const count = await prisma.member.count({ where: { companyId } });
+  if (!isWithinLimit(plan, 'maxMembers', count)) {
+    return {
+      code: 'MEMBER_LIMIT',
+      message: `Batas anggota tim untuk plan ${plan} sudah tercapai. Upgrade untuk mengundang lebih banyak anggota.`,
+      upgradePlan: plan === 'FREE' ? 'PRO' : 'BUSINESS',
+    };
+  }
+  return null;
+}
+
+export async function requireCategoryLimit(companyId: string): Promise<SubscriptionViolation | null> {
+  const plan = await getEffectivePlanForCompany(companyId);
+  const count = await countCustomCategories(companyId);
+  if (!isWithinLimit(plan, 'maxCustomCategories', count)) {
+    return {
+      code: 'CATEGORY_LIMIT',
+      message: 'Batas kategori custom untuk plan Free sudah tercapai (maks. 4). Upgrade ke Pro untuk unlimited.',
+      upgradePlan: 'PRO',
+    };
+  }
+  return null;
+}
+
+export async function requireAllocationCategoryLimit(
+  companyId: string
+): Promise<SubscriptionViolation | null> {
+  const plan = await getEffectivePlanForCompany(companyId);
+  const count = await prisma.allocationCategory.count({ where: { companyId } });
+  if (!isWithinLimit(plan, 'maxAllocationCategories', count)) {
+    return {
+      code: 'ALLOCATION_LIMIT',
+      message: `Batas kantong alokasi untuk plan ${plan} sudah tercapai. Upgrade untuk menambah kantong.`,
+      upgradePlan: plan === 'FREE' ? 'PRO' : 'BUSINESS',
+    };
+  }
+  return null;
+}
+
+export async function requireCompanyOwnershipLimit(userId: string): Promise<SubscriptionViolation | null> {
+  const owned = await countOwnedCompanies(userId);
+  const memberships = await prisma.member.findMany({
+    where: { userId, role: 'OWNER' },
+    include: { company: { include: { subscription: true } } },
+  });
+
+  let maxAllowed = 1;
+  for (const m of memberships) {
+    const sub = m.company.subscription;
+    if (!sub) continue;
+    const plan = resolveEffectivePlan(sub);
+    if (plan === 'BUSINESS') {
+      maxAllowed = Math.max(maxAllowed, 3);
+    }
+  }
+
+  if (owned >= maxAllowed) {
+    return {
+      code: 'COMPANY_LIMIT',
+      message: 'Batas jumlah workspace untuk plan Anda sudah tercapai. Upgrade ke Business untuk hingga 3 workspace.',
+      upgradePlan: 'BUSINESS',
+    };
+  }
+  return null;
+}
+
+export async function getSubscriptionUsage(companyId: string) {
+  const sub = await getCompanySubscription(companyId);
+  const effectivePlan = resolveEffectivePlan(sub);
+  const [transactionsThisMonth, accounts, members, customCategories, allocationCategories] =
+    await Promise.all([
+      countMonthlyTransactions(companyId),
+      prisma.account.count({ where: { companyId } }),
+      prisma.member.count({ where: { companyId } }),
+      countCustomCategories(companyId),
+      prisma.allocationCategory.count({ where: { companyId } }),
+    ]);
+
+  return {
+    subscription: sub,
+    effectivePlan,
+    usage: {
+      transactionsThisMonth,
+      accounts,
+      members,
+      customCategories,
+      allocationCategories,
+    },
+  };
+}

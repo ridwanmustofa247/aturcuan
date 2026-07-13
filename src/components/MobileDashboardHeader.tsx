@@ -1,0 +1,51 @@
+'use client';
+
+import { Menu } from 'lucide-react';
+import BrandLogo from '@/components/BrandLogo';
+
+const PAGE_TITLES: Record<string, string> = {
+  '/dashboard': 'Dashboard',
+  '/income': 'Pemasukan',
+  '/expenses': 'Pengeluaran',
+  '/accounts': 'Rekening',
+  '/budget': 'Kantong Alokasi',
+  '/reports': 'Laporan',
+  '/settings': 'Pengaturan',
+  '/admin': 'Admin Panel',
+};
+
+function getPageTitle(pathname: string) {
+  if (PAGE_TITLES[pathname]) return PAGE_TITLES[pathname];
+
+  const match = Object.entries(PAGE_TITLES).find(([path]) => pathname.startsWith(`${path}/`));
+  return match?.[1] ?? 'AturCuan';
+}
+
+export default function MobileDashboardHeader({
+  pathname,
+  onMenuClick,
+}: {
+  pathname: string;
+  onMenuClick: () => void;
+}) {
+  const title = getPageTitle(pathname);
+
+  return (
+    <header className="mobile-dashboard-header">
+      <button
+        type="button"
+        className="mobile-header-menu-btn"
+        onClick={onMenuClick}
+        aria-label="Buka menu navigasi"
+      >
+        <Menu size={20} />
+      </button>
+      <div className="mobile-header-title-wrap">
+        <h1 className="mobile-header-title">{title}</h1>
+      </div>
+      <div className="mobile-header-brand" aria-hidden="true">
+        <BrandLogo size={24} />
+      </div>
+    </header>
+  );
+}

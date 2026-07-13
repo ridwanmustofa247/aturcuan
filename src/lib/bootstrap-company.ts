@@ -1,0 +1,300 @@
+import { prisma } from '@/lib/prisma';
+import type { Prisma } from '@prisma/client';
+
+const DEFAULT_EXPENSE_CATEGORIES = [
+  { name: 'Operasional', type: 'EXPENSE', icon: 'Building2', color: '#3b82f6' },
+  { name: 'Gaji & SDM', type: 'EXPENSE', icon: 'Users', color: '#8b5cf6' },
+  { name: 'Bahan Baku', type: 'EXPENSE', icon: 'Package', color: '#f59e0b' },
+  { name: 'Marketing', type: 'EXPENSE', icon: 'Megaphone', color: '#ec4899' },
+  { name: 'Pajak & Legal', type: 'EXPENSE', icon: 'FileText', color: '#ef4444' },
+  { name: 'Transportasi', type: 'EXPENSE', icon: 'Truck', color: '#06b6d4' },
+  { name: 'Lain-lain', type: 'EXPENSE', icon: 'MoreHorizontal', color: '#6b7280' },
+];
+
+const DEFAULT_ALLOCATION_CATEGORIES = [
+  { name: 'Operasional', color: '#3b82f6', icon: 'Building2', sortOrder: 0 },
+  { name: 'Gaji & SDM', color: '#8b5cf6', icon: 'Users', sortOrder: 1 },
+  { name: 'Lain-lain', color: '#6b7280', icon: 'MoreHorizontal', sortOrder: 2 },
+];
+
+const DEFAULT_ACCOUNTS = [
+  { name: 'Kas', type: 'CASH', initialBalance: 0, color: '#10b981' },
+  { name: 'Rekening Bank', type: 'BANK', initialBalance: 0, color: '#3b82f6' },
+];
+
+const DEFAULT_INCOME_CATEGORIES = [
+  { name: 'Penjualan Produk', type: 'INCOME', icon: 'ShoppingBag', color: '#10b981' },
+  { name: 'Jasa / Layanan', type: 'INCOME', icon: 'Briefcase', color: '#14b8a6' },
+  { name: 'Investasi', type: 'INCOME', icon: 'TrendingUp', color: '#22c55e' },
+  { name: 'Pendapatan Lain', type: 'INCOME', icon: 'Plus', color: '#84cc16' },
+];
+
+export const DEFAULT_CATEGORY_NAMES = new Set([
+  ...DEFAULT_INCOME_CATEGORIES.map((c) => c.name),
+  ...DEFAULT_EXPENSE_CATEGORIES.map((c) => c.name),
+]);
+
+type BootstrapInput = {
+  name: string;
+  email: string;
+  companyName: string;
+  accountType?: 'INDIVIDUAL' | 'BUSINESS';
+  phone?: string | null;
+  address?: string | null;
+  password?: string | null;
+  avatar?: string | null;
+};
+
+const userWithMembershipInclude = {
+  members: {
+    include: { company: true },
+    take: 1,
+  },
+} satisfies Prisma.UserInclude;
+
+export type UserWithMembership = Prisma.UserGetPayload<{
+  include: typeof userWithMembershipInclude;
+}>;
+
+export type AccountType = 'INDIVIDUAL' | 'BUSINESS';
+
+async function createCompanyWorkspace(
+  tx: Prisma.TransactionClient,
+  userId: string,
+  input: {
+    companyName: string;
+    accountType: AccountType;
+    phone?: string | null;
+    address?: string | null;
+  }
+) {
+  const company = await tx.company.create({
+    data: {
+      name: input.companyName,
+      accountType: input.accountType,
+      phone: input.phone ?? null,
+      address: input.address ?? null,
+    },
+  });
+
+  await tx.member.create({
+    data: {
+      userId,
+      companyId: company.id,
+      role: 'OWNER',
+    },
+  });
+
+  const allCategories = [...DEFAULT_INCOME_CATEGORIES, ...DEFAULT_EXPENSE_CATEGORIES];
+  await tx.category.createMany({
+    data: allCategories.map((cat) => ({
+      ...cat,
+      companyId: company.id,
+    })),
+  });
+
+  await tx.allocationCategory.createMany({
+    data: DEFAULT_ALLOCATION_CATEGORIES.map((cat) => ({
+      ...cat,
+      companyId: company.id,
+    })),
+  });
+
+  await tx.account.createMany({
+    data: DEFAULT_ACCOUNTS.map((acc) => ({
+      ...acc,
+      companyId: company.id,
+    })),
+  });
+
+  await tx.subscription.create({
+    data: {
+      companyId: company.id,
+      plan: 'FREE',
+      status: 'ACTIVE',
+    },
+  });
+
+  return company;
+}
+
+export async function bootstrapNewAccount(input: BootstrapInput): Promise<UserWithMembership> {
+  const {
+    name,
+    email,
+    companyName,
+    accountType = 'BUSINESS',
+    phone = null,
+    address = null,
+    password = null,
+    avatar = null,
+  } = input;
+
+  const resolvedCompanyName = companyNameForAccountType(accountType, name, companyName);
+  if (!resolvedCompanyName) {
+    throw new Error('Nama perusahaan wajib diisi');
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const user = await tx.user.create({
+      data: {
+        name,
+        email,
+        password,
+        avatar,
+      },
+    });
+
+    await createCompanyWorkspace(tx, user.id, {
+      companyName: resolvedCompanyName,
+      accountType,
+      phone,
+      address,
+    });
+
+    return tx.user.findUniqueOrThrow({
+      where: { id: user.id },
+      include: userWithMembershipInclude,
+    });
+  });
+}
+
+export function companyNameForAccountType(
+  accountType: AccountType,
+  name: string,
+  companyName?: string
+) {
+  const trimmedName = name.trim();
+  if (accountType === 'BUSINESS') {
+    return companyName?.trim() || '';
+  }
+  return trimmedName ? `Keuangan Pribadi ${trimmedName}` : 'Keuangan Pribadi';
+}
+
+export async function findUserWithMembership(email: string) {
+  return prisma.user.findUnique({
+    where: { email },
+    include: userWithMembershipInclude,
+  });
+}
+
+export async function findUserWithMembershipById(userId: string) {
+  return prisma.user.findUnique({
+    where: { id: userId },
+    include: userWithMembershipInclude,
+  });
+}
+
+/** Google sign-in: create user only if new; never auto-create company. */
+export async function ensureGoogleUser(input: {
+  name: string;
+  email: string;
+  image?: string | null;
+}): Promise<UserWithMembership> {
+  const existing = await findUserWithMembership(input.email);
+
+  if (existing) {
+    const updates: { avatar?: string; emailVerified?: Date } = {};
+    if (input.image && existing.avatar !== input.image) {
+      updates.avatar = input.image;
+    }
+    if (!existing.emailVerified) {
+      updates.emailVerified = new Date();
+    }
+    if (Object.keys(updates).length > 0) {
+      return prisma.user.update({
+        where: { id: existing.id },
+        data: updates,
+        include: userWithMembershipInclude,
+      });
+    }
+    return existing;
+  }
+
+  return prisma.user.create({
+    data: {
+      name: input.name,
+      email: input.email,
+      password: null,
+      avatar: input.image || null,
+      emailVerified: new Date(),
+    },
+    include: userWithMembershipInclude,
+  });
+}
+
+export async function completeUserOnboarding(
+  userId: string,
+  input: {
+    name: string;
+    accountType: AccountType;
+    companyName?: string;
+    phone?: string;
+    address?: string;
+  }
+) {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    include: { members: { take: 1 } },
+  });
+
+  if (!user) {
+    throw new Error('User tidak ditemukan');
+  }
+
+  if (user.members.length > 0) {
+    const existing = await findUserWithMembershipById(userId);
+    if (!existing) {
+      throw new Error('User tidak ditemukan');
+    }
+    return existing;
+  }
+
+  const companyName = companyNameForAccountType(
+    input.accountType,
+    input.name,
+    input.companyName
+  );
+
+  if (!companyName) {
+    throw new Error('Nama perusahaan wajib diisi');
+  }
+
+  return prisma.$transaction(async (tx) => {
+    await tx.user.update({
+      where: { id: userId },
+      data: { name: input.name.trim() },
+    });
+
+    await createCompanyWorkspace(tx, userId, {
+      companyName,
+      accountType: input.accountType,
+      phone: input.phone?.trim() || null,
+      address: input.address?.trim() || null,
+    });
+
+    return tx.user.findUniqueOrThrow({
+      where: { id: userId },
+      include: userWithMembershipInclude,
+    });
+  });
+}
+
+export function mapUserToSession(user: UserWithMembership) {
+  const membership = user.members[0];
+  return {
+    id: user.id,
+    email: user.email,
+    name: user.name,
+    image: user.avatar,
+    isSuperAdmin: user.isSuperAdmin,
+    companyId: membership?.companyId || null,
+    companyName: membership?.company?.name || null,
+    accountType: membership?.company?.accountType || null,
+    role: membership?.role || null,
+  };
+}
+
+export function userNeedsOnboarding(user: UserWithMembership) {
+  return user.members.length === 0;
+}

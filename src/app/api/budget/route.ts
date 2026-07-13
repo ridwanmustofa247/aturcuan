@@ -1,0 +1,137 @@
+import { NextResponse } from 'next/server';
+import { getServerSession } from 'next-auth';
+import { authOptions } from '@/lib/auth';
+import { prisma } from '@/lib/prisma';
+import { computeAccountBalances } from '@/lib/accounts';
+import { ensureLedgersBackfilled, getPocketBalances, backfillLedgers } from '@/lib/allocation-pockets';
+
+export async function GET(req: Request) {
+  try {
+    const session = await getServerSession(authOptions);
+    if (!session?.user || !(session.user as any).companyId) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    const companyId = (session.user as any).companyId;
+
+    const { searchParams } = new URL(req.url);
+    const period = searchParams.get('period');
+
+    if (!period) {
+      return NextResponse.json({ error: 'Period parameter is required' }, { status: 400 });
+    }
+
+    await ensureLedgersBackfilled(companyId);
+
+    const [budgets, accountBalances] = await Promise.all([
+      prisma.budgetAllocation.findMany({
+        where: { companyId, period },
+        include: {
+          allocationCategory: {
+            include: {
+              account: { select: { id: true, name: true, color: true, type: true } },
+              expenseLinks: {
+                include: { category: { select: { id: true, name: true, color: true } } },
+              },
+            },
+          },
+        },
+      }),
+      computeAccountBalances(companyId),
+    ]);
+
+    const balanceMap = new Map(accountBalances.map((a) => [a.id, a.balance]));
+    const pockets = await getPocketBalances(companyId, {
+      period,
+      accountBalances: balanceMap,
+    });
+    const pocketById = new Map(pockets.map((p) => [p.id, p]));
+
+    const enriched = budgets.map((b) => {
+      const pocket = pocketById.get(b.allocationCategoryId);
+      return {
+        ...b,
+        mode: 'PERCENT',
+        percentage: b.percentage || 0,
+        pocketBalance: pocket?.balance ?? 0,
+        monthIn: pocket?.monthIn ?? 0,
+        monthOut: pocket?.monthOut ?? 0,
+        accountBalance: pocket?.accountBalance ?? null,
+        difference: pocket?.difference ?? null,
+      };
+    });
+
+    return NextResponse.json({
+      budgets: enriched,
+      pockets,
+      accounts: accountBalances,
+    });
+  } catch (error) {
+    console.error('API Error:', error);
+    return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
+  }
+}
+
+export async function POST(req: Request) {
+  try {
+    const session = await getServerSession(authOptions);
+    if (!session?.user || !(session.user as any).companyId) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    const companyId = (session.user as any).companyId;
+
+    const body = await req.json();
+    const { period, allocations } = body;
+
+    if (!period || !Array.isArray(allocations)) {
+      return NextResponse.json({ error: 'Data tidak valid' }, { status: 400 });
+    }
+
+    let totalPercent = 0;
+    for (const alloc of allocations) {
+      const pct = parseFloat(String(alloc.percentage)) || 0;
+      if (pct < 0 || pct > 100) {
+        return NextResponse.json({ error: 'Persentase harus antara 0–100' }, { status: 400 });
+      }
+      totalPercent += pct;
+    }
+
+    if (totalPercent > 100 + 0.01) {
+      return NextResponse.json(
+        { error: 'Total persentase kantong melebihi 100%' },
+        { status: 400 }
+      );
+    }
+
+    const results = await prisma.$transaction(
+      allocations.map((alloc: { allocationCategoryId: string; percentage?: number }) => {
+        const percentage = parseFloat(String(alloc.percentage)) || 0;
+
+        return prisma.budgetAllocation.upsert({
+          where: {
+            allocationCategoryId_companyId_period: {
+              allocationCategoryId: alloc.allocationCategoryId,
+              companyId,
+              period,
+            },
+          },
+          update: { mode: 'PERCENT', percentage, nominalAmount: 0 },
+          create: {
+            allocationCategoryId: alloc.allocationCategoryId,
+            companyId,
+            period,
+            mode: 'PERCENT',
+            percentage,
+            nominalAmount: 0,
+          },
+        });
+      })
+    );
+
+    await backfillLedgers(companyId, true);
+
+    return NextResponse.json(results, { status: 201 });
+  } catch (error) {
+    console.error('API Error:', error);
+    return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
+  }
+}

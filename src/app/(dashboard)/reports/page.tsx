@@ -1,0 +1,283 @@
+'use client';
+
+import { useState, useEffect } from 'react';
+import Link from 'next/link';
+import { useSession } from 'next-auth/react';
+import { FileText, Download, FileSpreadsheet, TrendingUp, TrendingDown } from 'lucide-react';
+import { formatCurrency, formatPeriod, getCurrentPeriod, getPercentageChange } from '@/lib/utils';
+import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, Legend } from 'recharts';
+
+interface ReportData {
+  incomeByCategory: { name: string; amount: number }[];
+  expenseByCategory: { name: string; amount: number }[];
+  totalIncome: number;
+  totalExpense: number;
+  profit: number;
+  monthlyTrend: { month: string; income: number; expense: number }[];
+}
+
+export default function ReportsPage() {
+  const { data: session } = useSession();
+  const effectivePlan = (session?.user as any)?.effectivePlan ?? 'FREE';
+  const canExport = effectivePlan === 'PRO' || effectivePlan === 'BUSINESS';
+
+  const [activeTab, setActiveTab] = useState<'income-statement' | 'cash-flow'>('income-statement');
+  const [period, setPeriod] = useState(getCurrentPeriod());
+  const [data, setData] = useState<ReportData | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+
+  useEffect(() => {
+    fetchData();
+  }, [period, activeTab]);
+
+  const fetchData = async () => {
+    setIsLoading(true);
+    try {
+      const res = await fetch(`/api/reports?period=${period}&type=${activeTab}`);
+      if (res.ok) {
+        const json = await res.json();
+        setData(json);
+      }
+    } catch (error) {
+      console.error('Error fetching report data:', error);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleExportPDF = () => {
+    if (!canExport) {
+      alert('Export laporan hanya tersedia di plan Pro ke atas. Upgrade di halaman Langganan.');
+      return;
+    }
+    alert('Fitur Export PDF akan segera hadir!');
+  };
+
+  const handleExportExcel = () => {
+    if (!canExport) {
+      alert('Export laporan hanya tersedia di plan Pro ke atas. Upgrade di halaman Langganan.');
+      return;
+    }
+    alert('Fitur Export Excel akan segera hadir!');
+  };
+
+  return (
+    <div>
+      <div className="page-header">
+        <div>
+          <h1 className="page-title">Laporan Keuangan</h1>
+          <p className="page-subtitle">Generate dan export laporan untuk periode {formatPeriod(period)}</p>
+        </div>
+        <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
+          {!canExport && (
+            <Link href="/billing" className="btn btn-secondary btn-sm">
+              Upgrade untuk export
+            </Link>
+          )}
+          <button className="btn btn-secondary" onClick={handleExportPDF} disabled={!canExport}>
+            <FileText size={18} /> Export PDF
+          </button>
+          <button className="btn btn-primary" onClick={handleExportExcel} style={{ background: 'var(--emerald)' }} disabled={!canExport}>
+            <FileSpreadsheet size={18} /> Export Excel
+          </button>
+        </div>
+      </div>
+
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
+        <div className="tabs">
+          <button 
+            className={`tab ${activeTab === 'income-statement' ? 'active' : ''}`}
+            onClick={() => setActiveTab('income-statement')}
+          >
+            Laba Rugi
+          </button>
+          <button 
+            className={`tab ${activeTab === 'cash-flow' ? 'active' : ''}`}
+            onClick={() => setActiveTab('cash-flow')}
+          >
+            Arus Kas
+          </button>
+        </div>
+        
+        <input 
+          type="month" 
+          className="form-input" 
+          value={period}
+          onChange={(e) => setPeriod(e.target.value)}
+        />
+      </div>
+
+      {isLoading || !data ? (
+        <div className="glass-card-static" style={{ padding: '60px', textAlign: 'center' }}>
+          Memuat laporan...
+        </div>
+      ) : activeTab === 'income-statement' ? (
+        <div className="glass-card-static" style={{ padding: '32px' }}>
+          <div style={{ textAlign: 'center', marginBottom: '32px' }}>
+            <h2 style={{ fontSize: '1.5rem', fontWeight: 700, marginBottom: '8px' }}>Laporan Laba Rugi</h2>
+            <p style={{ color: 'var(--text-secondary)' }}>Periode: {formatPeriod(period)}</p>
+          </div>
+
+          <table className="report-table">
+            <thead>
+              <tr>
+                <th>Deskripsi</th>
+                <th style={{ textAlign: 'right' }}>Jumlah</th>
+              </tr>
+            </thead>
+            <tbody>
+              {/* PENDAPATAN */}
+              <tr>
+                <td colSpan={2} style={{ fontWeight: 600, color: 'var(--emerald)', paddingTop: '24px' }}>PENDAPATAN</td>
+              </tr>
+              {data.incomeByCategory.length > 0 ? (
+                data.incomeByCategory.map((item, i) => (
+                  <tr key={`inc-${i}`}>
+                    <td className="indent">{item.name}</td>
+                    <td style={{ textAlign: 'right' }} className="currency">{formatCurrency(item.amount)}</td>
+                  </tr>
+                ))
+              ) : (
+                <tr>
+                  <td className="indent" style={{ color: 'var(--text-tertiary)' }}>Tidak ada pendapatan</td>
+                  <td style={{ textAlign: 'right' }}>Rp0</td>
+                </tr>
+              )}
+              <tr className="total-row">
+                <td>Total Pendapatan</td>
+                <td style={{ textAlign: 'right', color: 'var(--emerald)' }} className="currency">{formatCurrency(data.totalIncome)}</td>
+              </tr>
+
+              {/* PENGELUARAN */}
+              <tr>
+                <td colSpan={2} style={{ fontWeight: 600, color: 'var(--rose)', paddingTop: '24px' }}>PENGELUARAN BEBAN</td>
+              </tr>
+              {data.expenseByCategory.length > 0 ? (
+                data.expenseByCategory.map((item, i) => (
+                  <tr key={`exp-${i}`}>
+                    <td className="indent">{item.name}</td>
+                    <td style={{ textAlign: 'right' }} className="currency">{formatCurrency(item.amount)}</td>
+                  </tr>
+                ))
+              ) : (
+                <tr>
+                  <td className="indent" style={{ color: 'var(--text-tertiary)' }}>Tidak ada pengeluaran</td>
+                  <td style={{ textAlign: 'right' }}>Rp0</td>
+                </tr>
+              )}
+              <tr className="total-row">
+                <td>Total Pengeluaran</td>
+                <td style={{ textAlign: 'right', color: 'var(--rose)' }} className="currency">{formatCurrency(data.totalExpense)}</td>
+              </tr>
+
+              {/* LABA RUGI BERSIH */}
+              <tr className="total-row" style={{ backgroundColor: 'var(--surface)', borderTop: '2px solid var(--border)' }}>
+                <td style={{ fontSize: '1.125rem', paddingTop: '16px', paddingBottom: '16px' }}>LABA / RUGI BERSIH</td>
+                <td style={{ 
+                  textAlign: 'right', 
+                  fontSize: '1.25rem', 
+                  paddingTop: '16px', 
+                  paddingBottom: '16px',
+                  color: data.profit >= 0 ? 'var(--emerald)' : 'var(--rose)' 
+                }} className="currency">
+                  {formatCurrency(data.profit)}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <div className="glass-card-static" style={{ padding: '32px' }}>
+          <div style={{ textAlign: 'center', marginBottom: '32px' }}>
+            <h2 style={{ fontSize: '1.5rem', fontWeight: 700, marginBottom: '8px' }}>Laporan Arus Kas</h2>
+            <p style={{ color: 'var(--text-secondary)' }}>Periode: {formatPeriod(period)}</p>
+          </div>
+
+          <table className="report-table" style={{ marginBottom: '40px' }}>
+            <thead>
+              <tr>
+                <th>Aktivitas Operasional</th>
+                <th style={{ textAlign: 'right' }}>Jumlah</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td colSpan={2} style={{ fontWeight: 600, color: 'var(--emerald)', paddingTop: '24px' }}>Kas Masuk</td>
+              </tr>
+              {data.incomeByCategory.map((item, i) => (
+                <tr key={`inc-${i}`}>
+                  <td className="indent">{item.name}</td>
+                  <td style={{ textAlign: 'right' }} className="currency">{formatCurrency(item.amount)}</td>
+                </tr>
+              ))}
+              <tr className="total-row">
+                <td>Total Kas Masuk</td>
+                <td style={{ textAlign: 'right', color: 'var(--emerald)' }} className="currency">{formatCurrency(data.totalIncome)}</td>
+              </tr>
+
+              <tr>
+                <td colSpan={2} style={{ fontWeight: 600, color: 'var(--rose)', paddingTop: '24px' }}>Kas Keluar</td>
+              </tr>
+              {data.expenseByCategory.map((item, i) => (
+                <tr key={`exp-${i}`}>
+                  <td className="indent">{item.name}</td>
+                  <td style={{ textAlign: 'right' }} className="currency">({formatCurrency(item.amount)})</td>
+                </tr>
+              ))}
+              <tr className="total-row">
+                <td>Total Kas Keluar</td>
+                <td style={{ textAlign: 'right', color: 'var(--rose)' }} className="currency">({formatCurrency(data.totalExpense)})</td>
+              </tr>
+
+              <tr className="total-row" style={{ backgroundColor: 'var(--surface)', borderTop: '2px solid var(--border)' }}>
+                <td style={{ fontSize: '1.125rem', paddingTop: '16px', paddingBottom: '16px' }}>KENAIKAN (PENURUNAN) KAS BERSIH</td>
+                <td style={{ 
+                  textAlign: 'right', 
+                  fontSize: '1.25rem', 
+                  paddingTop: '16px', 
+                  paddingBottom: '16px',
+                  color: data.profit >= 0 ? 'var(--emerald)' : 'var(--rose)' 
+                }} className="currency">
+                  {formatCurrency(data.profit)}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+
+          <h3 style={{ marginBottom: '16px', fontSize: '1.125rem' }}>Tren Arus Kas (6 Bulan)</h3>
+          <div style={{ width: '100%', height: 300 }}>
+            {data.monthlyTrend && data.monthlyTrend.length > 0 ? (
+              <ResponsiveContainer>
+                <AreaChart data={data.monthlyTrend} margin={{ top: 10, right: 10, left: 20, bottom: 0 }}>
+                  <defs>
+                    <linearGradient id="colorIncome" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="var(--emerald)" stopOpacity={0.3}/>
+                      <stop offset="95%" stopColor="var(--emerald)" stopOpacity={0}/>
+                    </linearGradient>
+                    <linearGradient id="colorExpense" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="5%" stopColor="var(--rose)" stopOpacity={0.3}/>
+                      <stop offset="95%" stopColor="var(--rose)" stopOpacity={0}/>
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
+                  <XAxis dataKey="month" stroke="var(--text-secondary)" fontSize={12} tickLine={false} axisLine={false} />
+                  <YAxis stroke="var(--text-secondary)" fontSize={12} tickLine={false} axisLine={false} tickFormatter={(val) => `Rp${val/1000000}Jt`} />
+                  <RechartsTooltip 
+                    contentStyle={{ background: 'var(--bg-tertiary)', border: '1px solid var(--border)', borderRadius: '8px' }} 
+                    itemStyle={{ color: 'var(--text-primary)' }}
+                    formatter={(value) => formatCurrency(Number(value ?? 0))}
+                  />
+                  <Legend />
+                  <Area type="monotone" dataKey="income" name="Kas Masuk" stroke="var(--emerald)" fillOpacity={1} fill="url(#colorIncome)" />
+                  <Area type="monotone" dataKey="expense" name="Kas Keluar" stroke="var(--rose)" fillOpacity={1} fill="url(#colorExpense)" />
+                </AreaChart>
+              </ResponsiveContainer>
+            ) : (
+              <div className="empty-state">Belum cukup data tren</div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

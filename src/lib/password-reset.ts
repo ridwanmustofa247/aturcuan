@@ -1,0 +1,140 @@
+import crypto from 'crypto';
+import { addMinutes } from 'date-fns';
+// @ts-ignore
+import bcrypt from 'bcryptjs';
+import { prisma } from './prisma';
+import { sendMail } from './email-verification';
+
+const RESET_CODE_EXPIRY_MINUTES = 15;
+
+export function generatePasswordResetCode() {
+  return String(crypto.randomInt(100000, 1000000));
+}
+
+export async function sendPasswordResetEmail(email: string, name: string, code: string) {
+  const subject = 'Kode reset password AturCuan';
+  const html = `
+    <div style="font-family: Arial, sans-serif; line-height: 1.6; color: #111827;">
+      <h2 style="margin-bottom: 8px;">Halo ${name},</h2>
+      <p>Kami menerima permintaan reset password untuk akun AturCuan Anda.</p>
+      <p>Gunakan kode verifikasi berikut:</p>
+      <p style="font-size: 32px; font-weight: 700; letter-spacing: 8px; margin: 24px 0; color: #10b981;">${code}</p>
+      <p style="font-size: 14px; color: #6b7280;">Kode berlaku ${RESET_CODE_EXPIRY_MINUTES} menit.</p>
+      <p style="font-size: 14px; color: #6b7280;">Jika Anda tidak meminta reset password, abaikan email ini.</p>
+    </div>
+  `;
+  const text = `Halo ${name},\n\nKode reset password AturCuan Anda: ${code}\n\nKode berlaku ${RESET_CODE_EXPIRY_MINUTES} menit.`;
+
+  const mailResult = await sendMail({ to: email, subject, html, text });
+  if (!mailResult.sent) {
+    console.warn('[email] SMTP belum dikonfigurasi. Kode reset password:', code);
+    return { sent: false, devCode: code };
+  }
+
+  return { sent: true };
+}
+
+export async function requestPasswordReset(email: string) {
+  const normalizedEmail = email.toLowerCase().trim();
+  const user = await prisma.user.findUnique({ where: { email: normalizedEmail } });
+
+  if (!user) {
+    return {
+      message: 'Jika email terdaftar, kode verifikasi akan dikirim ke inbox Anda.',
+      emailSent: false,
+    };
+  }
+
+  if (!user.password) {
+    throw new Error('Akun ini terdaftar dengan Google. Silakan masuk menggunakan Google.');
+  }
+
+  const code = generatePasswordResetCode();
+  const passwordResetExpires = addMinutes(new Date(), RESET_CODE_EXPIRY_MINUTES);
+
+  await prisma.user.update({
+    where: { id: user.id },
+    data: {
+      passwordResetCode: code,
+      passwordResetExpires,
+    },
+  });
+
+  const result = await sendPasswordResetEmail(user.email, user.name, code);
+
+  return {
+    message: result.sent
+      ? 'Kode verifikasi telah dikirim ke email Anda'
+      : 'SMTP belum dikonfigurasi. Lihat kode di log server untuk development.',
+    email: user.email,
+    emailSent: result.sent,
+  };
+}
+
+export async function verifyPasswordResetCode(email: string, code: string) {
+  const normalizedEmail = email.toLowerCase().trim();
+  const normalizedCode = code.trim();
+
+  if (!normalizedCode || normalizedCode.length !== 6) {
+    throw new Error('Kode verifikasi harus 6 digit');
+  }
+
+  const user = await prisma.user.findUnique({ where: { email: normalizedEmail } });
+  if (!user || !user.password) {
+    throw new Error('Kode verifikasi tidak valid');
+  }
+
+  if (!user.passwordResetCode || user.passwordResetCode !== normalizedCode) {
+    throw new Error('Kode verifikasi tidak valid');
+  }
+
+  if (!user.passwordResetExpires || user.passwordResetExpires < new Date()) {
+    throw new Error('Kode verifikasi sudah kedaluwarsa. Silakan minta kode baru.');
+  }
+
+  return { message: 'Kode verifikasi benar' };
+}
+
+export async function resetPasswordWithCode(
+  email: string,
+  code: string,
+  newPassword: string
+) {
+  const normalizedEmail = email.toLowerCase().trim();
+  const normalizedCode = code.trim();
+
+  if (!normalizedCode || normalizedCode.length !== 6) {
+    throw new Error('Kode verifikasi harus 6 digit');
+  }
+
+  if (newPassword.length < 8) {
+    throw new Error('Password baru minimal 8 karakter');
+  }
+
+  const user = await prisma.user.findUnique({ where: { email: normalizedEmail } });
+  if (!user || !user.password) {
+    throw new Error('Kode verifikasi tidak valid');
+  }
+
+  if (!user.passwordResetCode || user.passwordResetCode !== normalizedCode) {
+    throw new Error('Kode verifikasi tidak valid');
+  }
+
+  if (!user.passwordResetExpires || user.passwordResetExpires < new Date()) {
+    throw new Error('Kode verifikasi sudah kedaluwarsa. Silakan minta kode baru.');
+  }
+
+  const hashedPassword = await bcrypt.hash(newPassword, 10);
+
+  await prisma.user.update({
+    where: { id: user.id },
+    data: {
+      password: hashedPassword,
+      passwordResetCode: null,
+      passwordResetExpires: null,
+      emailVerified: user.emailVerified ?? new Date(),
+    },
+  });
+
+  return { message: 'Password berhasil diubah. Silakan masuk.' };
+}

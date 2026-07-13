@@ -1,0 +1,655 @@
+'use client';
+
+import { useState, useEffect, useRef } from 'react';
+import { Building2, Tag, Users, Plus, Edit2, Trash2, X, Save, Mail, Shield, Upload, ImageIcon, CheckCircle, AlertTriangle, Palette } from 'lucide-react';
+import { formatDate } from '@/lib/utils';
+import { useSession } from 'next-auth/react';
+import SortableList from '@/components/SortableList';
+import ThemeSelect from '@/components/ThemeSelect';
+
+export default function SettingsPage() {
+  const { data: session } = useSession();
+  const [accountType, setAccountType] = useState<string | null>(
+    () => ((session?.user as { accountType?: string } | undefined)?.accountType ?? null)
+  );
+  const resolvedAccountType = accountType ?? (session?.user as { accountType?: string } | undefined)?.accountType ?? 'BUSINESS';
+  const isBusinessAccount = resolvedAccountType === 'BUSINESS';
+  const [activeTab, setActiveTab] = useState<'perusahaan' | 'kategori' | 'anggota'>('perusahaan');
+  const [isLoading, setIsLoading] = useState(true);
+
+  // Data
+  const [company, setCompany] = useState({ name: '', address: '', phone: '', logo: '' as string | null });
+  const [logoFile, setLogoFile] = useState<File | null>(null);
+  const [logoPreview, setLogoPreview] = useState<string | null>(null);
+  const [removeLogo, setRemoveLogo] = useState(false);
+  const [isSavingCompany, setIsSavingCompany] = useState(false);
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const logoInputRef = useRef<HTMLInputElement>(null);
+  const [categories, setCategories] = useState<any[]>([]);
+  const [members, setMembers] = useState<any[]>([]);
+
+  // Modals state
+  const [isCatModalOpen, setIsCatModalOpen] = useState(false);
+  const [catForm, setCatForm] = useState({ id: '', name: '', type: 'INCOME', color: '#64748b', icon: 'Circle' });
+
+  const [isMemberModalOpen, setIsMemberModalOpen] = useState(false);
+  const [memberForm, setMemberForm] = useState({ email: '', name: '', role: 'STAFF' });
+
+  const isOwnerOrAdmin = session?.user && ((session.user as any).role === 'OWNER' || (session.user as any).role === 'ADMIN');
+  const isOwner = session?.user && (session.user as any).role === 'OWNER';
+
+  useEffect(() => {
+    const loadAccountType = async () => {
+      try {
+        const res = await fetch('/api/company');
+        if (!res.ok) return;
+        const data = await res.json();
+        const type = data.accountType || (session?.user as { accountType?: string } | undefined)?.accountType || 'BUSINESS';
+        setAccountType(type);
+        if (type === 'INDIVIDUAL') {
+          setActiveTab((tab) => (tab === 'perusahaan' ? 'kategori' : tab));
+        }
+      } catch {
+        /* ignore */
+      }
+    };
+    loadAccountType();
+  }, [session]);
+
+  useEffect(() => {
+    setFeedback(null);
+    fetchData();
+  }, [activeTab]);
+
+  useEffect(() => {
+    if (!feedback) return;
+    const timer = setTimeout(() => setFeedback(null), 4000);
+    return () => clearTimeout(timer);
+  }, [feedback]);
+
+  const showFeedback = (type: 'success' | 'error', message: string) => {
+    setFeedback({ type, message });
+  };
+
+  const fetchData = async () => {
+    setIsLoading(true);
+    try {
+      if (activeTab === 'perusahaan') {
+        const res = await fetch('/api/company');
+        if (res.ok) {
+          const data = await res.json();
+          setCompany({
+            name: data.name || '',
+            address: data.address || '',
+            phone: data.phone || '',
+            logo: data.logo || null,
+          });
+          setLogoPreview(data.logo || null);
+          setLogoFile(null);
+          setRemoveLogo(false);
+        }
+      } else if (activeTab === 'kategori') {
+        const res = await fetch('/api/categories');
+        if (res.ok) setCategories(await res.json());
+      } else if (activeTab === 'anggota') {
+        const res = await fetch('/api/members');
+        if (res.ok) setMembers(await res.json());
+      }
+    } catch (error) {
+      console.error('Error fetching data:', error);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleLogoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+      showFeedback('error', 'File harus berupa gambar');
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      showFeedback('error', 'Ukuran logo maksimal 2MB');
+      return;
+    }
+
+    setLogoFile(file);
+    setRemoveLogo(false);
+    setLogoPreview(URL.createObjectURL(file));
+  };
+
+  const handleRemoveLogo = () => {
+    setLogoFile(null);
+    setLogoPreview(null);
+    setRemoveLogo(true);
+    if (logoInputRef.current) logoInputRef.current.value = '';
+  };
+
+  const handleSaveCompany = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSavingCompany(true);
+    setFeedback(null);
+    try {
+      const formData = new FormData();
+      formData.append('name', company.name);
+      formData.append('address', company.address || '');
+      formData.append('phone', company.phone || '');
+      if (logoFile) formData.append('logo', logoFile);
+      if (removeLogo) formData.append('removeLogo', 'true');
+
+      const res = await fetch('/api/company', {
+        method: 'PUT',
+        body: formData,
+      });
+      if (res.ok) {
+        const updated = await res.json();
+        setCompany({
+          name: updated.name || '',
+          address: updated.address || '',
+          phone: updated.phone || '',
+          logo: updated.logo || null,
+        });
+        setLogoPreview(updated.logo || null);
+        setLogoFile(null);
+        setRemoveLogo(false);
+        showFeedback('success', 'Profil perusahaan berhasil disimpan');
+      } else {
+        const data = await res.json().catch(() => null);
+        showFeedback('error', data?.error || 'Gagal menyimpan profil perusahaan');
+      }
+    } catch (error) {
+      showFeedback('error', 'Gagal menyimpan profil perusahaan');
+    } finally {
+      setIsSavingCompany(false);
+    }
+  };
+
+  const handleSaveCategory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const isEdit = !!catForm.id;
+      const url = isEdit ? `/api/categories/${catForm.id}` : '/api/categories';
+      const method = isEdit ? 'PUT' : 'POST';
+      
+      const res = await fetch(url, {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(catForm)
+      });
+
+      if (res.ok) {
+        setIsCatModalOpen(false);
+        showFeedback('success', isEdit ? 'Kategori berhasil diperbarui' : 'Kategori berhasil ditambahkan');
+        fetchData();
+      } else {
+        const data = await res.json().catch(() => null);
+        showFeedback('error', data?.error || 'Gagal menyimpan kategori');
+      }
+    } catch (error) {
+      showFeedback('error', 'Gagal menyimpan kategori');
+    }
+  };
+
+  const handleDeleteCategory = async (id: string) => {
+    if (confirm('Yakin hapus kategori ini?')) {
+      try {
+        const res = await fetch(`/api/categories/${id}`, { method: 'DELETE' });
+        if (res.ok) {
+          showFeedback('success', 'Kategori berhasil dihapus');
+          fetchData();
+        } else {
+          const data = await res.json();
+          showFeedback('error', data.error || 'Gagal menghapus kategori');
+        }
+      } catch (error) {
+        showFeedback('error', 'Gagal menghapus kategori');
+      }
+    }
+  };
+
+  const handleReorderCategories = async (type: 'INCOME' | 'EXPENSE', nextTyped: any[]) => {
+    const others = categories.filter((c) => c.type !== type);
+    const nextAll = type === 'INCOME' ? [...nextTyped, ...others] : [...others, ...nextTyped];
+    setCategories(nextAll);
+    try {
+      await fetch('/api/categories/reorder', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ids: nextTyped.map((c) => c.id) }),
+      });
+    } catch (error) {
+      console.error('Error reordering categories:', error);
+      fetchData();
+    }
+  };
+
+  const handleInviteMember = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const res = await fetch('/api/members', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(memberForm)
+      });
+
+      if (res.ok) {
+        setIsMemberModalOpen(false);
+        setMemberForm({ email: '', name: '', role: 'STAFF' });
+        showFeedback('success', 'Anggota berhasil ditambahkan');
+        fetchData();
+      } else {
+        const data = await res.json();
+        showFeedback('error', data.error || 'Gagal mengundang anggota');
+      }
+    } catch (error) {
+      showFeedback('error', 'Gagal mengundang anggota');
+    }
+  };
+
+  const handleRemoveMember = async (id: string) => {
+    if (confirm('Yakin hapus anggota ini?')) {
+      try {
+        const res = await fetch(`/api/members/${id}`, { method: 'DELETE' });
+        if (res.ok) {
+          showFeedback('success', 'Anggota berhasil dihapus');
+          fetchData();
+        } else {
+          showFeedback('error', 'Gagal menghapus anggota');
+        }
+      } catch (error) {
+        showFeedback('error', 'Gagal menghapus anggota');
+      }
+    }
+  };
+
+  const handleChangeRole = async (id: string, newRole: string) => {
+    try {
+      const res = await fetch(`/api/members/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ role: newRole })
+      });
+      if (res.ok) {
+        showFeedback('success', 'Role anggota berhasil diubah');
+        fetchData();
+      } else {
+        showFeedback('error', 'Gagal mengubah role');
+      }
+    } catch (error) {
+      showFeedback('error', 'Gagal mengubah role');
+    }
+  };
+
+  return (
+    <div className="settings-page">
+      <div className="page-header">
+        <div>
+          <h1 className="page-title">Pengaturan</h1>
+          <p className="page-subtitle">
+            {isBusinessAccount
+              ? 'Kelola profil perusahaan, kategori, dan anggota tim'
+              : 'Kelola kategori dan anggota tim'}
+          </p>
+        </div>
+        <div className="settings-theme-control">
+          <span className="settings-theme-label">
+            <Palette size={15} />
+            Tema
+          </span>
+          <ThemeSelect inline />
+        </div>
+      </div>
+
+      <div className="tabs" style={{ marginBottom: '20px' }}>
+        {isBusinessAccount && (
+          <button className={`tab ${activeTab === 'perusahaan' ? 'active' : ''}`} onClick={() => setActiveTab('perusahaan')}>
+            <Building2 size={16} style={{ display: 'inline', marginRight: '6px', verticalAlign: 'middle' }} /> Perusahaan
+          </button>
+        )}
+        <button className={`tab ${activeTab === 'kategori' ? 'active' : ''}`} onClick={() => setActiveTab('kategori')}>
+          <Tag size={16} style={{ display: 'inline', marginRight: '6px', verticalAlign: 'middle' }} /> Kategori
+        </button>
+        <button className={`tab ${activeTab === 'anggota' ? 'active' : ''}`} onClick={() => setActiveTab('anggota')}>
+          <Users size={16} style={{ display: 'inline', marginRight: '6px', verticalAlign: 'middle' }} /> Anggota
+        </button>
+      </div>
+
+      {feedback && (
+        <div
+          className={`alert ${feedback.type === 'success' ? 'alert-success' : 'alert-danger'}`}
+          style={{ marginBottom: '16px', display: 'flex', alignItems: 'center', gap: 10 }}
+        >
+          {feedback.type === 'success' ? <CheckCircle size={18} /> : <AlertTriangle size={18} />}
+          <span style={{ flex: 1 }}>{feedback.message}</span>
+          <button
+            type="button"
+            className="btn-ghost"
+            style={{ padding: '2px' }}
+            onClick={() => setFeedback(null)}
+            aria-label="Tutup"
+          >
+            <X size={16} />
+          </button>
+        </div>
+      )}
+
+      {isLoading ? (
+        <div className="glass-card-static settings-panel" style={{ textAlign: 'center' }}>
+          Memuat...
+        </div>
+      ) : activeTab === 'perusahaan' && isBusinessAccount ? (
+        <div className="glass-card-static settings-panel">
+          <h2 className="settings-panel-title">Profil Perusahaan</h2>
+          <form onSubmit={handleSaveCompany} className="auth-form">
+            <div className="form-group">
+              <label className="form-label">Logo Perusahaan</label>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
+                <div
+                  style={{
+                    width: '72px',
+                    height: '72px',
+                    borderRadius: '14px',
+                    background: 'var(--surface)',
+                    border: '1px solid var(--border)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    overflow: 'hidden',
+                    color: 'var(--text-secondary)',
+                  }}
+                >
+                  {logoPreview ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={logoPreview} alt="Preview logo" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                  ) : (
+                    <ImageIcon size={28} />
+                  )}
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <input
+                    ref={logoInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/gif"
+                    onChange={handleLogoChange}
+                    disabled={!isOwnerOrAdmin}
+                    style={{ display: 'none' }}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    disabled={!isOwnerOrAdmin}
+                    onClick={() => logoInputRef.current?.click()}
+                  >
+                    <Upload size={16} /> {logoPreview ? 'Ganti Logo' : 'Upload Logo'}
+                  </button>
+                  {logoPreview && isOwnerOrAdmin && (
+                    <button type="button" className="btn-ghost" style={{ color: 'var(--rose)', justifyContent: 'flex-start' }} onClick={handleRemoveLogo}>
+                      Hapus Logo
+                    </button>
+                  )}
+                  <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', margin: 0 }}>
+                    JPG, PNG, WEBP, atau GIF. Maksimal 2MB.
+                  </p>
+                </div>
+              </div>
+            </div>
+            <div className="form-group">
+              <label className="form-label">Nama Perusahaan</label>
+              <input type="text" className="form-input" value={company.name || ''} onChange={e => setCompany({...company, name: e.target.value})} required />
+            </div>
+            <div className="form-group">
+              <label className="form-label">Alamat Lengkap</label>
+              <textarea className="form-input" rows={3} value={company.address || ''} onChange={e => setCompany({...company, address: e.target.value})} />
+            </div>
+            <div className="form-group">
+              <label className="form-label">Nomor Telepon</label>
+              <input type="tel" className="form-input" value={company.phone || ''} onChange={e => setCompany({...company, phone: e.target.value})} />
+            </div>
+            <button type="submit" className="btn btn-primary" style={{ marginTop: '16px' }} disabled={!isOwnerOrAdmin || isSavingCompany}>
+              <Save size={18} /> {isSavingCompany ? 'Menyimpan...' : 'Simpan Perubahan'}
+            </button>
+            {!isOwnerOrAdmin && <p style={{ fontSize: '0.8125rem', color: 'var(--amber)', marginTop: '8px' }}>Hanya Admin/Owner yang dapat mengubah profil.</p>}
+          </form>
+        </div>
+      ) : activeTab === 'kategori' ? (
+        <div className="two-col-grid">
+          <div className="glass-card-static settings-panel">
+            <div className="settings-panel-header">
+              <h3>Kategori Pemasukan</h3>
+              {isOwnerOrAdmin && (
+                <button className="btn btn-sm btn-secondary" onClick={() => { setCatForm({ id: '', name: '', type: 'INCOME', color: '#10b981', icon: 'Circle' }); setIsCatModalOpen(true); }}>
+                  <Plus size={16} /> Tambah
+                </button>
+              )}
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              <SortableList
+                items={categories.filter((c) => c.type === 'INCOME')}
+                onReorder={(next) => handleReorderCategories('INCOME', next)}
+                disabled={!isOwnerOrAdmin}
+                style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}
+                renderItem={(cat) => (
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: '12px',
+                      background: 'var(--surface)',
+                      borderRadius: '8px',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                      <div style={{ width: '12px', height: '12px', borderRadius: '50%', background: cat.color }} />
+                      <span>{cat.name}</span>
+                    </div>
+                    {isOwnerOrAdmin && (
+                      <div style={{ display: 'flex', gap: '4px' }}>
+                        <button className="btn-ghost" onClick={() => { setCatForm(cat); setIsCatModalOpen(true); }}>
+                          <Edit2 size={14} />
+                        </button>
+                        <button
+                          className="btn-ghost"
+                          style={{ color: 'var(--rose)' }}
+                          onClick={() => handleDeleteCategory(cat.id)}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              />
+            </div>
+          </div>
+
+          <div className="glass-card-static settings-panel">
+            <div className="settings-panel-header">
+              <h3>Kategori Pengeluaran</h3>
+              {isOwnerOrAdmin && (
+                <button className="btn btn-sm btn-secondary" onClick={() => { setCatForm({ id: '', name: '', type: 'EXPENSE', color: '#f43f5e', icon: 'Circle' }); setIsCatModalOpen(true); }}>
+                  <Plus size={16} /> Tambah
+                </button>
+              )}
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              <SortableList
+                items={categories.filter((c) => c.type === 'EXPENSE')}
+                onReorder={(next) => handleReorderCategories('EXPENSE', next)}
+                disabled={!isOwnerOrAdmin}
+                style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}
+                renderItem={(cat) => (
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      padding: '12px',
+                      background: 'var(--surface)',
+                      borderRadius: '8px',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                      <div style={{ width: '12px', height: '12px', borderRadius: '50%', background: cat.color }} />
+                      <span>{cat.name}</span>
+                    </div>
+                    {isOwnerOrAdmin && (
+                      <div style={{ display: 'flex', gap: '4px' }}>
+                        <button className="btn-ghost" onClick={() => { setCatForm(cat); setIsCatModalOpen(true); }}>
+                          <Edit2 size={14} />
+                        </button>
+                        <button
+                          className="btn-ghost"
+                          style={{ color: 'var(--rose)' }}
+                          onClick={() => handleDeleteCategory(cat.id)}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              />
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="glass-card-static settings-panel">
+          <div className="settings-panel-header">
+            <div>
+              <h3>Daftar Anggota</h3>
+              <p className="settings-panel-desc">Kelola siapa saja yang memiliki akses ke data perusahaan Anda.</p>
+            </div>
+            {isOwnerOrAdmin && (
+              <button className="btn btn-primary btn-sm" onClick={() => setIsMemberModalOpen(true)}>
+                <Plus size={18} /> Undang Anggota
+              </button>
+            )}
+          </div>
+
+          <table className="report-table">
+            <thead>
+              <tr>
+                <th>Nama</th>
+                <th>Email</th>
+                <th>Role</th>
+                {isOwnerOrAdmin && <th style={{ textAlign: 'center' }}>Aksi</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {members.map(member => (
+                <tr key={member.id}>
+                  <td>{member.user.name}</td>
+                  <td style={{ color: 'var(--text-secondary)' }}>{member.user.email}</td>
+                  <td>
+                    <span className={`badge badge-${member.role === 'OWNER' ? 'purple' : member.role === 'ADMIN' ? 'blue' : member.role === 'STAFF' ? 'emerald' : 'amber'}`}>
+                      {member.role}
+                    </span>
+                  </td>
+                  {isOwnerOrAdmin && (
+                    <td style={{ textAlign: 'center' }}>
+                      {member.role !== 'OWNER' && (
+                        <>
+                          <select 
+                            className="form-select" 
+                            style={{ padding: '4px 24px 4px 8px', fontSize: '0.75rem', display: 'inline-block', width: 'auto', marginRight: '8px' }}
+                            value={member.role}
+                            onChange={(e) => handleChangeRole(member.id, e.target.value)}
+                            disabled={!isOwner}
+                          >
+                            <option value="ADMIN">Admin</option>
+                            <option value="STAFF">Staff</option>
+                            <option value="VIEWER">Viewer</option>
+                          </select>
+                          <button className="btn-ghost" style={{ color: 'var(--rose)', padding: '4px' }} onClick={() => handleRemoveMember(member.id)}>
+                            <Trash2 size={14} />
+                          </button>
+                        </>
+                      )}
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {/* Category Modal */}
+      {isCatModalOpen && (
+        <div className="modal-overlay">
+          <div className="modal-content" style={{ maxWidth: '400px' }}>
+            <div className="modal-header">
+              <h2>{catForm.id ? 'Edit Kategori' : 'Tambah Kategori'}</h2>
+              <button className="btn-ghost" onClick={() => setIsCatModalOpen(false)}><X size={20} /></button>
+            </div>
+            <form onSubmit={handleSaveCategory}>
+              <div className="modal-body">
+                <div className="form-group">
+                  <label className="form-label">Tipe</label>
+                  <select className="form-select" value={catForm.type} onChange={e => setCatForm({...catForm, type: e.target.value})} disabled={!!catForm.id}>
+                    <option value="INCOME">Pemasukan</option>
+                    <option value="EXPENSE">Pengeluaran</option>
+                  </select>
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Nama Kategori</label>
+                  <input type="text" className="form-input" value={catForm.name} onChange={e => setCatForm({...catForm, name: e.target.value})} required />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Warna</label>
+                  <input type="color" className="form-input" style={{ height: '40px', padding: '4px 8px' }} value={catForm.color} onChange={e => setCatForm({...catForm, color: e.target.value})} />
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button type="button" className="btn btn-secondary" onClick={() => setIsCatModalOpen(false)}>Batal</button>
+                <button type="submit" className="btn btn-primary">Simpan</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Invite Member Modal */}
+      {isMemberModalOpen && (
+        <div className="modal-overlay">
+          <div className="modal-content" style={{ maxWidth: '450px' }}>
+            <div className="modal-header">
+              <h2>Undang Anggota Tim</h2>
+              <button className="btn-ghost" onClick={() => setIsMemberModalOpen(false)}><X size={20} /></button>
+            </div>
+            <form onSubmit={handleInviteMember}>
+              <div className="modal-body">
+                <div className="form-group">
+                  <label className="form-label">Nama Anggota</label>
+                  <input type="text" className="form-input" value={memberForm.name} onChange={e => setMemberForm({...memberForm, name: e.target.value})} placeholder="Budi Santoso" required />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Email</label>
+                  <input type="email" className="form-input" value={memberForm.email} onChange={e => setMemberForm({...memberForm, email: e.target.value})} placeholder="budi@email.com" required />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Role Akses</label>
+                  <select className="form-select" value={memberForm.role} onChange={e => setMemberForm({...memberForm, role: e.target.value})}>
+                    {isOwner && <option value="ADMIN">Admin (Akses Penuh)</option>}
+                    <option value="STAFF">Staff (Input & Lihat Data)</option>
+                    <option value="VIEWER">Viewer (Hanya Lihat Data)</option>
+                  </select>
+                  <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '4px' }}>
+                    Password default akan diset "aturcuan123" jika pengguna belum memiliki akun.
+                  </p>
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button type="button" className="btn btn-secondary" onClick={() => setIsMemberModalOpen(false)}>Batal</button>
+                <button type="submit" className="btn btn-primary"><Mail size={18} /> Kirim Undangan</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

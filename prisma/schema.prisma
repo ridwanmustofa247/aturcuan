@@ -1,0 +1,189 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+model User {
+  id                 String    @id @default(cuid())
+  email              String    @unique
+  password           String?
+  name               String
+  avatar             String?
+  isSuperAdmin       Boolean   @default(false)
+  emailVerified      DateTime?
+  emailVerifyToken   String?   @unique
+  emailVerifyExpires DateTime?
+  passwordResetCode     String?
+  passwordResetExpires  DateTime?
+  createdAt          DateTime  @default(now())
+  members            Member[]
+}
+
+model Company {
+  id                   String               @id @default(cuid())
+  name                 String
+  accountType          String               @default("BUSINESS")
+  address              String?
+  phone                String?
+  logo                 String?
+  fiscalYearStart      Int                  @default(1)
+  createdAt            DateTime             @default(now())
+  members              Member[]
+  categories           Category[]
+  transactions         Transaction[]
+  budgets              BudgetAllocation[]
+  allocationCategories AllocationCategory[]
+  accounts             Account[]
+  transfers            AccountTransfer[]
+  allocationLedgers    AllocationLedger[]
+  subscription         Subscription?
+}
+
+model Subscription {
+  id               String    @id @default(cuid())
+  companyId        String    @unique
+  plan             String    @default("FREE")
+  status           String    @default("ACTIVE")
+  currentPeriodEnd DateTime?
+  trialEndsAt      DateTime?
+  trialUsedAt      DateTime?
+  provider         String?
+  providerSubId    String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  company          Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+}
+
+model Member {
+  id        String  @id @default(cuid())
+  userId    String
+  companyId String
+  role      String  @default("STAFF")
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, companyId])
+}
+
+model Category {
+  id               String                     @id @default(cuid())
+  name             String
+  type             String
+  icon             String?
+  color            String?
+  sortOrder        Int                        @default(0)
+  companyId        String
+  company          Company                    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  transactions     Transaction[]
+  allocationLinks  AllocationExpenseCategory[]
+}
+
+model AllocationCategory {
+  id              String                     @id @default(cuid())
+  name            String
+  color           String?
+  icon            String?
+  sortOrder       Int                        @default(0)
+  companyId       String
+  accountId       String?
+  company         Company                    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  account         Account?                   @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  budgets         BudgetAllocation[]
+  expenseLinks    AllocationExpenseCategory[]
+  ledgers         AllocationLedger[]
+}
+
+/// Many expense categories per allocation pos; each expense category links to at most one pos.
+model AllocationExpenseCategory {
+  id                   String             @id @default(cuid())
+  allocationCategoryId String
+  categoryId           String
+  allocationCategory   AllocationCategory @relation(fields: [allocationCategoryId], references: [id], onDelete: Cascade)
+  category             Category           @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@unique([allocationCategoryId, categoryId])
+  @@unique([categoryId])
+}
+
+model Account {
+  id                   String               @id @default(cuid())
+  name                 String
+  type                 String
+  initialBalance       Float                @default(0)
+  color                String?
+  sortOrder            Int                  @default(0)
+  companyId            String
+  company              Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  transactions         Transaction[]
+  transfersOut         AccountTransfer[]    @relation("FromAccount")
+  transfersIn          AccountTransfer[]    @relation("ToAccount")
+  allocationCategories AllocationCategory[]
+}
+
+model AccountTransfer {
+  id            String   @id @default(cuid())
+  date          DateTime
+  amount        Float
+  description   String
+  fromAccountId String
+  toAccountId   String
+  companyId     String
+  createdById   String
+  createdAt     DateTime @default(now())
+  fromAccount   Account  @relation("FromAccount", fields: [fromAccountId], references: [id])
+  toAccount     Account  @relation("ToAccount", fields: [toAccountId], references: [id])
+  company       Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+}
+
+model Transaction {
+  id          String             @id @default(cuid())
+  date        DateTime
+  amount      Float
+  description String
+  type        String
+  categoryId  String
+  accountId   String?
+  companyId   String
+  createdById String
+  createdAt   DateTime           @default(now())
+  category    Category           @relation(fields: [categoryId], references: [id])
+  account     Account?           @relation(fields: [accountId], references: [id])
+  company     Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  ledgers     AllocationLedger[]
+}
+
+model BudgetAllocation {
+  id                   String             @id @default(cuid())
+  allocationCategoryId String
+  companyId            String
+  mode                 String             @default("PERCENT") // PERCENT | NOMINAL
+  percentage           Float              @default(0)
+  nominalAmount        Float              @default(0)
+  period               String
+  allocationCategory   AllocationCategory @relation(fields: [allocationCategoryId], references: [id], onDelete: Cascade)
+  company              Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([allocationCategoryId, companyId, period])
+}
+
+/// Virtual pocket movements. Positive = credit (from income), negative = debit (expense).
+model AllocationLedger {
+  id                   String             @id @default(cuid())
+  date                 DateTime
+  amount               Float
+  type                 String // INCOME_ALLOC | EXPENSE | ADJUSTMENT
+  allocationCategoryId String
+  transactionId        String?
+  companyId            String
+  note                 String?
+  createdAt            DateTime           @default(now())
+  allocationCategory   AllocationCategory @relation(fields: [allocationCategoryId], references: [id], onDelete: Cascade)
+  transaction          Transaction?       @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  company              Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, allocationCategoryId])
+  @@index([transactionId])
+}
