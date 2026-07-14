@@ -1,14 +1,14 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
-import { Building2, Tag, Users, Plus, Edit2, Trash2, X, Save, Mail, Shield, Upload, ImageIcon, CheckCircle, AlertTriangle, Palette } from 'lucide-react';
-import { formatDate } from '@/lib/utils';
+import { Building2, Tag, Users, Plus, Edit2, Trash2, X, Save, Mail, Upload, ImageIcon, CheckCircle, AlertTriangle, Palette } from 'lucide-react';
 import { useSession } from 'next-auth/react';
 import SortableList from '@/components/SortableList';
 import ThemeSelect from '@/components/ThemeSelect';
+import UpgradePrompt from '@/components/UpgradePrompt';
 
 export default function SettingsPage() {
-  const { data: session } = useSession();
+  const { data: session, update } = useSession();
   const [accountType, setAccountType] = useState<string | null>(
     () => ((session?.user as { accountType?: string } | undefined)?.accountType ?? null)
   );
@@ -27,6 +27,13 @@ export default function SettingsPage() {
   const logoInputRef = useRef<HTMLInputElement>(null);
   const [categories, setCategories] = useState<any[]>([]);
   const [members, setMembers] = useState<any[]>([]);
+  const [memberUsage, setMemberUsage] = useState<{
+    members: number;
+    maxMembers: number | null;
+    effectivePlan: string;
+    canInvite: boolean;
+  } | null>(null);
+  const [inviteBusy, setInviteBusy] = useState(false);
 
   // Modals state
   const [isCatModalOpen, setIsCatModalOpen] = useState(false);
@@ -93,7 +100,16 @@ export default function SettingsPage() {
         if (res.ok) setCategories(await res.json());
       } else if (activeTab === 'anggota') {
         const res = await fetch('/api/members');
-        if (res.ok) setMembers(await res.json());
+        if (res.ok) {
+          const data = await res.json();
+          const list = Array.isArray(data) ? data : data.members || [];
+          setMembers(list);
+          setMemberUsage(
+            Array.isArray(data)
+              ? null
+              : data.usage || null
+          );
+        }
       }
     } catch (error) {
       console.error('Error fetching data:', error);
@@ -154,6 +170,10 @@ export default function SettingsPage() {
         setLogoPreview(updated.logo || null);
         setLogoFile(null);
         setRemoveLogo(false);
+        await update({
+          companyName: updated.name,
+          companyLogo: updated.logo || null,
+        });
         showFeedback('success', 'Profil perusahaan berhasil disimpan');
       } else {
         const data = await res.json().catch(() => null);
@@ -227,24 +247,44 @@ export default function SettingsPage() {
 
   const handleInviteMember = async (e: React.FormEvent) => {
     e.preventDefault();
+    setInviteBusy(true);
     try {
       const res = await fetch('/api/members', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(memberForm)
+        body: JSON.stringify(memberForm),
       });
+      const data = await res.json().catch(() => ({}));
 
       if (res.ok) {
         setIsMemberModalOpen(false);
         setMemberForm({ email: '', name: '', role: 'STAFF' });
-        showFeedback('success', 'Anggota berhasil ditambahkan');
+        const invite = data.invite;
+        if (invite?.emailSent) {
+          showFeedback('success', 'Undangan terkirim ke email anggota.');
+        } else if (invite?.isNewUser && invite?.temporaryPassword) {
+          showFeedback(
+            'success',
+            `Anggota ditambahkan, tapi email gagal dikirim${invite.emailError ? ` (${invite.emailError})` : ''}. Password sementara: ${invite.temporaryPassword}`
+          );
+        } else if (invite?.isNewUser === false) {
+          showFeedback(
+            'success',
+            `Anggota ditambahkan, tapi email undangan gagal dikirim${invite.emailError ? ` (${invite.emailError})` : ''}. Minta mereka login lalu pilih workspace ini.`
+          );
+        } else {
+          showFeedback('success', 'Anggota berhasil ditambahkan');
+        }
         fetchData();
+      } else if (data.code === 'MEMBER_LIMIT') {
+        showFeedback('error', data.error || 'Batas anggota plan tercapai. Upgrade untuk menambah anggota.');
       } else {
-        const data = await res.json();
         showFeedback('error', data.error || 'Gagal mengundang anggota');
       }
-    } catch (error) {
+    } catch {
       showFeedback('error', 'Gagal mengundang anggota');
+    } finally {
+      setInviteBusy(false);
     }
   };
 
@@ -520,14 +560,50 @@ export default function SettingsPage() {
           <div className="settings-panel-header">
             <div>
               <h3>Daftar Anggota</h3>
-              <p className="settings-panel-desc">Kelola siapa saja yang memiliki akses ke data perusahaan Anda.</p>
+              <p className="settings-panel-desc">
+                Kelola siapa saja yang memiliki akses ke workspace ini
+                {memberUsage
+                  ? ` · ${memberUsage.members}${
+                      memberUsage.maxMembers != null
+                        ? ` / ${memberUsage.maxMembers}`
+                        : ' / ∞'
+                    } anggota`
+                  : ''}
+                .
+              </p>
             </div>
             {isOwnerOrAdmin && (
-              <button className="btn btn-primary btn-sm" onClick={() => setIsMemberModalOpen(true)}>
+              <button
+                className="btn btn-primary btn-sm"
+                onClick={() => setIsMemberModalOpen(true)}
+                disabled={memberUsage ? !memberUsage.canInvite : false}
+                title={
+                  memberUsage && !memberUsage.canInvite
+                    ? 'Batas anggota plan tercapai'
+                    : undefined
+                }
+              >
                 <Plus size={18} /> Undang Anggota
               </button>
             )}
           </div>
+
+          {memberUsage && !memberUsage.canInvite && (
+            <UpgradePrompt
+              message={
+                memberUsage.effectivePlan === 'FREE'
+                  ? 'Plan Free hanya 1 anggota (owner). Upgrade ke Pro untuk 2 anggota, atau Business untuk unlimited.'
+                  : 'Batas anggota Pro (2) sudah penuh. Upgrade ke Business untuk anggota unlimited.'
+              }
+              upgradePlan={memberUsage.effectivePlan === 'FREE' ? 'PRO' : 'BUSINESS'}
+            />
+          )}
+
+          {!isOwnerOrAdmin && (
+            <p style={{ fontSize: '0.875rem', color: 'var(--amber)', marginBottom: 16 }}>
+              Hanya Owner/Admin yang dapat mengundang anggota baru.
+            </p>
+          )}
 
           <table className="report-table">
             <thead>
@@ -539,39 +615,67 @@ export default function SettingsPage() {
               </tr>
             </thead>
             <tbody>
-              {members.map(member => (
-                <tr key={member.id}>
-                  <td>{member.user.name}</td>
-                  <td style={{ color: 'var(--text-secondary)' }}>{member.user.email}</td>
-                  <td>
-                    <span className={`badge badge-${member.role === 'OWNER' ? 'purple' : member.role === 'ADMIN' ? 'blue' : member.role === 'STAFF' ? 'emerald' : 'amber'}`}>
-                      {member.role}
-                    </span>
+              {members.length === 0 ? (
+                <tr>
+                  <td colSpan={isOwnerOrAdmin ? 4 : 3} style={{ color: 'var(--text-secondary)' }}>
+                    Belum ada data anggota.
                   </td>
-                  {isOwnerOrAdmin && (
-                    <td style={{ textAlign: 'center' }}>
-                      {member.role !== 'OWNER' && (
-                        <>
-                          <select 
-                            className="form-select" 
-                            style={{ padding: '4px 24px 4px 8px', fontSize: '0.75rem', display: 'inline-block', width: 'auto', marginRight: '8px' }}
-                            value={member.role}
-                            onChange={(e) => handleChangeRole(member.id, e.target.value)}
-                            disabled={!isOwner}
-                          >
-                            <option value="ADMIN">Admin</option>
-                            <option value="STAFF">Staff</option>
-                            <option value="VIEWER">Viewer</option>
-                          </select>
-                          <button className="btn-ghost" style={{ color: 'var(--rose)', padding: '4px' }} onClick={() => handleRemoveMember(member.id)}>
-                            <Trash2 size={14} />
-                          </button>
-                        </>
-                      )}
-                    </td>
-                  )}
                 </tr>
-              ))}
+              ) : (
+                members.map((member) => (
+                  <tr key={member.id}>
+                    <td>{member.user.name}</td>
+                    <td style={{ color: 'var(--text-secondary)' }}>{member.user.email}</td>
+                    <td>
+                      <span
+                        className={`badge badge-${
+                          member.role === 'OWNER'
+                            ? 'purple'
+                            : member.role === 'ADMIN'
+                              ? 'blue'
+                              : member.role === 'STAFF'
+                                ? 'emerald'
+                                : 'amber'
+                        }`}
+                      >
+                        {member.role}
+                      </span>
+                    </td>
+                    {isOwnerOrAdmin && (
+                      <td style={{ textAlign: 'center' }}>
+                        {member.role !== 'OWNER' && (
+                          <>
+                            <select
+                              className="form-select"
+                              style={{
+                                padding: '4px 24px 4px 8px',
+                                fontSize: '0.75rem',
+                                display: 'inline-block',
+                                width: 'auto',
+                                marginRight: '8px',
+                              }}
+                              value={member.role}
+                              onChange={(e) => handleChangeRole(member.id, e.target.value)}
+                              disabled={!isOwner}
+                            >
+                              <option value="ADMIN">Admin</option>
+                              <option value="STAFF">Staff</option>
+                              <option value="VIEWER">Viewer</option>
+                            </select>
+                            <button
+                              className="btn-ghost"
+                              style={{ color: 'var(--rose)', padding: '4px' }}
+                              onClick={() => handleRemoveMember(member.id)}
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </>
+                        )}
+                      </td>
+                    )}
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>
@@ -618,33 +722,69 @@ export default function SettingsPage() {
           <div className="modal-content" style={{ maxWidth: '450px' }}>
             <div className="modal-header">
               <h2>Undang Anggota Tim</h2>
-              <button className="btn-ghost" onClick={() => setIsMemberModalOpen(false)}><X size={20} /></button>
+              <button
+                className="btn-ghost"
+                onClick={() => setIsMemberModalOpen(false)}
+                type="button"
+              >
+                <X size={20} />
+              </button>
             </div>
             <form onSubmit={handleInviteMember}>
               <div className="modal-body">
                 <div className="form-group">
                   <label className="form-label">Nama Anggota</label>
-                  <input type="text" className="form-input" value={memberForm.name} onChange={e => setMemberForm({...memberForm, name: e.target.value})} placeholder="Budi Santoso" required />
+                  <input
+                    type="text"
+                    className="form-input"
+                    value={memberForm.name}
+                    onChange={(e) => setMemberForm({ ...memberForm, name: e.target.value })}
+                    placeholder="Budi Santoso"
+                    required
+                    minLength={2}
+                  />
                 </div>
                 <div className="form-group">
                   <label className="form-label">Email</label>
-                  <input type="email" className="form-input" value={memberForm.email} onChange={e => setMemberForm({...memberForm, email: e.target.value})} placeholder="budi@email.com" required />
+                  <input
+                    type="email"
+                    className="form-input"
+                    value={memberForm.email}
+                    onChange={(e) => setMemberForm({ ...memberForm, email: e.target.value })}
+                    placeholder="budi@email.com"
+                    required
+                  />
                 </div>
                 <div className="form-group">
                   <label className="form-label">Role Akses</label>
-                  <select className="form-select" value={memberForm.role} onChange={e => setMemberForm({...memberForm, role: e.target.value})}>
-                    {isOwner && <option value="ADMIN">Admin (Akses Penuh)</option>}
-                    <option value="STAFF">Staff (Input & Lihat Data)</option>
-                    <option value="VIEWER">Viewer (Hanya Lihat Data)</option>
+                  <select
+                    className="form-select"
+                    value={memberForm.role}
+                    onChange={(e) => setMemberForm({ ...memberForm, role: e.target.value })}
+                  >
+                    {isOwner && <option value="ADMIN">Admin (Akses penuh)</option>}
+                    <option value="STAFF">Staff (Input & lihat data)</option>
+                    <option value="VIEWER">Viewer (Hanya lihat)</option>
                   </select>
-                  <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '4px' }}>
-                    Password default akan diset "aturcuan123" jika pengguna belum memiliki akun.
+                  <p style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '8px', lineHeight: 1.45 }}>
+                    Undangan dikirim ke email. Jika belum punya akun, password sementara dibuat
+                    otomatis. Pastikan SMTP sudah dikonfigurasi agar email terkirim.
                   </p>
                 </div>
               </div>
               <div className="modal-footer">
-                <button type="button" className="btn btn-secondary" onClick={() => setIsMemberModalOpen(false)}>Batal</button>
-                <button type="submit" className="btn btn-primary"><Mail size={18} /> Kirim Undangan</button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setIsMemberModalOpen(false)}
+                  disabled={inviteBusy}
+                >
+                  Batal
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={inviteBusy}>
+                  <Mail size={18} />
+                  {inviteBusy ? 'Mengirim...' : 'Undang Anggota'}
+                </button>
               </div>
             </form>
           </div>

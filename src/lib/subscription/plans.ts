@@ -19,6 +19,7 @@ export const PLAN_LIMITS: Record<SubscriptionPlan, PlanLimits> = {
       export_reports: false,
       business_account_type: false,
       company_branding: false,
+      debts: false,
     },
   },
   PRO: {
@@ -33,6 +34,7 @@ export const PLAN_LIMITS: Record<SubscriptionPlan, PlanLimits> = {
       export_reports: true,
       business_account_type: true,
       company_branding: true,
+      debts: true,
     },
   },
   BUSINESS: {
@@ -47,6 +49,7 @@ export const PLAN_LIMITS: Record<SubscriptionPlan, PlanLimits> = {
       export_reports: true,
       business_account_type: true,
       company_branding: true,
+      debts: true,
     },
   },
 };

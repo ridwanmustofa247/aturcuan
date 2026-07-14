@@ -1,29 +1,47 @@
 import { PrismaClient } from '@prisma/client';
 import { PrismaBetterSqlite3 } from '@prisma/adapter-better-sqlite3';
 
+/** Bump when adding models so HMR drops a stale PrismaClient. */
+const PRISMA_SCHEMA_VERSION = 2;
+
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
+  prismaSchemaVersion?: number;
 };
 
-const adapter = new PrismaBetterSqlite3({
-  url: 'file:./prisma/dev.db',
-});
-
 function createPrismaClient() {
+  const adapter = new PrismaBetterSqlite3({
+    url: 'file:./prisma/dev.db',
+  });
   return new PrismaClient({ adapter });
 }
 
 function getPrismaClient() {
-  const cached = globalForPrisma.prisma;
-  // Invalidate cached client after schema changes (e.g. new Subscription model)
-  if (cached && 'subscription' in cached) {
-    return cached;
+  if (
+    globalForPrisma.prisma &&
+    globalForPrisma.prismaSchemaVersion === PRISMA_SCHEMA_VERSION &&
+    typeof (globalForPrisma.prisma as { debt?: { findMany?: unknown } }).debt?.findMany ===
+      'function'
+  ) {
+    return globalForPrisma.prisma;
   }
+
   const client = createPrismaClient();
   if (process.env.NODE_ENV !== 'production') {
     globalForPrisma.prisma = client;
+    globalForPrisma.prismaSchemaVersion = PRISMA_SCHEMA_VERSION;
   }
   return client;
 }
 
-export const prisma = getPrismaClient();
+/**
+ * Lazy proxy so callers always hit a client that matches the current schema,
+ * even when Turbopack/HMR keeps an earlier module instance around.
+ */
+export const prisma = new Proxy({} as PrismaClient, {
+  get(_target, prop, receiver) {
+    const client = getPrismaClient();
+    const value = Reflect.get(client, prop, receiver);
+    return typeof value === 'function' ? value.bind(client) : value;
+  },
+});

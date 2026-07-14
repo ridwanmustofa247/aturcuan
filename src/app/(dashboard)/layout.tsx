@@ -17,6 +17,8 @@ import {
   PanelLeft,
   Shield,
   CreditCard,
+  Building2,
+  HandCoins,
 } from 'lucide-react';
 import UserAccountMenu from '@/components/UserAccountMenu';
 import BrandLogo from '@/components/BrandLogo';
@@ -42,6 +44,27 @@ function DashboardSidebar({
 
   if (status === 'loading') return null;
 
+  const user = session?.user as
+    | {
+        companyName?: string | null;
+        companyLogo?: string | null;
+        accountType?: string | null;
+        planLabel?: string | null;
+        effectivePlan?: string | null;
+        isSuperAdmin?: boolean;
+      }
+    | undefined;
+
+  const workspaceName =
+    user?.accountType === 'INDIVIDUAL'
+      ? user?.companyName || 'Akun individu'
+      : user?.companyName || 'Workspace';
+  const workspacePlan = user?.planLabel || user?.effectivePlan || 'Free';
+  const workspaceTypeLabel = user?.accountType === 'INDIVIDUAL' ? 'Individu' : 'Bisnis';
+  const workspaceLogo = user?.companyLogo || null;
+  const effectivePlan = user?.effectivePlan || 'FREE';
+  const canUseDebts = effectivePlan === 'PRO' || effectivePlan === 'BUSINESS';
+
   const navItems = [
     {
       section: 'UTAMA',
@@ -49,6 +72,12 @@ function DashboardSidebar({
         { name: 'Dashboard', path: '/dashboard', icon: LayoutDashboard },
         { name: 'Pemasukan', path: '/income', icon: TrendingUp },
         { name: 'Pengeluaran', path: '/expenses', icon: TrendingDown },
+        {
+          name: 'Utang Piutang',
+          path: '/debts',
+          icon: HandCoins,
+          badge: canUseDebts ? undefined : 'Pro',
+        },
         { name: 'Rekening', path: '/accounts', icon: Wallet },
       ],
     },
@@ -64,7 +93,7 @@ function DashboardSidebar({
       items: [
         { name: 'Langganan', path: '/billing', icon: CreditCard },
         { name: 'Pengaturan', path: '/settings', icon: Settings },
-        ...((session?.user as any)?.isSuperAdmin
+        ...(user?.isSuperAdmin
           ? [{ name: 'Admin Panel', path: '/admin', icon: Shield }]
           : []),
       ],
@@ -114,6 +143,27 @@ function DashboardSidebar({
           </button>
         </div>
 
+        <div
+          className="sidebar-workspace"
+          title={`${workspaceName} · ${workspacePlan} · ${workspaceTypeLabel}`}
+        >
+          <div className="sidebar-workspace-icon">
+            {workspaceLogo ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={workspaceLogo} alt={`Logo ${workspaceName}`} className="sidebar-workspace-logo" />
+            ) : (
+              <Building2 size={22} />
+            )}
+          </div>
+          <div className="sidebar-workspace-info">
+            <div className="sidebar-workspace-label">Workspace aktif</div>
+            <div className="sidebar-workspace-name">{workspaceName}</div>
+            <div className="sidebar-workspace-meta">
+              {workspacePlan} · {workspaceTypeLabel}
+            </div>
+          </div>
+        </div>
+
         <div className="sidebar-nav">
           {navItems.map((group, idx) => (
             <div key={idx} className="sidebar-section">
@@ -121,6 +171,7 @@ function DashboardSidebar({
               {group.items.map((item, i) => {
                 const Icon = item.icon;
                 const isActive = pathname === item.path || pathname.startsWith(item.path + '/');
+                const badge = 'badge' in item ? item.badge : undefined;
                 return (
                   <Link
                     key={i}
@@ -131,6 +182,7 @@ function DashboardSidebar({
                   >
                     <Icon size={18} />
                     <span className="nav-link-label">{item.name}</span>
+                    {badge ? <span className="nav-link-badge">{badge}</span> : null}
                   </Link>
                 );
               })}

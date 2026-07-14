@@ -1,0 +1,229 @@
+import { NextResponse } from 'next/server';
+import { getServerSession } from 'next-auth';
+import { authOptions } from '@/lib/auth';
+import { prisma } from '@/lib/prisma';
+import { ensureDebtSettlementCategories } from '@/lib/bootstrap-company';
+import { computeDebtStatus, getDebtPaidTotal, serializeDebt } from '@/lib/debts';
+import { syncLedgerForTransaction, removeLedgerForTransaction } from '@/lib/allocation-pockets';
+import {
+  requireFeature,
+  requireTransactionQuota,
+  subscriptionError,
+} from '@/lib/subscription/enforce';
+
+export async function GET(
+  _req: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const session = await getServerSession(authOptions);
+    if (!session?.user || !(session.user as { companyId?: string }).companyId) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    const companyId = (session.user as { companyId: string }).companyId;
+
+    const featureViolation = await requireFeature(companyId, 'debts');
+    if (featureViolation) return subscriptionError(featureViolation);
+
+    const { id } = await params;
+
+    const debt = await prisma.debt.findFirst({ where: { id, companyId } });
+    if (!debt) {
+      return NextResponse.json({ error: 'Data tidak ditemukan' }, { status: 404 });
+    }
+
+    const payments = await prisma.debtPayment.findMany({
+      where: { debtId: id, companyId },
+      include: { account: true, transaction: true },
+      orderBy: { date: 'desc' },
+    });
+
+    return NextResponse.json({ payments });
+  } catch (error) {
+    console.error('GET /api/debts/[id]/payments', error);
+    return NextResponse.json({ error: 'Gagal memuat pembayaran' }, { status: 500 });
+  }
+}
+
+export async function POST(
+  req: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const session = await getServerSession(authOptions);
+    if (!session?.user || !(session.user as { companyId?: string }).companyId) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    const companyId = (session.user as { companyId: string }).companyId;
+    const userId = (session.user as { id: string }).id;
+
+    const featureViolation = await requireFeature(companyId, 'debts');
+    if (featureViolation) return subscriptionError(featureViolation);
+
+    const { id } = await params;
+
+    const debt = await prisma.debt.findFirst({
+      where: { id, companyId },
+      include: { contact: true },
+    });
+    if (!debt) {
+      return NextResponse.json({ error: 'Data tidak ditemukan' }, { status: 404 });
+    }
+    if (debt.status === 'CANCELED' || debt.status === 'PAID') {
+      return NextResponse.json({ error: 'Data ini tidak bisa menerima pembayaran' }, { status: 400 });
+    }
+
+    const body = await req.json();
+    const amount = Number(body.amount);
+    const accountId = typeof body.accountId === 'string' ? body.accountId : '';
+    const note = typeof body.note === 'string' ? body.note.trim() : '';
+    const date = body.date ? new Date(body.date) : new Date();
+
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return NextResponse.json({ error: 'Nominal pembayaran harus lebih dari 0' }, { status: 400 });
+    }
+    if (!accountId) {
+      return NextResponse.json({ error: 'Rekening wajib dipilih' }, { status: 400 });
+    }
+
+    const paid = await getDebtPaidTotal(id);
+    const remaining = Math.max(0, debt.amount - paid);
+    if (amount - remaining > 0.01) {
+      return NextResponse.json(
+        { error: `Pembayaran melebihi sisa (${remaining})` },
+        { status: 400 }
+      );
+    }
+
+    const account = await prisma.account.findFirst({ where: { id: accountId, companyId } });
+    if (!account) {
+      return NextResponse.json({ error: 'Rekening tidak valid' }, { status: 400 });
+    }
+
+    const quotaViolation = await requireTransactionQuota(companyId);
+    if (quotaViolation) return subscriptionError(quotaViolation);
+
+    const categories = await ensureDebtSettlementCategories(companyId);
+    const isUtang = debt.type === 'UTANG';
+    const txType = isUtang ? 'EXPENSE' : 'INCOME';
+    const categoryId = isUtang ? categories.expenseCategoryId : categories.incomeCategoryId;
+    const txDescription = isUtang
+      ? `Bayar utang: ${debt.title} · ${debt.contact.name}`
+      : `Terima piutang: ${debt.title} · ${debt.contact.name}`;
+
+    const result = await prisma.$transaction(async (db) => {
+      const createdTx = await db.transaction.create({
+        data: {
+          date,
+          amount,
+          description: note ? `${txDescription} (${note})` : txDescription,
+          type: txType,
+          categoryId,
+          accountId,
+          companyId,
+          createdById: userId,
+        },
+        include: { category: true, account: true },
+      });
+
+      await syncLedgerForTransaction(db, createdTx);
+
+      const payment = await db.debtPayment.create({
+        data: {
+          debtId: id,
+          companyId,
+          amount,
+          date,
+          note: note || null,
+          accountId,
+          transactionId: createdTx.id,
+          createdById: userId,
+        },
+        include: { account: true, transaction: true },
+      });
+
+      const newPaid = paid + amount;
+      const status = computeDebtStatus(debt.amount, newPaid);
+      await db.debt.update({
+        where: { id },
+        data: { status },
+      });
+
+      const refreshed = await db.debt.findUniqueOrThrow({
+        where: { id },
+        include: {
+          contact: true,
+          payments: {
+            include: { account: true, transaction: true },
+            orderBy: { date: 'desc' },
+          },
+        },
+      });
+
+      return { payment, debt: serializeDebt(refreshed) };
+    });
+
+    return NextResponse.json(result, { status: 201 });
+  } catch (error) {
+    console.error('POST /api/debts/[id]/payments', error);
+    return NextResponse.json({ error: 'Gagal mencatat pembayaran' }, { status: 500 });
+  }
+}
+
+export async function DELETE(
+  req: Request,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const session = await getServerSession(authOptions);
+    if (!session?.user || !(session.user as { companyId?: string }).companyId) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    const companyId = (session.user as { companyId: string }).companyId;
+
+    const featureViolation = await requireFeature(companyId, 'debts');
+    if (featureViolation) return subscriptionError(featureViolation);
+
+    const { id: debtId } = await params;
+
+    const { searchParams } = new URL(req.url);
+    const paymentId = searchParams.get('paymentId');
+    if (!paymentId) {
+      return NextResponse.json({ error: 'paymentId wajib' }, { status: 400 });
+    }
+
+    const payment = await prisma.debtPayment.findFirst({
+      where: { id: paymentId, debtId, companyId },
+    });
+    if (!payment) {
+      return NextResponse.json({ error: 'Pembayaran tidak ditemukan' }, { status: 404 });
+    }
+
+    const debt = await prisma.debt.findFirst({ where: { id: debtId, companyId } });
+    if (!debt) {
+      return NextResponse.json({ error: 'Data tidak ditemukan' }, { status: 404 });
+    }
+
+    await prisma.$transaction(async (tx) => {
+      if (payment.transactionId) {
+        await removeLedgerForTransaction(tx, payment.transactionId);
+        await tx.transaction.delete({ where: { id: payment.transactionId } }).catch(() => null);
+      }
+      await tx.debtPayment.delete({ where: { id: paymentId } });
+      const paid = await tx.debtPayment.aggregate({
+        where: { debtId },
+        _sum: { amount: true },
+      });
+      const status =
+        debt.status === 'CANCELED'
+          ? 'CANCELED'
+          : computeDebtStatus(debt.amount, paid._sum.amount || 0);
+      await tx.debt.update({ where: { id: debtId }, data: { status } });
+    });
+
+    return NextResponse.json({ ok: true });
+  } catch (error) {
+    console.error('DELETE /api/debts/[id]/payments', error);
+    return NextResponse.json({ error: 'Gagal menghapus pembayaran' }, { status: 500 });
+  }
+}

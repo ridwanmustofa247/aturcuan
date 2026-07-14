@@ -1,5 +1,10 @@
 import { prisma } from '@/lib/prisma';
 import type { Prisma } from '@prisma/client';
+import {
+  entitlementSeedFromSubscription,
+  getOwnerEntitlementSubscription,
+} from '@/lib/subscription/service';
+import { resolveEffectivePlan } from '@/lib/subscription/trial';
 
 const DEFAULT_EXPENSE_CATEGORIES = [
   { name: 'Operasional', type: 'EXPENSE', icon: 'Building2', color: '#3b82f6' },
@@ -8,6 +13,7 @@ const DEFAULT_EXPENSE_CATEGORIES = [
   { name: 'Marketing', type: 'EXPENSE', icon: 'Megaphone', color: '#ec4899' },
   { name: 'Pajak & Legal', type: 'EXPENSE', icon: 'FileText', color: '#ef4444' },
   { name: 'Transportasi', type: 'EXPENSE', icon: 'Truck', color: '#06b6d4' },
+  { name: 'Bayar Utang', type: 'EXPENSE', icon: 'HandCoins', color: '#f43f5e' },
   { name: 'Lain-lain', type: 'EXPENSE', icon: 'MoreHorizontal', color: '#6b7280' },
 ];
 
@@ -26,8 +32,14 @@ const DEFAULT_INCOME_CATEGORIES = [
   { name: 'Penjualan Produk', type: 'INCOME', icon: 'ShoppingBag', color: '#10b981' },
   { name: 'Jasa / Layanan', type: 'INCOME', icon: 'Briefcase', color: '#14b8a6' },
   { name: 'Investasi', type: 'INCOME', icon: 'TrendingUp', color: '#22c55e' },
+  { name: 'Terima Piutang', type: 'INCOME', icon: 'HandCoins', color: '#06b6d4' },
   { name: 'Pendapatan Lain', type: 'INCOME', icon: 'Plus', color: '#84cc16' },
 ];
+
+export const DEBT_SETTLEMENT_CATEGORY = {
+  UTANG: { name: 'Bayar Utang', type: 'EXPENSE' as const, icon: 'HandCoins', color: '#f43f5e' },
+  PIUTANG: { name: 'Terima Piutang', type: 'INCOME' as const, icon: 'HandCoins', color: '#06b6d4' },
+};
 
 export const DEFAULT_CATEGORY_NAMES = new Set([
   ...DEFAULT_INCOME_CATEGORIES.map((c) => c.name),
@@ -48,7 +60,7 @@ type BootstrapInput = {
 const userWithMembershipInclude = {
   members: {
     include: { company: true },
-    take: 1,
+    orderBy: { id: 'asc' as const },
   },
 } satisfies Prisma.UserInclude;
 
@@ -58,7 +70,7 @@ export type UserWithMembership = Prisma.UserGetPayload<{
 
 export type AccountType = 'INDIVIDUAL' | 'BUSINESS';
 
-async function createCompanyWorkspace(
+export async function createCompanyWorkspace(
   tx: Prisma.TransactionClient,
   userId: string,
   input: {
@@ -66,6 +78,14 @@ async function createCompanyWorkspace(
     accountType: AccountType;
     phone?: string | null;
     address?: string | null;
+    subscription?: {
+      plan?: string;
+      status?: string;
+      currentPeriodEnd?: Date | null;
+      trialEndsAt?: Date | null;
+      trialUsedAt?: Date | null;
+      provider?: string | null;
+    };
   }
 ) {
   const company = await tx.company.create({
@@ -107,11 +127,16 @@ async function createCompanyWorkspace(
     })),
   });
 
+  const sub = input.subscription;
   await tx.subscription.create({
     data: {
       companyId: company.id,
-      plan: 'FREE',
-      status: 'ACTIVE',
+      plan: sub?.plan ?? 'FREE',
+      status: sub?.status ?? 'ACTIVE',
+      currentPeriodEnd: sub?.currentPeriodEnd ?? null,
+      trialEndsAt: sub?.trialEndsAt ?? null,
+      trialUsedAt: sub?.trialUsedAt ?? null,
+      provider: sub?.provider ?? null,
     },
   });
 
@@ -280,8 +305,15 @@ export async function completeUserOnboarding(
   });
 }
 
-export function mapUserToSession(user: UserWithMembership) {
-  const membership = user.members[0];
+export function mapUserToSession(
+  user: UserWithMembership,
+  preferredCompanyId?: string | null
+) {
+  const membership =
+    (preferredCompanyId
+      ? user.members.find((m) => m.companyId === preferredCompanyId)
+      : undefined) ?? user.members[0];
+
   return {
     id: user.id,
     email: user.email,
@@ -290,6 +322,7 @@ export function mapUserToSession(user: UserWithMembership) {
     isSuperAdmin: user.isSuperAdmin,
     companyId: membership?.companyId || null,
     companyName: membership?.company?.name || null,
+    companyLogo: membership?.company?.logo || null,
     accountType: membership?.company?.accountType || null,
     role: membership?.role || null,
   };
@@ -297,4 +330,100 @@ export function mapUserToSession(user: UserWithMembership) {
 
 export function userNeedsOnboarding(user: UserWithMembership) {
   return user.members.length === 0;
+}
+
+/** Create another owned workspace; inherits owner Business/Pro entitlement when available. */
+export async function createAdditionalWorkspace(
+  userId: string,
+  input: {
+    name: string;
+    accountType: AccountType;
+    phone?: string | null;
+    address?: string | null;
+  }
+) {
+  const workspaceName = input.name.trim();
+  if (!workspaceName || workspaceName.length < 2) {
+    throw new Error('Nama workspace minimal 2 karakter');
+  }
+
+  if (input.accountType !== 'INDIVIDUAL' && input.accountType !== 'BUSINESS') {
+    throw new Error('Tipe akun tidak valid');
+  }
+
+  const ownerSub = await getOwnerEntitlementSubscription(userId);
+  const effective = ownerSub ? resolveEffectivePlan(ownerSub) : 'FREE';
+  const seed =
+    ownerSub && (effective === 'BUSINESS' || effective === 'PRO')
+      ? entitlementSeedFromSubscription(ownerSub)
+      : null;
+
+  return prisma.$transaction(async (tx) => {
+    const company = await createCompanyWorkspace(tx, userId, {
+      companyName: workspaceName,
+      accountType: input.accountType,
+      phone: input.phone ?? null,
+      address: input.address ?? null,
+      subscription: seed
+        ? {
+            plan: seed.plan,
+            status: seed.status,
+            currentPeriodEnd: seed.currentPeriodEnd,
+            trialEndsAt: seed.trialEndsAt,
+            trialUsedAt: seed.trialUsedAt,
+            provider: 'owner_entitlement',
+          }
+        : { plan: 'FREE', status: 'ACTIVE', provider: null },
+    });
+
+    return tx.company.findUniqueOrThrow({
+      where: { id: company.id },
+      include: {
+        subscription: true,
+        members: { where: { userId }, take: 1 },
+      },
+    });
+  });
+}
+
+/** Ensure settlement categories exist for existing companies. */
+export async function ensureDebtSettlementCategories(companyId: string) {
+  const needed = [DEBT_SETTLEMENT_CATEGORY.UTANG, DEBT_SETTLEMENT_CATEGORY.PIUTANG];
+  for (const cat of needed) {
+    const existing = await prisma.category.findFirst({
+      where: { companyId, name: cat.name, type: cat.type },
+    });
+    if (!existing) {
+      await prisma.category.create({
+        data: {
+          companyId,
+          name: cat.name,
+          type: cat.type,
+          icon: cat.icon,
+          color: cat.color,
+        },
+      });
+    }
+  }
+
+  const expense = await prisma.category.findFirst({
+    where: {
+      companyId,
+      name: DEBT_SETTLEMENT_CATEGORY.UTANG.name,
+      type: 'EXPENSE',
+    },
+  });
+  const income = await prisma.category.findFirst({
+    where: {
+      companyId,
+      name: DEBT_SETTLEMENT_CATEGORY.PIUTANG.name,
+      type: 'INCOME',
+    },
+  });
+
+  if (!expense || !income) {
+    throw new Error('Gagal menyiapkan kategori pelunasan utang/piutang');
+  }
+
+  return { expenseCategoryId: expense.id, incomeCategoryId: income.id };
 }

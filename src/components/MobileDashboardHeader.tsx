@@ -7,6 +7,7 @@ const PAGE_TITLES: Record<string, string> = {
   '/dashboard': 'Dashboard',
   '/income': 'Pemasukan',
   '/expenses': 'Pengeluaran',
+  '/debts': 'Utang Piutang',
   '/accounts': 'Rekening',
   '/budget': 'Kantong Alokasi',
   '/reports': 'Laporan',

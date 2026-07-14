@@ -40,6 +40,9 @@ model Company {
   transfers            AccountTransfer[]
   allocationLedgers    AllocationLedger[]
   subscription         Subscription?
+  contacts             Contact[]
+  debts                Debt[]
+  debtPayments         DebtPayment[]
 }
 
 model Subscription {
@@ -121,6 +124,7 @@ model Account {
   transfersOut         AccountTransfer[]    @relation("FromAccount")
   transfersIn          AccountTransfer[]    @relation("ToAccount")
   allocationCategories AllocationCategory[]
+  debtPayments         DebtPayment[]
 }
 
 model AccountTransfer {
@@ -153,6 +157,61 @@ model Transaction {
   account     Account?           @relation(fields: [accountId], references: [id])
   company     Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
   ledgers     AllocationLedger[]
+  debtPayment DebtPayment?
+}
+
+model Contact {
+  id        String   @id @default(cuid())
+  name      String
+  phone     String?
+  notes     String?
+  companyId String
+  createdAt DateTime @default(now())
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  debts     Debt[]
+
+  @@index([companyId])
+}
+
+model Debt {
+  id          String        @id @default(cuid())
+  companyId   String
+  contactId   String
+  type        String // UTANG | PIUTANG
+  title       String
+  description String        @default("")
+  amount      Float
+  issueDate   DateTime
+  dueDate     DateTime?
+  status      String        @default("OPEN") // OPEN | PARTIAL | PAID | CANCELED
+  createdById String
+  createdAt   DateTime      @default(now())
+  company     Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  contact     Contact       @relation(fields: [contactId], references: [id], onDelete: Restrict)
+  payments    DebtPayment[]
+
+  @@index([companyId, type, status])
+  @@index([contactId])
+}
+
+model DebtPayment {
+  id            String      @id @default(cuid())
+  debtId        String
+  companyId     String
+  amount        Float
+  date          DateTime
+  note          String?
+  accountId     String
+  transactionId String?     @unique
+  createdById   String
+  createdAt     DateTime    @default(now())
+  debt          Debt        @relation(fields: [debtId], references: [id], onDelete: Cascade)
+  company       Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  account       Account     @relation(fields: [accountId], references: [id])
+  transaction   Transaction? @relation(fields: [transactionId], references: [id], onDelete: SetNull)
+
+  @@index([debtId])
+  @@index([companyId])
 }
 
 model BudgetAllocation {

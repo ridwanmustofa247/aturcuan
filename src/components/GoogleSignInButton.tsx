@@ -36,7 +36,7 @@ export default function GoogleSignInButton({
   const handleClick = async () => {
     setLoading(true);
     try {
-      await signIn('google', { callbackUrl: '/onboarding' });
+      await signIn('google', { callbackUrl: '/dashboard' });
     } catch {
       setLoading(false);
     }

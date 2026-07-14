@@ -12,6 +12,7 @@ type AccountType = 'INDIVIDUAL' | 'BUSINESS';
 export default function OnboardingPage() {
   const { data: session, status, update } = useSession();
   const router = useRouter();
+  const [ready, setReady] = useState(false);
   const [accountType, setAccountType] = useState<AccountType>('INDIVIDUAL');
   const [name, setName] = useState('');
   const [companyName, setCompanyName] = useState('');
@@ -28,11 +29,24 @@ export default function OnboardingPage() {
 
     if (status !== 'authenticated') return;
 
+    let cancelled = false;
+
     const syncOnboardingState = async () => {
+      const companyId = (session?.user as any)?.companyId;
+      if (companyId) {
+        router.replace('/dashboard');
+        return;
+      }
+
       try {
         const res = await fetch('/api/auth/onboarding');
-        if (!res.ok) return;
+        if (!res.ok) {
+          if (!cancelled) setReady(true);
+          return;
+        }
         const data = await res.json();
+        if (cancelled) return;
+
         if (!data.needsOnboarding && data.user) {
           await update({
             name: data.user.name,
@@ -44,20 +58,22 @@ export default function OnboardingPage() {
           router.replace('/dashboard');
           return;
         }
+
         if (data.user?.name) setName(data.user.name);
+        else if (session?.user?.name) setName(session.user.name);
+        setReady(true);
       } catch {
-        /* ignore */
+        if (!cancelled) {
+          if (session?.user?.name) setName(session.user.name);
+          setReady(true);
+        }
       }
     };
 
-    const companyId = (session?.user as any)?.companyId;
-    if (companyId) {
-      router.replace('/dashboard');
-      return;
-    }
-
-    if (session?.user?.name) setName(session.user.name);
     syncOnboardingState();
+    return () => {
+      cancelled = true;
+    };
   }, [status, session, router, update]);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -101,7 +117,7 @@ export default function OnboardingPage() {
     }
   };
 
-  if (status === 'loading') {
+  if (status === 'loading' || (status === 'authenticated' && !ready)) {
     return (
       <div className="auth-page">
         <div style={{ display: 'flex', justifyContent: 'center' }}>

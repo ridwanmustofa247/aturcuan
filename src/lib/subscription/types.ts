@@ -11,7 +11,8 @@ export type SubscriptionFeature =
   | 'custom_dashboard_period'
   | 'export_reports'
   | 'business_account_type'
-  | 'company_branding';
+  | 'company_branding'
+  | 'debts';
 
 export type SubscriptionResource =
   | 'transactions_monthly'

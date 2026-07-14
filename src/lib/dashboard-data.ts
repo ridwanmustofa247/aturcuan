@@ -9,6 +9,9 @@ import {
   getMonthlyTrendMonths,
   resolveDashboardPeriod,
 } from '@/lib/dashboard-period';
+import { getCompanyDebtSummaries } from '@/lib/debts';
+import { canUseFeature } from '@/lib/subscription/plans';
+import { getEffectivePlanForCompany } from '@/lib/subscription/service';
 
 async function aggregateByType(
   companyId: string,
@@ -179,6 +182,11 @@ export async function getCompanyDashboardData(
   }));
 
   const transactionCount = await prisma.transaction.count({ where: { companyId } });
+  const plan = await getEffectivePlanForCompany(companyId);
+  const canUseDebts = canUseFeature(plan, 'debts');
+  const debtSummary = canUseDebts
+    ? await getCompanyDebtSummaries(companyId)
+    : { outstandingUtang: 0, outstandingPiutang: 0, dueSoonCount: 0, openCount: 0 };
 
   return {
     company: company
@@ -211,6 +219,9 @@ export async function getCompanyDashboardData(
     totalBalance,
     recentTransactions,
     transactionCount,
+    canUseDebts,
+    outstandingUtang: debtSummary.outstandingUtang,
+    outstandingPiutang: debtSummary.outstandingPiutang,
     periodLabel: period.label,
     comparePeriodLabel: period.compareLabel,
     trendTitle: period.trendTitle,

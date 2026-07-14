@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { signIn } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import ThemeToggle from '@/components/ThemeToggle';
+import LandingThemeFab from '@/components/LandingThemeFab';
 import BrandLogo from '@/components/BrandLogo';
 import GoogleSignInButton from '@/components/GoogleSignInButton';
 
@@ -52,9 +52,7 @@ export default function LoginPage() {
 
   return (
     <div className="auth-page">
-      <div className="auth-theme-toggle">
-        <ThemeToggle compact />
-      </div>
+      <LandingThemeFab />
       <div className="auth-card glass-card-static">
         <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '24px' }}>
           <BrandLogo size={48} />

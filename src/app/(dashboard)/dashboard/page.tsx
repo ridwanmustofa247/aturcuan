@@ -14,6 +14,7 @@ import {
   User,
   MapPin,
   Phone,
+  HandCoins,
 } from 'lucide-react';
 import {
   LineChart,
@@ -87,6 +88,9 @@ interface DashboardData {
   periodLabel?: string;
   comparePeriodLabel?: string;
   trendTitle?: string;
+  outstandingUtang?: number;
+  outstandingPiutang?: number;
+  canUseDebts?: boolean;
 }
 
 export default function DashboardPage() {
@@ -389,6 +393,90 @@ export default function DashboardPage() {
           <div className="stat-card-change">Dari total pemasukan</div>
         </div>
       </div>
+
+      {data.canUseDebts ? (
+        <div
+          className="glass-card"
+          style={{
+            padding: '16px 20px',
+            marginBottom: '24px',
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '16px',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: 10,
+                display: 'grid',
+                placeItems: 'center',
+                background: 'rgba(244,63,94,0.1)',
+                color: 'var(--rose)',
+              }}
+            >
+              <HandCoins size={18} />
+            </div>
+            <div>
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Sisa utang</div>
+              <div className="currency" style={{ fontWeight: 700, color: 'var(--rose)' }}>
+                {formatCurrency(data.outstandingUtang || 0)}
+              </div>
+            </div>
+          </div>
+          <div>
+            <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Sisa piutang</div>
+            <div className="currency" style={{ fontWeight: 700, color: 'var(--emerald)' }}>
+              {formatCurrency(data.outstandingPiutang || 0)}
+            </div>
+          </div>
+          <Link href="/debts" className="btn btn-secondary btn-sm">
+            Kelola utang piutang
+          </Link>
+        </div>
+      ) : (
+        <div
+          className="glass-card"
+          style={{
+            padding: '16px 20px',
+            marginBottom: '24px',
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '16px',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: 10,
+                display: 'grid',
+                placeItems: 'center',
+                background: 'var(--amber-bg)',
+                color: 'var(--amber)',
+              }}
+            >
+              <HandCoins size={18} />
+            </div>
+            <div>
+              <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>Utang & Piutang</div>
+              <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                Fitur Pro — catat utang supplier & piutang pelanggan
+              </div>
+            </div>
+          </div>
+          <Link href="/billing" className="btn btn-primary btn-sm">
+            Upgrade Pro
+          </Link>
+        </div>
+      )}
 
       {/* Saldo Rekening + Alokasi Dana berdampingan */}
       <div className="two-col-grid" style={{ marginBottom: '24px' }}>

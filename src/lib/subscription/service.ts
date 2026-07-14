@@ -2,6 +2,13 @@ import { startOfMonth, endOfMonth } from 'date-fns';
 import { prisma } from '@/lib/prisma';
 import type { SubscriptionPlan, SubscriptionRecord } from './types';
 import { resolveEffectivePlan } from './trial';
+import { normalizePlan } from './plans';
+
+const PLAN_RANK: Record<SubscriptionPlan, number> = {
+  FREE: 0,
+  PRO: 1,
+  BUSINESS: 2,
+};
 
 export async function getCompanySubscription(companyId: string): Promise<SubscriptionRecord> {
   let sub = await prisma.subscription.findUnique({ where: { companyId } });
@@ -32,6 +39,90 @@ export async function countOwnedCompanies(userId: string): Promise<number> {
   return prisma.member.count({
     where: { userId, role: 'OWNER' },
   });
+}
+
+/** Highest active entitlement among companies the user owns (billing is per-owner). */
+export async function getOwnerEntitlementSubscription(
+  userId: string
+): Promise<(SubscriptionRecord & { companyId: string }) | null> {
+  const memberships = await prisma.member.findMany({
+    where: { userId, role: 'OWNER' },
+    include: { company: { include: { subscription: true } } },
+  });
+
+  let best: (SubscriptionRecord & { companyId: string }) | null = null;
+  let bestRank = -1;
+
+  for (const m of memberships) {
+    const sub = m.company.subscription;
+    if (!sub) continue;
+    const effective = resolveEffectivePlan(sub);
+    const rank = PLAN_RANK[effective];
+    if (rank > bestRank) {
+      bestRank = rank;
+      best = { ...sub, companyId: m.companyId };
+    }
+  }
+
+  return best;
+}
+
+export type OwnerEntitlementSeed = {
+  plan: SubscriptionPlan;
+  status: string;
+  currentPeriodEnd: Date | null;
+  trialEndsAt: Date | null;
+  trialUsedAt: Date | null;
+};
+
+export function entitlementSeedFromSubscription(sub: SubscriptionRecord): OwnerEntitlementSeed {
+  return {
+    plan: normalizePlan(sub.plan),
+    status: sub.status,
+    currentPeriodEnd: sub.currentPeriodEnd,
+    trialEndsAt: sub.trialEndsAt,
+    trialUsedAt: sub.trialUsedAt,
+  };
+}
+
+/** Propagate owner billing entitlement to all owned workspaces. */
+export async function syncOwnerEntitlementToOwnedWorkspaces(
+  userId: string,
+  seed: OwnerEntitlementSeed,
+  options?: { billingCompanyId?: string }
+) {
+  const owned = await prisma.member.findMany({
+    where: { userId, role: 'OWNER' },
+    select: { companyId: true },
+  });
+
+  for (const { companyId } of owned) {
+    const isBillingSource = options?.billingCompanyId === companyId;
+    await prisma.subscription.upsert({
+      where: { companyId },
+      create: {
+        companyId,
+        plan: seed.plan,
+        status: seed.status,
+        currentPeriodEnd: seed.currentPeriodEnd,
+        trialEndsAt: seed.trialEndsAt,
+        trialUsedAt: seed.trialUsedAt,
+        provider: isBillingSource ? null : 'owner_entitlement',
+      },
+      update: {
+        plan: seed.plan,
+        status: seed.status,
+        currentPeriodEnd: seed.currentPeriodEnd,
+        trialEndsAt: seed.trialEndsAt,
+        ...(isBillingSource
+          ? {}
+          : {
+              provider: 'owner_entitlement',
+              providerSubId: null,
+            }),
+      },
+    });
+  }
 }
 
 export async function expireTrialsNow(): Promise<number> {

@@ -6,6 +6,10 @@ import {
   verifyMidtransSignature,
 } from '@/lib/billing/midtrans';
 import type { SubscriptionPlan } from '@/lib/subscription/types';
+import {
+  entitlementSeedFromSubscription,
+  syncOwnerEntitlementToOwnedWorkspaces,
+} from '@/lib/subscription/service';
 
 export async function GET() {
   return NextResponse.json({ ok: true, message: 'Webhook endpoint ready' });
@@ -37,25 +41,57 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true, duplicate: true });
     }
 
+    const periodEnd = nextBillingPeriodEnd();
+
     await prisma.subscription.upsert({
       where: { companyId },
       create: {
         companyId,
         plan,
         status: 'ACTIVE',
-        currentPeriodEnd: nextBillingPeriodEnd(),
+        currentPeriodEnd: periodEnd,
         provider: 'midtrans',
         providerSubId: orderId,
       },
       update: {
         plan,
         status: 'ACTIVE',
-        currentPeriodEnd: nextBillingPeriodEnd(),
+        currentPeriodEnd: periodEnd,
         provider: 'midtrans',
         providerSubId: orderId,
         trialEndsAt: null,
       },
     });
+
+    // Billing is per-owner: Business (and Pro) entitlements apply to all owned workspaces.
+    if (plan === 'BUSINESS' || plan === 'PRO') {
+      const owner = await prisma.member.findFirst({
+        where: { companyId, role: 'OWNER' },
+        select: { userId: true },
+      });
+      if (owner) {
+        const billingSub = await prisma.subscription.findUnique({ where: { companyId } });
+        if (billingSub) {
+          await syncOwnerEntitlementToOwnedWorkspaces(
+            owner.userId,
+            entitlementSeedFromSubscription(billingSub),
+            { billingCompanyId: companyId }
+          );
+          // Restore midtrans markers on the billing company (sync may have touched others).
+          await prisma.subscription.update({
+            where: { companyId },
+            data: {
+              plan,
+              status: 'ACTIVE',
+              currentPeriodEnd: periodEnd,
+              provider: 'midtrans',
+              providerSubId: orderId,
+              trialEndsAt: null,
+            },
+          });
+        }
+      }
+    }
 
     return NextResponse.json({ ok: true });
   } catch (error) {

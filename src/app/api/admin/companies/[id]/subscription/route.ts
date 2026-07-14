@@ -4,6 +4,10 @@ import { requireSuperAdmin } from '@/lib/admin';
 import { nextBillingPeriodEnd } from '@/lib/billing/midtrans';
 import { buildTrialEndDate } from '@/lib/subscription/trial';
 import type { SubscriptionStatus } from '@/lib/subscription/types';
+import {
+  entitlementSeedFromSubscription,
+  syncOwnerEntitlementToOwnedWorkspaces,
+} from '@/lib/subscription/service';
 
 const VALID_PLANS = ['FREE', 'PRO', 'BUSINESS'] as const;
 const VALID_STATUSES: SubscriptionStatus[] = [
@@ -91,6 +95,31 @@ export async function PUT(
         provider: 'manual',
       },
     });
+
+    if (plan === 'BUSINESS' || plan === 'PRO') {
+      const owner = await prisma.member.findFirst({
+        where: { companyId, role: 'OWNER' },
+        select: { userId: true },
+      });
+      if (owner) {
+        await syncOwnerEntitlementToOwnedWorkspaces(
+          owner.userId,
+          entitlementSeedFromSubscription(subscription),
+          { billingCompanyId: companyId }
+        );
+        await prisma.subscription.update({
+          where: { companyId },
+          data: {
+            plan,
+            status,
+            currentPeriodEnd,
+            trialEndsAt,
+            ...(trialUsedAt !== undefined ? { trialUsedAt } : {}),
+            provider: 'manual',
+          },
+        });
+      }
+    }
 
     return NextResponse.json(subscription);
   } catch (error) {

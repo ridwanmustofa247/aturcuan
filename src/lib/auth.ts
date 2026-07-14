@@ -53,13 +53,18 @@ async function syncTokenFromDatabase(token: Record<string, unknown>, email?: str
   const dbUser = await findUserWithMembership(email);
   if (!dbUser) return token;
 
-  const sessionUser = mapUserToSession(dbUser);
+  const preferredCompanyId =
+    typeof token.companyId === 'string' && token.companyId.length > 0
+      ? token.companyId
+      : null;
+  const sessionUser = mapUserToSession(dbUser, preferredCompanyId);
   token.id = sessionUser.id;
   token.name = sessionUser.name;
   token.email = sessionUser.email;
   token.isSuperAdmin = sessionUser.isSuperAdmin;
   token.companyId = sessionUser.companyId;
   token.companyName = sessionUser.companyName;
+  token.companyLogo = sessionUser.companyLogo;
   token.accountType = sessionUser.accountType;
   token.role = sessionUser.role;
   token.picture = sessionUser.image;
@@ -119,7 +124,7 @@ export const authOptions: NextAuthOptions = {
           include: {
             members: {
               include: { company: true },
-              take: 1,
+              orderBy: { id: 'asc' },
             },
           },
         });
@@ -151,6 +156,7 @@ export const authOptions: NextAuthOptions = {
         user.image = sessionUser.image;
         (user as any).companyId = sessionUser.companyId;
         (user as any).companyName = sessionUser.companyName;
+        (user as any).companyLogo = sessionUser.companyLogo;
         (user as any).accountType = sessionUser.accountType;
         (user as any).role = sessionUser.role;
         (user as any).isSuperAdmin = sessionUser.isSuperAdmin;
@@ -169,14 +175,11 @@ export const authOptions: NextAuthOptions = {
         token.isSuperAdmin = (user as any).isSuperAdmin ?? false;
         token.companyId = (user as any).companyId;
         token.companyName = (user as any).companyName;
+        token.companyLogo = (user as any).companyLogo ?? null;
         token.accountType = (user as any).accountType;
         token.role = (user as any).role;
         token.picture = user.image;
         await attachSubscriptionToToken(token, (user as any).companyId ?? null);
-      }
-
-      if (user?.email || !token.companyId || !looksLikeDatabaseId(token.id)) {
-        await syncTokenFromDatabase(token, (token.email as string) || user?.email);
       }
 
       if (trigger === 'update' && session) {
@@ -184,15 +187,41 @@ export const authOptions: NextAuthOptions = {
         if (session.image !== undefined) token.picture = session.image;
         if ((session as any).companyId !== undefined) token.companyId = (session as any).companyId;
         if ((session as any).companyName !== undefined) token.companyName = (session as any).companyName;
+        if ((session as any).companyLogo !== undefined) token.companyLogo = (session as any).companyLogo;
         if ((session as any).accountType !== undefined) token.accountType = (session as any).accountType;
         if ((session as any).role !== undefined) token.role = (session as any).role;
         if ((session as any).isSuperAdmin !== undefined) {
           token.isSuperAdmin = (session as any).isSuperAdmin;
         }
+        if ((session as any).plan !== undefined) token.plan = (session as any).plan;
+        if ((session as any).effectivePlan !== undefined) {
+          token.effectivePlan = (session as any).effectivePlan;
+        }
+        if ((session as any).planLabel !== undefined) token.planLabel = (session as any).planLabel;
+        if ((session as any).subscriptionStatus !== undefined) {
+          token.subscriptionStatus = (session as any).subscriptionStatus;
+        }
+        if ((session as any).trialEndsAt !== undefined) {
+          token.trialEndsAt = (session as any).trialEndsAt;
+        }
+        if ((session as any).trialDaysRemaining !== undefined) {
+          token.trialDaysRemaining = (session as any).trialDaysRemaining;
+        }
         if ((session as any).companyId) {
           await attachSubscriptionToToken(token, (session as any).companyId as string);
         }
+        return token;
       }
+
+      if (
+        user?.email ||
+        !token.companyId ||
+        !looksLikeDatabaseId(token.id) ||
+        token.companyLogo === undefined
+      ) {
+        await syncTokenFromDatabase(token, (token.email as string) || user?.email);
+      }
+
       return token;
     },
     async session({ session, token }) {
@@ -200,6 +229,7 @@ export const authOptions: NextAuthOptions = {
         (session.user as any).id = token.id;
         (session.user as any).companyId = token.companyId;
         (session.user as any).companyName = token.companyName;
+        (session.user as any).companyLogo = token.companyLogo ?? null;
         (session.user as any).accountType = token.accountType;
         (session.user as any).role = token.role;
         (session.user as any).isSuperAdmin = Boolean(token.isSuperAdmin);

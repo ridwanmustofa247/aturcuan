@@ -1,0 +1,120 @@
+import { NextResponse } from 'next/server';
+import { getServerSession } from 'next-auth';
+import { authOptions } from '@/lib/auth';
+import { prisma } from '@/lib/prisma';
+import { getCompanyDebtSummaries, serializeDebt, type DebtType } from '@/lib/debts';
+import { requireFeature, subscriptionError } from '@/lib/subscription/enforce';
+
+export async function GET(req: Request) {
+  try {
+    const session = await getServerSession(authOptions);
+    if (!session?.user || !(session.user as { companyId?: string }).companyId) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    const companyId = (session.user as { companyId: string }).companyId;
+
+    const featureViolation = await requireFeature(companyId, 'debts');
+    if (featureViolation) return subscriptionError(featureViolation);
+
+    const { searchParams } = new URL(req.url);
+    const type = searchParams.get('type');
+    const status = searchParams.get('status');
+    const search = searchParams.get('search');
+
+    const where: Record<string, unknown> = { companyId };
+    if (type === 'UTANG' || type === 'PIUTANG') where.type = type;
+    if (status && ['OPEN', 'PARTIAL', 'PAID', 'CANCELED'].includes(status)) {
+      where.status = status;
+    }
+    if (search) {
+      where.OR = [
+        { title: { contains: search } },
+        { description: { contains: search } },
+        { contact: { name: { contains: search } } },
+      ];
+    }
+
+    const [rows, summary] = await Promise.all([
+      prisma.debt.findMany({
+        where,
+        include: {
+          contact: true,
+          payments: { select: { amount: true } },
+        },
+        orderBy: [{ status: 'asc' }, { dueDate: 'asc' }, { createdAt: 'desc' }],
+      }),
+      getCompanyDebtSummaries(companyId),
+    ]);
+
+    const debts = rows.map((d) => serializeDebt(d));
+    return NextResponse.json({ debts, summary });
+  } catch (error) {
+    console.error('GET /api/debts', error);
+    return NextResponse.json({ error: 'Gagal memuat utang/piutang' }, { status: 500 });
+  }
+}
+
+export async function POST(req: Request) {
+  try {
+    const session = await getServerSession(authOptions);
+    if (!session?.user || !(session.user as { companyId?: string }).companyId) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    const companyId = (session.user as { companyId: string }).companyId;
+    const userId = (session.user as { id: string }).id;
+
+    const featureViolation = await requireFeature(companyId, 'debts');
+    if (featureViolation) return subscriptionError(featureViolation);
+
+    const body = await req.json();
+    const type = body.type as DebtType;
+    const title = typeof body.title === 'string' ? body.title.trim() : '';
+    const description = typeof body.description === 'string' ? body.description.trim() : '';
+    const contactId = typeof body.contactId === 'string' ? body.contactId : '';
+    const amount = Number(body.amount);
+    const issueDate = body.issueDate ? new Date(body.issueDate) : new Date();
+    const dueDate = body.dueDate ? new Date(body.dueDate) : null;
+
+    if (type !== 'UTANG' && type !== 'PIUTANG') {
+      return NextResponse.json({ error: 'Tipe tidak valid' }, { status: 400 });
+    }
+    if (!title || title.length < 2) {
+      return NextResponse.json({ error: 'Judul minimal 2 karakter' }, { status: 400 });
+    }
+    if (!contactId) {
+      return NextResponse.json({ error: 'Kontak wajib dipilih' }, { status: 400 });
+    }
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return NextResponse.json({ error: 'Nominal harus lebih dari 0' }, { status: 400 });
+    }
+
+    const contact = await prisma.contact.findFirst({ where: { id: contactId, companyId } });
+    if (!contact) {
+      return NextResponse.json({ error: 'Kontak tidak valid' }, { status: 400 });
+    }
+
+    const debt = await prisma.debt.create({
+      data: {
+        companyId,
+        contactId,
+        type,
+        title,
+        description,
+        amount,
+        issueDate,
+        dueDate,
+        status: 'OPEN',
+        createdById: userId,
+      },
+      include: {
+        contact: true,
+        payments: { select: { amount: true } },
+      },
+    });
+
+    return NextResponse.json(serializeDebt(debt), { status: 201 });
+  } catch (error) {
+    console.error('POST /api/debts', error);
+    return NextResponse.json({ error: 'Gagal menambah utang/piutang' }, { status: 500 });
+  }
+}

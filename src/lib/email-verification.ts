@@ -21,18 +21,61 @@ function isSmtpConfigured() {
   return Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
 }
 
+function getSmtpAuth() {
+  return {
+    user: (process.env.SMTP_USER || '').trim(),
+    // Gmail app password often copied with spaces — strip them
+    pass: (process.env.SMTP_PASS || '').replace(/\s+/g, ''),
+  };
+}
+
+/** Resolve From so Gmail/SMTP auth user matches the envelope sender. */
+function resolveFromAddress() {
+  const authUser = getSmtpAuth().user;
+  const configured = (process.env.SMTP_FROM || '').trim();
+  const fallbackName = process.env.BUSINESS_NAME || 'AturCuan';
+
+  if (!configured) {
+    return authUser ? `${fallbackName} <${authUser}>` : `${fallbackName} <noreply@aturcuan.com>`;
+  }
+
+  // "Name <email@domain>" or bare email
+  const match = configured.match(/^(.*?<)?\s*([^<>\s]+@[^<>\s>]+)\s*>?$/);
+  const fromEmail = match?.[2]?.toLowerCase();
+  const displayName =
+    configured.includes('<')
+      ? configured.slice(0, configured.indexOf('<')).trim().replace(/^"|"$/g, '') || fallbackName
+      : fallbackName;
+
+  if (!fromEmail || !authUser) return configured;
+
+  const authDomain = authUser.split('@')[1]?.toLowerCase();
+  const fromDomain = fromEmail.split('@')[1]?.toLowerCase();
+
+  // Gmail (and most SMTP) reject From that doesn't match the authenticated mailbox
+  if (
+    authUser.toLowerCase() !== fromEmail &&
+    (authDomain === 'gmail.com' || authDomain === 'googlemail.com' || fromDomain !== authDomain)
+  ) {
+    console.warn(
+      `[email] SMTP_FROM (${fromEmail}) tidak cocok dengan SMTP_USER (${authUser}). Menggunakan SMTP_USER sebagai pengirim.`
+    );
+    return `${displayName} <${authUser}>`;
+  }
+
+  return configured.includes('<') ? configured : `${displayName} <${fromEmail}>`;
+}
+
 export async function getMailTransporter() {
   if (!isSmtpConfigured()) return null;
 
   const port = Number(process.env.SMTP_PORT || 587);
+  const auth = getSmtpAuth();
   return nodemailer.createTransport({
     host: process.env.SMTP_HOST,
     port,
     secure: port === 465,
-    auth: {
-      user: process.env.SMTP_USER,
-      pass: process.env.SMTP_PASS,
-    },
+    auth,
   });
 }
 
@@ -41,22 +84,34 @@ export async function sendMail(options: {
   subject: string;
   html: string;
   text: string;
-}) {
-  const from = process.env.SMTP_FROM || 'AturCuan <noreply@aturcuan.com>';
+  replyTo?: string;
+}): Promise<{ sent: boolean; error?: string }> {
   const transporter = await getMailTransporter();
   if (!transporter) {
-    return { sent: false };
+    return { sent: false, error: 'SMTP belum dikonfigurasi' };
   }
 
-  await transporter.sendMail({
-    from,
-    to: options.to,
-    subject: options.subject,
-    html: options.html,
-    text: options.text,
-  });
+  const from = resolveFromAddress();
+  const replyTo = options.replyTo || process.env.SMTP_REPLY_TO || getSmtpAuth().user;
 
-  return { sent: true };
+  try {
+    await transporter.sendMail({
+      from,
+      replyTo: replyTo || undefined,
+      to: options.to,
+      subject: options.subject,
+      html: options.html,
+      text: options.text,
+      headers: {
+        'X-Entity-Ref-ID': crypto.randomBytes(8).toString('hex'),
+      },
+    });
+    return { sent: true };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Gagal mengirim email';
+    console.error('[email] sendMail failed:', message);
+    return { sent: false, error: message };
+  }
 }
 
 export async function sendVerificationEmail(email: string, name: string, token: string) {

@@ -2,7 +2,21 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
-import { Check, Crown, Loader2, Sparkles, Zap } from 'lucide-react';
+import {
+  Building2,
+  Check,
+  CreditCard,
+  Crown,
+  Loader2,
+  Shield,
+  Sparkles,
+  Users,
+  Wallet,
+  Zap,
+  Layers,
+  Receipt,
+  FolderTree,
+} from 'lucide-react';
 import { PLAN_LABELS } from '@/lib/subscription/plans';
 import type { SubscriptionPlan } from '@/lib/subscription/types';
 
@@ -59,39 +73,9 @@ function formatIdr(amount: number) {
   }).format(amount);
 }
 
-function UsageMeter({
-  label,
-  used,
-  max,
-}: {
-  label: string;
-  used: number;
-  max: number | null;
-}) {
-  const pct = max ? Math.min(100, Math.round((used / max) * 100)) : 0;
-  return (
-    <div style={{ marginBottom: 12 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8125rem', marginBottom: 4 }}>
-        <span>{label}</span>
-        <span style={{ color: 'var(--text-secondary)' }}>
-          {used}
-          {max != null ? ` / ${max}` : ' / unlimited'}
-        </span>
-      </div>
-      {max != null && (
-        <div style={{ height: 6, borderRadius: 999, background: 'var(--bg-tertiary)', overflow: 'hidden' }}>
-          <div
-            style={{
-              width: `${pct}%`,
-              height: '100%',
-              background: pct >= 90 ? 'var(--rose)' : 'var(--emerald)',
-              transition: 'width 0.2s ease',
-            }}
-          />
-        </div>
-      )}
-    </div>
-  );
+function limitLabel(used: number, max: number | null) {
+  if (max == null) return `${used} / ∞`;
+  return `${used} / ${max}`;
 }
 
 const PLAN_FEATURES: Record<SubscriptionPlan, string[]> = {
@@ -105,6 +89,7 @@ const PLAN_FEATURES: Record<SubscriptionPlan, string[]> = {
   PRO: [
     'Transaksi unlimited',
     '10 rekening · 2 anggota',
+    'Utang & piutang',
     '5 kantong alokasi',
     'Export laporan & branding',
     'Trial 30 hari tersedia',
@@ -118,6 +103,16 @@ const PLAN_FEATURES: Record<SubscriptionPlan, string[]> = {
   ],
 };
 
+const COMPARE_ROWS: { label: string; values: Record<SubscriptionPlan, string> }[] = [
+  { label: 'Transaksi', values: { FREE: '100/bln', PRO: 'Unlimited', BUSINESS: 'Unlimited' } },
+  { label: 'Rekening', values: { FREE: '2', PRO: '10', BUSINESS: 'Unlimited' } },
+  { label: 'Anggota tim', values: { FREE: '1', PRO: '2', BUSINESS: 'Unlimited' } },
+  { label: 'Utang & piutang', values: { FREE: '—', PRO: 'Ya', BUSINESS: 'Ya' } },
+  { label: 'Kantong alokasi', values: { FREE: '3', PRO: '5', BUSINESS: 'Unlimited' } },
+  { label: 'Export & branding', values: { FREE: '—', PRO: 'Ya', BUSINESS: 'Ya' } },
+  { label: 'Workspace', values: { FREE: '1', PRO: '1', BUSINESS: 'Hingga 3' } },
+];
+
 export default function BillingPage() {
   const { data: session, update } = useSession();
   const [data, setData] = useState<BillingData | null>(null);
@@ -126,7 +121,9 @@ export default function BillingPage() {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
-  const isOwner = (session?.user as any)?.role === 'OWNER';
+  const isOwner = (session?.user as { role?: string } | undefined)?.role === 'OWNER';
+  const companyName =
+    (session?.user as { companyName?: string } | undefined)?.companyName || 'workspace';
 
   const loadBilling = useCallback(async () => {
     setLoading(true);
@@ -220,31 +217,94 @@ export default function BillingPage() {
 
   if (loading || !data) {
     return (
-      <div className="glass-card-static settings-panel" style={{ textAlign: 'center' }}>
-        Memuat billing...
+      <div className="billing-page">
+        <div className="billing-skeleton">
+          <div className="skeleton billing-skeleton-bar" />
+          <div className="billing-skeleton-stats">
+            {[1, 2, 3, 4, 5].map((i) => (
+              <div key={i} className="skeleton billing-skeleton-stat" />
+            ))}
+          </div>
+          <div className="skeleton billing-skeleton-table" />
+        </div>
       </div>
     );
   }
 
   const canTrial = isOwner && data.canStartTrial;
+  const isTrialing = data.subscription.status === 'TRIALING';
+  const planAccent =
+    data.effectivePlan === 'FREE'
+      ? 'free'
+      : data.effectivePlan === 'PRO'
+        ? 'pro'
+        : 'business';
+  const periodEnd = data.subscription.currentPeriodEnd
+    ? new Date(data.subscription.currentPeriodEnd).toLocaleDateString('id-ID', {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+      })
+    : null;
+
+  const usageTiles = [
+    {
+      label: 'Transaksi',
+      value: limitLabel(data.usage.transactionsThisMonth, data.limits.transactionsPerMonth),
+      icon: Receipt,
+      max: data.limits.transactionsPerMonth,
+      used: data.usage.transactionsThisMonth,
+    },
+    {
+      label: 'Rekening',
+      value: limitLabel(data.usage.accounts, data.limits.maxAccounts),
+      icon: Wallet,
+      max: data.limits.maxAccounts,
+      used: data.usage.accounts,
+    },
+    {
+      label: 'Anggota',
+      value: limitLabel(data.usage.members, data.limits.maxMembers),
+      icon: Users,
+      max: data.limits.maxMembers,
+      used: data.usage.members,
+    },
+    {
+      label: 'Kategori',
+      value: limitLabel(data.usage.customCategories, data.limits.maxCustomCategories),
+      icon: FolderTree,
+      max: data.limits.maxCustomCategories,
+      used: data.usage.customCategories,
+    },
+    {
+      label: 'Alokasi',
+      value: limitLabel(data.usage.allocationCategories, data.limits.maxAllocationCategories),
+      icon: Layers,
+      max: data.limits.maxAllocationCategories,
+      used: data.usage.allocationCategories,
+    },
+  ];
 
   return (
-    <div className="settings-page">
-      <div className="page-header">
+    <div className="billing-page">
+      <div className="page-header billing-header">
         <div>
           <h1 className="page-title">Langganan & Billing</h1>
-          <p className="page-subtitle">
-            Kelola plan workspace <strong>{(session?.user as any)?.companyName}</strong>
-          </p>
+          <p className="page-subtitle">Kelola plan untuk {companyName}</p>
         </div>
-        <span
-          className={`badge badge-${data.effectivePlan === 'FREE' ? 'amber' : data.effectivePlan === 'PRO' ? 'emerald' : 'purple'}`}
-        >
-          {data.planLabel}
-          {data.subscription.status === 'TRIALING' && data.trialDaysRemaining != null
+        <div className={`billing-status-chip billing-status-chip--${planAccent}`}>
+          {data.effectivePlan === 'BUSINESS' ? (
+            <Crown size={14} />
+          ) : data.effectivePlan === 'PRO' ? (
+            <Zap size={14} />
+          ) : (
+            <Sparkles size={14} />
+          )}
+          {PLAN_LABELS[data.effectivePlan]}
+          {isTrialing && data.trialDaysRemaining != null
             ? ` · Trial ${data.trialDaysRemaining}h`
             : ''}
-        </span>
+        </div>
       </div>
 
       {message && (
@@ -258,128 +318,260 @@ export default function BillingPage() {
         </div>
       )}
 
-      <div className="two-col-grid" style={{ marginBottom: 20 }}>
-        <div className="glass-card-static settings-panel">
-          <h2 className="settings-panel-title">Penggunaan bulan ini</h2>
-          <UsageMeter
-            label="Transaksi"
-            used={data.usage.transactionsThisMonth}
-            max={data.limits.transactionsPerMonth}
-          />
-          <UsageMeter label="Rekening" used={data.usage.accounts} max={data.limits.maxAccounts} />
-          <UsageMeter label="Anggota tim" used={data.usage.members} max={data.limits.maxMembers} />
-          <UsageMeter
-            label="Kategori custom"
-            used={data.usage.customCategories}
-            max={data.limits.maxCustomCategories}
-          />
-          <UsageMeter
-            label="Kantong alokasi"
-            used={data.usage.allocationCategories}
-            max={data.limits.maxAllocationCategories}
-          />
-          {data.subscription.currentPeriodEnd && (
-            <p style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)', marginTop: 8 }}>
-              Periode berbayar berakhir: {new Date(data.subscription.currentPeriodEnd).toLocaleDateString('id-ID')}
-            </p>
-          )}
-        </div>
-
-        <div className="glass-card-static settings-panel">
-          <h2 className="settings-panel-title">Plan saat ini</h2>
-          <p style={{ fontSize: '1.25rem', fontWeight: 700, marginBottom: 8 }}>{PLAN_LABELS[data.effectivePlan]}</p>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem', marginBottom: 16 }}>
+      <section className={`billing-status billing-status--${planAccent}`}>
+        <div className="billing-status-plan">
+          <span className="billing-status-label">Plan aktif</span>
+          <strong>{PLAN_LABELS[data.effectivePlan]}</strong>
+          <p>
             {data.effectivePlan === 'FREE'
-              ? 'Plan gratis dengan batas transaksi, rekening, dan kantong alokasi.'
-              : data.subscription.status === 'TRIALING'
-                ? 'Trial Pro aktif — nikmati semua fitur Pro selama masa trial.'
-                : 'Semua fitur plan ini aktif untuk workspace ini.'}
+              ? 'Batas transaksi & fitur dasar berlaku.'
+              : isTrialing
+                ? `Trial Pro · sisa ${data.trialDaysRemaining ?? 0} hari`
+                : 'Semua fitur plan ini aktif.'}
           </p>
-
-          {!isOwner && (
-            <p style={{ fontSize: '0.8125rem', color: 'var(--amber)' }}>
-              Hanya owner workspace yang dapat mengubah plan.
-            </p>
-          )}
-
+        </div>
+        <div className="billing-status-facts">
+          <div>
+            <span>Workspace</span>
+            <strong>
+              <Building2 size={14} /> {companyName}
+            </strong>
+          </div>
+          <div>
+            <span>Periode</span>
+            <strong>
+              <CreditCard size={14} /> {periodEnd ? `s/d ${periodEnd}` : '—'}
+            </strong>
+          </div>
+          <div>
+            <span>Pembayaran</span>
+            <strong>
+              <Shield size={14} /> Midtrans
+            </strong>
+          </div>
+        </div>
+        <div className="billing-status-actions">
+          {!isOwner && <p className="billing-owner-hint">Hanya owner yang dapat mengubah plan.</p>}
           {isOwner && canTrial && (
             <button
               type="button"
               className="btn btn-primary"
-              style={{ width: '100%', marginBottom: 10 }}
               disabled={!!actionLoading}
               onClick={handleStartTrial}
             >
-              {actionLoading === 'trial' ? <Loader2 size={16} /> : <Sparkles size={16} />}
-              Coba Pro Gratis 30 Hari
+              {actionLoading === 'trial' ? (
+                <Loader2 size={16} className="spin" />
+              ) : (
+                <Sparkles size={16} />
+              )}
+              Coba Pro 30 hari
             </button>
           )}
-
-          <p style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', margin: 0 }}>
-            Pembayaran diproses via Midtrans (GoPay, QRIS, VA, kartu).
-          </p>
-        </div>
-      </div>
-
-      <div
-        className="pricing-grid"
-        style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16 }}
-      >
-        {(['FREE', 'PRO', 'BUSINESS'] as SubscriptionPlan[]).map((plan) => {
-          const isCurrent = data.effectivePlan === plan;
-          const price = plan === 'FREE' ? 0 : data.prices[plan];
-          return (
-            <div
-              key={plan}
-              className="glass-card-static settings-panel"
-              style={{
-                border: isCurrent ? '1px solid var(--emerald)' : '1px solid var(--border)',
-              }}
+          {isOwner && data.effectivePlan === 'FREE' && !canTrial && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={!!actionLoading || !data.midtransConfigured}
+              onClick={() => handleCheckout('PRO')}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-                {plan === 'PRO' ? (
-                  <Zap size={18} color="var(--emerald)" />
-                ) : plan === 'BUSINESS' ? (
-                  <Crown size={18} color="var(--purple)" />
-                ) : null}
-                <h3 style={{ margin: 0 }}>{PLAN_LABELS[plan]}</h3>
-              </div>
-              <div style={{ fontSize: '1.5rem', fontWeight: 700, marginBottom: 12 }}>
-                {price === 0 ? 'Gratis' : `${formatIdr(price)}/bln`}
-              </div>
-              <ul
-                style={{
-                  listStyle: 'none',
-                  padding: 0,
-                  margin: '0 0 16px',
-                  fontSize: '0.8125rem',
-                  color: 'var(--text-secondary)',
-                }}
+              {actionLoading === 'PRO' ? <Loader2 size={16} className="spin" /> : <Zap size={16} />}
+              Upgrade Pro
+            </button>
+          )}
+          {isOwner && (data.effectivePlan === 'PRO' || isTrialing) && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={!!actionLoading || !data.midtransConfigured}
+              onClick={() => handleCheckout('BUSINESS')}
+            >
+              {actionLoading === 'BUSINESS' ? (
+                <Loader2 size={16} className="spin" />
+              ) : (
+                <Crown size={16} />
+              )}
+              Naik Business
+            </button>
+          )}
+          {isOwner && data.effectivePlan === 'BUSINESS' && !isTrialing && (
+            <span className="billing-active-pill">
+              <Check size={14} /> Plan tertinggi aktif
+            </span>
+          )}
+        </div>
+      </section>
+
+      <section className="billing-usage-strip">
+        <div className="billing-section-row">
+          <h2>Penggunaan bulan ini</h2>
+          <p>Kuota mengikuti plan aktif</p>
+        </div>
+        <div className="billing-usage-tiles">
+          {usageTiles.map((tile) => {
+            const Icon = tile.icon;
+            const pct =
+              tile.max != null ? Math.min(100, Math.round((tile.used / tile.max) * 100)) : 100;
+            const danger = tile.max != null && pct >= 90;
+            return (
+              <div
+                key={tile.label}
+                className={`billing-usage-tile ${danger ? 'is-danger' : ''} ${tile.max == null ? 'is-unlimited' : ''}`}
               >
-                {PLAN_FEATURES[plan].map((item) => (
-                  <li key={item}>{item}</li>
+                <div className="billing-usage-tile-head">
+                  <Icon size={16} />
+                  <span>{tile.label}</span>
+                </div>
+                <div className="billing-usage-tile-value">{tile.value}</div>
+                <div className="billing-usage-tile-track">
+                  <div
+                    className="billing-usage-tile-fill"
+                    style={{ width: tile.max == null ? '100%' : `${pct}%` }}
+                  />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      <section className="billing-compare">
+        <div className="billing-section-row">
+          <div>
+            <h2>Bandingkan paket</h2>
+            <p>Pembayaran via Midtrans · GoPay, QRIS, VA, kartu</p>
+          </div>
+        </div>
+
+        <div className="billing-compare-table-wrap">
+          <table className="billing-compare-table">
+            <thead>
+              <tr>
+                <th scope="col">Fitur</th>
+                {(['FREE', 'PRO', 'BUSINESS'] as SubscriptionPlan[]).map((plan) => {
+                  const isCurrent = data.effectivePlan === plan;
+                  const price = plan === 'FREE' ? 0 : data.prices[plan];
+                  return (
+                    <th
+                      key={plan}
+                      scope="col"
+                      className={`billing-compare-plan ${isCurrent ? 'is-current' : ''} billing-compare-plan--${plan.toLowerCase()}`}
+                    >
+                      <div className="billing-compare-plan-top">
+                        {plan === 'PRO' ? (
+                          <Zap size={16} />
+                        ) : plan === 'BUSINESS' ? (
+                          <Crown size={16} />
+                        ) : (
+                          <Sparkles size={16} />
+                        )}
+                        <span>{PLAN_LABELS[plan]}</span>
+                        {isCurrent && <em>Aktif</em>}
+                      </div>
+                      <div className="billing-compare-price">
+                        {price === 0 ? 'Gratis' : formatIdr(price)}
+                        {price > 0 && <small>/bln</small>}
+                      </div>
+                    </th>
+                  );
+                })}
+              </tr>
+            </thead>
+            <tbody>
+              {COMPARE_ROWS.map((row) => (
+                <tr key={row.label}>
+                  <th scope="row">{row.label}</th>
+                  {(['FREE', 'PRO', 'BUSINESS'] as SubscriptionPlan[]).map((plan) => (
+                    <td
+                      key={plan}
+                      className={[
+                        data.effectivePlan === plan ? 'is-current' : '',
+                        `billing-col-${plan.toLowerCase()}`,
+                      ]
+                        .filter(Boolean)
+                        .join(' ')}
+                    >
+                      {row.values[plan] === 'Ya' ? (
+                        <span className="billing-yes">
+                          <Check size={14} /> Ya
+                        </span>
+                      ) : row.values[plan] === '—' ? (
+                        <span className="billing-no">—</span>
+                      ) : (
+                        row.values[plan]
+                      )}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+              <tr className="billing-compare-features-row">
+                <th scope="row">Ringkasan</th>
+                {(['FREE', 'PRO', 'BUSINESS'] as SubscriptionPlan[]).map((plan) => (
+                  <td
+                    key={plan}
+                    className={[
+                      data.effectivePlan === plan ? 'is-current' : '',
+                      `billing-col-${plan.toLowerCase()}`,
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                  >
+                    <ul>
+                      {PLAN_FEATURES[plan].slice(0, 4).map((f) => (
+                        <li key={f}>{f}</li>
+                      ))}
+                    </ul>
+                  </td>
                 ))}
-              </ul>
-              {isCurrent ? (
-                <button type="button" className="btn btn-secondary" style={{ width: '100%' }} disabled>
-                  <Check size={16} /> Plan aktif
-                </button>
-              ) : plan === 'FREE' ? null : isOwner ? (
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  style={{ width: '100%' }}
-                  disabled={!!actionLoading || !data.midtransConfigured}
-                  onClick={() => handleCheckout(plan)}
-                >
-                  {actionLoading === plan ? <Loader2 size={16} /> : null}
-                  {data.midtransConfigured ? `Upgrade ke ${plan}` : 'Payment belum dikonfigurasi'}
-                </button>
-              ) : null}
-            </div>
-          );
-        })}
-      </div>
+              </tr>
+            </tbody>
+            <tfoot>
+              <tr>
+                <td />
+                {(['FREE', 'PRO', 'BUSINESS'] as SubscriptionPlan[]).map((plan) => {
+                  const isCurrent = data.effectivePlan === plan;
+                  return (
+                    <td
+                      key={plan}
+                      className={[
+                        isCurrent ? 'is-current' : '',
+                        `billing-col-${plan.toLowerCase()}`,
+                      ]
+                        .filter(Boolean)
+                        .join(' ')}
+                    >
+                      {isCurrent ? (
+                        <button type="button" className="btn btn-secondary" disabled>
+                          <Check size={16} /> Plan aktif
+                        </button>
+                      ) : plan === 'FREE' ? (
+                        <button type="button" className="btn btn-secondary" disabled>
+                          Dasar
+                        </button>
+                      ) : isOwner ? (
+                        <button
+                          type="button"
+                          className={`btn ${plan === 'PRO' ? 'btn-primary' : 'btn-secondary'}`}
+                          disabled={!!actionLoading || !data.midtransConfigured}
+                          onClick={() => handleCheckout(plan)}
+                        >
+                          {actionLoading === plan ? (
+                            <Loader2 size={16} className="spin" />
+                          ) : null}
+                          {data.midtransConfigured
+                            ? `Upgrade ${PLAN_LABELS[plan]}`
+                            : 'Belum dikonfigurasi'}
+                        </button>
+                      ) : (
+                        <span className="billing-owner-hint">Owner only</span>
+                      )}
+                    </td>
+                  );
+                })}
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+      </section>
     </div>
   );
 }

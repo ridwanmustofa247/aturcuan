@@ -47,6 +47,7 @@ export async function requireFeature(
       export_reports: 'Export laporan hanya tersedia di plan Pro ke atas.',
       business_account_type: 'Tipe akun bisnis hanya tersedia di plan Pro ke atas.',
       company_branding: 'Logo perusahaan hanya tersedia di plan Pro ke atas.',
+      debts: 'Utang & piutang hanya tersedia di plan Pro dan Business.',
     };
     return {
       code: 'FEATURE_LOCKED',
@@ -124,27 +125,51 @@ export async function requireAllocationCategoryLimit(
   return null;
 }
 
-export async function requireCompanyOwnershipLimit(userId: string): Promise<SubscriptionViolation | null> {
+export async function getCompanyOwnershipQuota(userId: string) {
   const owned = await countOwnedCompanies(userId);
   const memberships = await prisma.member.findMany({
     where: { userId, role: 'OWNER' },
     include: { company: { include: { subscription: true } } },
   });
 
-  let maxAllowed = 1;
+  let maxOwned = 1;
+  let canUseBusinessAccountType = false;
   for (const m of memberships) {
     const sub = m.company.subscription;
     if (!sub) continue;
     const plan = resolveEffectivePlan(sub);
     if (plan === 'BUSINESS') {
-      maxAllowed = Math.max(maxAllowed, 3);
+      maxOwned = Math.max(maxOwned, 3);
+    }
+    if (canUseFeature(plan, 'business_account_type')) {
+      canUseBusinessAccountType = true;
     }
   }
 
-  if (owned >= maxAllowed) {
+  return {
+    ownedCount: owned,
+    maxOwned,
+    canCreate: owned < maxOwned,
+    canUseBusinessAccountType,
+  };
+}
+
+export async function requireCompanyOwnershipLimit(userId: string): Promise<SubscriptionViolation | null> {
+  const quota = await getCompanyOwnershipQuota(userId);
+
+  if (!quota.canCreate) {
+    if (quota.maxOwned >= 3) {
+      return {
+        code: 'COMPANY_LIMIT_CONTACT_ADMIN',
+        message:
+          'Batas 3 workspace paket Business sudah tercapai. Hubungi admin AturCuan untuk menambah workspace.',
+        upgradePlan: 'BUSINESS',
+      };
+    }
     return {
       code: 'COMPANY_LIMIT',
-      message: 'Batas jumlah workspace untuk plan Anda sudah tercapai. Upgrade ke Business untuk hingga 3 workspace.',
+      message:
+        'Multi-workspace hanya tersedia di paket Business (hingga 3 workspace). Upgrade untuk menambah workspace.',
       upgradePlan: 'BUSINESS',
     };
   }
