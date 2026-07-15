@@ -7,15 +7,17 @@ import {
 import { resolveEffectivePlan } from '@/lib/subscription/trial';
 
 const DEFAULT_EXPENSE_CATEGORIES = [
-  { name: 'Operasional', type: 'EXPENSE', icon: 'Building2', color: '#3b82f6' },
-  { name: 'Gaji & SDM', type: 'EXPENSE', icon: 'Users', color: '#8b5cf6' },
-  { name: 'Bahan Baku', type: 'EXPENSE', icon: 'Package', color: '#f59e0b' },
-  { name: 'Marketing', type: 'EXPENSE', icon: 'Megaphone', color: '#ec4899' },
-  { name: 'Pajak & Legal', type: 'EXPENSE', icon: 'FileText', color: '#ef4444' },
-  { name: 'Transportasi', type: 'EXPENSE', icon: 'Truck', color: '#06b6d4' },
+  { name: 'Makan & Minum', type: 'EXPENSE', icon: 'UtensilsCrossed', color: '#f97316' },
+  { name: 'Belanja / Kebutuhan', type: 'EXPENSE', icon: 'ShoppingCart', color: '#a855f7' },
+  { name: 'Transportasi', type: 'EXPENSE', icon: 'Car', color: '#06b6d4' },
   { name: 'Bayar Utang', type: 'EXPENSE', icon: 'HandCoins', color: '#f43f5e' },
+  { name: 'Tagihan Rumah', type: 'EXPENSE', icon: 'Home', color: '#3b82f6' },
   { name: 'Berikan Piutang', type: 'EXPENSE', icon: 'HandCoins', color: '#fb7185' },
+  { name: 'Gaji Karyawan', type: 'EXPENSE', icon: 'Users', color: '#8b5cf6' },
+  { name: 'Hiburan', type: 'EXPENSE', icon: 'Gamepad2', color: '#ec4899' },
+  { name: 'Kesehatan', type: 'EXPENSE', icon: 'HeartPulse', color: '#ef4444' },
   { name: 'Lain-lain', type: 'EXPENSE', icon: 'MoreHorizontal', color: '#6b7280' },
+  { name: 'Operasional Usaha', type: 'EXPENSE', icon: 'Building2', color: '#2563eb' },
 ];
 
 export const UNALLOCATED_POCKET_NAME = 'Belum Dialokasikan';
@@ -25,12 +27,12 @@ export const ALLOCATION_KIND = {
 } as const;
 
 const DEFAULT_INCOME_CATEGORIES = [
-  { name: 'Penjualan Produk', type: 'INCOME', icon: 'ShoppingBag', color: '#10b981' },
-  { name: 'Jasa / Layanan', type: 'INCOME', icon: 'Briefcase', color: '#14b8a6' },
-  { name: 'Investasi', type: 'INCOME', icon: 'TrendingUp', color: '#22c55e' },
+  { name: 'Gaji / Penghasilan', type: 'INCOME', icon: 'Wallet', color: '#22c55e' },
+  { name: 'Penjualan / Omzet', type: 'INCOME', icon: 'ShoppingBag', color: '#10b981' },
+  { name: 'Jasa / Freelance', type: 'INCOME', icon: 'Briefcase', color: '#14b8a6' },
+  { name: 'Pendapatan Lain', type: 'INCOME', icon: 'Plus', color: '#84cc16' },
   { name: 'Terima Piutang', type: 'INCOME', icon: 'HandCoins', color: '#06b6d4' },
   { name: 'Terima Utang', type: 'INCOME', icon: 'HandCoins', color: '#38bdf8' },
-  { name: 'Pendapatan Lain', type: 'INCOME', icon: 'Plus', color: '#84cc16' },
 ];
 
 export const DEBT_SETTLEMENT_CATEGORY = {
@@ -108,7 +110,10 @@ export async function createCompanyWorkspace(
     },
   });
 
-  const allCategories = [...DEFAULT_INCOME_CATEGORIES, ...DEFAULT_EXPENSE_CATEGORIES];
+  const allCategories = [
+    ...DEFAULT_INCOME_CATEGORIES.map((cat, index) => ({ ...cat, sortOrder: index })),
+    ...DEFAULT_EXPENSE_CATEGORIES.map((cat, index) => ({ ...cat, sortOrder: index })),
+  ];
   await tx.category.createMany({
     data: allCategories.map((cat) => ({
       ...cat,

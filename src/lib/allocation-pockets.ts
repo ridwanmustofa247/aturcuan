@@ -2,6 +2,7 @@ import { endOfMonth, format, startOfMonth } from 'date-fns';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { ALLOCATION_KIND } from '@/lib/bootstrap-company';
+import { whereOperatingTransaction } from '@/lib/transactions/filters';
 
 type DbClient = PrismaClient | Prisma.TransactionClient;
 
@@ -434,7 +435,7 @@ export async function backfillLedgers(companyId: string, force = false) {
   }
 
   const transactions = await prisma.transaction.findMany({
-    where: { companyId },
+    where: whereOperatingTransaction({ companyId }),
     orderBy: [{ date: 'asc' }, { createdAt: 'asc' }],
     select: {
       id: true,
@@ -470,19 +471,47 @@ export async function ensureLedgersBackfilled(companyId: string) {
   ]);
 
   if (txCount > 0 && ledgerCount === 0) {
-    return backfillLedgers(companyId, true);
+    await backfillLedgers(companyId, true);
+  } else {
+    // Repair expenses that never wrote a pocket ledger (no kategori link / old logic)
+    await repairMissingExpenseLedgers(companyId);
   }
 
-  // Repair expenses that never wrote a pocket ledger (no kategori link / old logic)
-  await repairMissingExpenseLedgers(companyId);
+  // Utang/piutang tidak boleh punya ledger kantong
+  await stripDebtAllocationLedgers(companyId);
 
   return { skipped: true, ledgerCount, txCount };
+}
+
+/** Hapus ledger kantong yang tersambung ke transaksi utang/piutang. */
+export async function stripDebtAllocationLedgers(companyId: string) {
+  const [openings, payments] = await Promise.all([
+    prisma.debt.findMany({
+      where: { companyId, openingTransactionId: { not: null } },
+      select: { openingTransactionId: true },
+    }),
+    prisma.debtPayment.findMany({
+      where: { companyId, transactionId: { not: null } },
+      select: { transactionId: true },
+    }),
+  ]);
+
+  const ids = [
+    ...openings.map((d) => d.openingTransactionId).filter((id): id is string => !!id),
+    ...payments.map((p) => p.transactionId).filter((id): id is string => !!id),
+  ];
+  if (ids.length === 0) return { removed: 0 };
+
+  const result = await prisma.allocationLedger.deleteMany({
+    where: { companyId, transactionId: { in: ids } },
+  });
+  return { removed: result.count };
 }
 
 /** Sync EXPENSE transactions that have no allocationLedger row yet. */
 export async function repairMissingExpenseLedgers(companyId: string) {
   const expenses = await prisma.transaction.findMany({
-    where: { companyId, type: 'EXPENSE' },
+    where: whereOperatingTransaction({ companyId, type: 'EXPENSE' }),
     select: {
       id: true,
       date: true,
@@ -518,18 +547,33 @@ export async function repairMissingExpenseLedgers(companyId: string) {
 
 /** Setup progress for onboarding gate. */
 export async function getCompanySetupStatus(companyId: string) {
-  const [accountCount, pocketCount] = await Promise.all([
+  const [accountCount, pocketCount, company] = await Promise.all([
     prisma.account.count({ where: { companyId } }),
     prisma.allocationCategory.count({
       where: { companyId, kind: ALLOCATION_KIND.USER },
     }),
+    prisma.company.findUnique({
+      where: { id: companyId },
+      select: { tutorialStep: true },
+    }),
   ]);
+
+  const isComplete = accountCount > 0 && pocketCount > 0;
 
   return {
     accountCount,
     pocketCount,
     needsAccount: accountCount === 0,
     needsPocket: accountCount > 0 && pocketCount === 0,
-    isComplete: accountCount > 0 && pocketCount > 0,
+    isComplete,
+    tutorialStep: company?.tutorialStep || 'SETUP',
   };
+}
+
+export async function setCompanyTutorialStep(companyId: string, step: string) {
+  return prisma.company.update({
+    where: { id: companyId },
+    data: { tutorialStep: step },
+    select: { tutorialStep: true },
+  });
 }

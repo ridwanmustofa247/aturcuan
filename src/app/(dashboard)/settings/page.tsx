@@ -1,20 +1,25 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { Building2, Tag, Users, Plus, Edit2, Trash2, X, Save, Mail, Upload, ImageIcon, CheckCircle, AlertTriangle, Palette, MessageCircle } from 'lucide-react';
 import { useSession } from 'next-auth/react';
 import SortableList from '@/components/SortableList';
 import ThemeSelect from '@/components/ThemeSelect';
 import UpgradePrompt from '@/components/UpgradePrompt';
+import ProductTour from '@/components/ProductTour';
 
 export default function SettingsPage() {
   const { data: session, update } = useSession();
+  const searchParams = useSearchParams();
   const [accountType, setAccountType] = useState<string | null>(
     () => ((session?.user as { accountType?: string } | undefined)?.accountType ?? null)
   );
   const resolvedAccountType = accountType ?? (session?.user as { accountType?: string } | undefined)?.accountType ?? 'BUSINESS';
   const isBusinessAccount = resolvedAccountType === 'BUSINESS';
-  const [activeTab, setActiveTab] = useState<'perusahaan' | 'kategori' | 'anggota' | 'whatsapp'>('perusahaan');
+  const [activeTab, setActiveTab] = useState<'perusahaan' | 'kategori' | 'anggota' | 'whatsapp'>(() =>
+    searchParams.get('tab') === 'kategori' ? 'kategori' : 'perusahaan'
+  );
   const [isLoading, setIsLoading] = useState(true);
 
   // Data
@@ -74,6 +79,12 @@ export default function SettingsPage() {
     };
     loadAccountType();
   }, [session]);
+
+  useEffect(() => {
+    if (searchParams.get('tab') === 'kategori' || searchParams.get('tour') === '1') {
+      setActiveTab('kategori');
+    }
+  }, [searchParams]);
 
   useEffect(() => {
     setFeedback(null);
@@ -413,7 +424,11 @@ export default function SettingsPage() {
             <Building2 size={16} style={{ display: 'inline', marginRight: '6px', verticalAlign: 'middle' }} /> Perusahaan
           </button>
         )}
-        <button className={`tab ${activeTab === 'kategori' ? 'active' : ''}`} onClick={() => setActiveTab('kategori')}>
+        <button
+          className={`tab ${activeTab === 'kategori' ? 'active' : ''}`}
+          data-tour="settings-tab-kategori"
+          onClick={() => setActiveTab('kategori')}
+        >
           <Tag size={16} style={{ display: 'inline', marginRight: '6px', verticalAlign: 'middle' }} /> Kategori
         </button>
         <button className={`tab ${activeTab === 'anggota' ? 'active' : ''}`} onClick={() => setActiveTab('anggota')}>
@@ -423,6 +438,8 @@ export default function SettingsPage() {
           <MessageCircle size={16} style={{ display: 'inline', marginRight: '6px', verticalAlign: 'middle' }} /> WhatsApp
         </button>
       </div>
+
+      <ProductTour phase="CATEGORIES" />
 
       {feedback && (
         <div
@@ -522,12 +539,15 @@ export default function SettingsPage() {
           </form>
         </div>
       ) : activeTab === 'kategori' ? (
-        <div className="two-col-grid">
+        <div className="two-col-grid" data-tour="settings-cats">
           <div className="glass-card-static settings-panel">
             <div className="settings-panel-header">
               <h3>Kategori Pemasukan</h3>
               {isOwnerOrAdmin && (
-                <button className="btn btn-sm btn-secondary" onClick={() => { setCatForm({ id: '', name: '', type: 'INCOME', color: '#10b981', icon: 'Circle' }); setIsCatModalOpen(true); }}>
+                <button
+                  className="btn btn-sm btn-secondary"
+                  onClick={() => { setCatForm({ id: '', name: '', type: 'INCOME', color: '#10b981', icon: 'Circle' }); setIsCatModalOpen(true); }}
+                >
                   <Plus size={16} /> Tambah
                 </button>
               )}
@@ -577,7 +597,10 @@ export default function SettingsPage() {
             <div className="settings-panel-header">
               <h3>Kategori Pengeluaran</h3>
               {isOwnerOrAdmin && (
-                <button className="btn btn-sm btn-secondary" onClick={() => { setCatForm({ id: '', name: '', type: 'EXPENSE', color: '#f43f5e', icon: 'Circle' }); setIsCatModalOpen(true); }}>
+                <button
+                  className="btn btn-sm btn-secondary"
+                  onClick={() => { setCatForm({ id: '', name: '', type: 'EXPENSE', color: '#f43f5e', icon: 'Circle' }); setIsCatModalOpen(true); }}
+                >
                   <Plus size={16} /> Tambah
                 </button>
               )}

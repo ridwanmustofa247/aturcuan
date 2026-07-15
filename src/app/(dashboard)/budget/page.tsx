@@ -15,6 +15,62 @@ import {
 import { formatCurrency, getCurrentPeriod } from '@/lib/utils';
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip as RechartsTooltip } from 'recharts';
 import SortableList from '@/components/SortableList';
+import ProductTour from '@/components/ProductTour';
+
+const UNALLOCATED_COLOR = '#64748b';
+
+function AllocationPieTooltip({
+  active,
+  payload,
+  totalIncome,
+}: {
+  active?: boolean;
+  payload?: Array<{ name?: string; value?: number; payload?: { name: string; value: number; color: string; amount: number } }>;
+  totalIncome: number;
+}) {
+  if (!active || !payload?.length) return null;
+  const row = payload[0].payload;
+  if (!row) return null;
+  return (
+    <div
+      style={{
+        background: 'var(--bg-secondary)',
+        border: '1px solid var(--border)',
+        borderRadius: '8px',
+        padding: '10px 12px',
+        boxShadow: '0 8px 24px rgba(0,0,0,0.35)',
+        minWidth: '160px',
+      }}
+    >
+      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
+        <span
+          style={{
+            width: 8,
+            height: 8,
+            borderRadius: '50%',
+            background: row.color,
+            flexShrink: 0,
+          }}
+        />
+        <strong style={{ fontSize: '0.8125rem', color: 'var(--text-primary)' }}>{row.name}</strong>
+      </div>
+      <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', display: 'grid', gap: '2px' }}>
+        <div>
+          Persen: <span style={{ color: 'var(--text-primary)', fontWeight: 600 }}>{row.value.toFixed(1)}%</span>
+        </div>
+        <div>
+          Estimasi:{' '}
+          <span className="currency" style={{ color: 'var(--emerald)', fontWeight: 600 }}>
+            {formatCurrency(row.amount)}
+          </span>
+        </div>
+        {totalIncome > 0 && (
+          <div style={{ marginTop: '4px', opacity: 0.8 }}>dari pemasukan bulan ini</div>
+        )}
+      </div>
+    </div>
+  );
+}
 
 interface AccountOption {
   id: string;
@@ -255,13 +311,30 @@ export default function BudgetPage() {
     0
   );
 
-  const pieChartData = userCategories
-    .map((c) => ({
-      name: c.name,
-      value: rules[c.id] || 0,
-      color: c.color,
-    }))
-    .filter((d) => d.value > 0);
+  const pieChartData = (() => {
+    const rows = userCategories
+      .map((c) => {
+        const value = rules[c.id] || 0;
+        return {
+          name: c.name,
+          value,
+          color: c.color || '#64748b',
+          amount: totalIncome * (value / 100),
+        };
+      })
+      .filter((d) => d.value > 0);
+
+    const remaining = Math.max(0, 100 - totalPercentage);
+    if (remaining > 0.05) {
+      rows.push({
+        name: 'Belum dialokasi',
+        value: remaining,
+        color: UNALLOCATED_COLOR,
+        amount: totalIncome * (remaining / 100),
+      });
+    }
+    return rows;
+  })();
 
   if (isLoading) {
     return <div style={{ padding: '40px', textAlign: 'center' }}>Memuat data...</div>;
@@ -269,7 +342,8 @@ export default function BudgetPage() {
 
   return (
     <div>
-      <div className="page-header">
+      <ProductTour phase="ALLOCATION" />
+      <div className="page-header" data-tour="budget-header">
         <div>
           <h1 className="page-title">Kantong Alokasi</h1>
           <p className="page-subtitle">
@@ -286,6 +360,7 @@ export default function BudgetPage() {
           />
           <button
             className="btn btn-primary"
+            data-tour="budget-save"
             onClick={handleSave}
             disabled={isSaving || totalPercentage > 100}
           >
@@ -328,6 +403,7 @@ export default function BudgetPage() {
       <div
         className={`alert ${totalPercentage === 100 ? 'alert-success' : totalPercentage > 100 ? 'alert-danger' : 'alert-warning'}`}
         style={{ marginBottom: '24px' }}
+        data-tour="budget-total"
       >
         {totalPercentage === 100 ? <CheckCircle size={20} /> : <AlertTriangle size={20} />}
         <div>
@@ -354,6 +430,7 @@ export default function BudgetPage() {
               </button>
               <button
                 className="btn btn-secondary btn-sm"
+                data-tour="budget-add"
                 onClick={() => {
                   setCatForm({
                     id: '',
@@ -374,7 +451,7 @@ export default function BudgetPage() {
             </p>
           )}
 
-          <div className="budget-grid" style={{ gridTemplateColumns: '1fr' }}>
+          <div className="budget-grid" style={{ gridTemplateColumns: '1fr' }} data-tour="budget-pocket-list">
             {userCategories.length === 0 ? (
               <div className="empty-state glass-card">
                 <p>Belum ada kantong. Tambahkan kantong dan kaitkan ke rekening.</p>
@@ -385,7 +462,7 @@ export default function BudgetPage() {
                 onReorder={handleReorderCategories}
                 disabled={!isReorderMode}
                 style={{ display: 'grid', gap: '12px' }}
-                renderItem={(cat) => {
+                renderItem={(cat, idx) => {
                   const percentage = rules[cat.id] || 0;
                   const pocket = pockets[cat.id];
                   const linkedAccountId = cat.accountId || cat.account?.id || null;
@@ -410,7 +487,10 @@ export default function BudgetPage() {
                             </div>
                           </div>
                         </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <div
+                          style={{ display: 'flex', alignItems: 'center', gap: '8px' }}
+                          data-tour={idx === 0 ? 'budget-percent-input' : undefined}
+                        >
                           <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>%</span>
                           <input
                             type="number"
@@ -465,7 +545,7 @@ export default function BudgetPage() {
                           </span>
                         </div>
                         <div style={{ color: 'var(--text-secondary)' }}>
-                          Income masuk:{' '}
+                          Pemasukan masuk:{' '}
                           <span className="currency">{formatCurrency(pocket?.monthIn ?? 0)}</span>
                         </div>
                         <div style={{ color: 'var(--text-secondary)' }}>
@@ -498,48 +578,146 @@ export default function BudgetPage() {
             }}
           >
             <TrendingUp size={16} style={{ color: 'var(--emerald)' }} />
-            Omzet Bulan Ini
+            Pemasukan Bulan Ini
           </h3>
           <div
             className="currency"
-            style={{ color: 'var(--emerald)', fontSize: '1.35rem', fontWeight: 700, marginBottom: '14px' }}
+            style={{ color: 'var(--emerald)', fontSize: '1.35rem', fontWeight: 700, marginBottom: '4px' }}
           >
             {formatCurrency(totalIncome)}
           </div>
+          <p style={{ margin: '0 0 14px', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+            Estimasi pembagian mengikuti % kantong
+          </p>
 
           <h4 style={{ marginBottom: '8px', fontSize: '0.8125rem', color: 'var(--text-secondary)' }}>
             Distribusi Persen
           </h4>
-          <div style={{ height: '160px', width: '100%' }}>
+          <div style={{ height: '200px', width: '100%', position: 'relative' }}>
             {pieChartData.length > 0 ? (
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={pieChartData}
-                    cx="50%"
-                    cy="50%"
-                    innerRadius={36}
-                    outerRadius={58}
-                    paddingAngle={2}
-                    dataKey="value"
-                    stroke="none"
+              <>
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={pieChartData}
+                      cx="50%"
+                      cy="50%"
+                      innerRadius={52}
+                      outerRadius={78}
+                      paddingAngle={3}
+                      dataKey="value"
+                      nameKey="name"
+                      stroke="none"
+                    >
+                      {pieChartData.map((entry, index) => (
+                        <Cell key={`cell-${index}`} fill={entry.color} />
+                      ))}
+                    </Pie>
+                    <RechartsTooltip
+                      content={<AllocationPieTooltip totalIncome={totalIncome} />}
+                    />
+                  </PieChart>
+                </ResponsiveContainer>
+                <div
+                  style={{
+                    position: 'absolute',
+                    inset: 0,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    pointerEvents: 'none',
+                  }}
+                >
+                  <div
+                    style={{
+                      fontSize: '0.7rem',
+                      color: 'var(--text-secondary)',
+                      textTransform: 'uppercase',
+                      letterSpacing: '0.04em',
+                    }}
                   >
-                    {pieChartData.map((entry, index) => (
-                      <Cell key={`cell-${index}`} fill={entry.color} />
-                    ))}
-                  </Pie>
-                  <RechartsTooltip
-                    formatter={(value) => [`${value ?? 0}%`, 'Persentase']}
-                    contentStyle={{ background: 'var(--bg-tertiary)', border: '1px solid var(--border)' }}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
+                    Total
+                  </div>
+                  <div
+                    style={{
+                      fontSize: '1.1rem',
+                      fontWeight: 700,
+                      color:
+                        totalPercentage === 100
+                          ? 'var(--emerald)'
+                          : totalPercentage > 100
+                            ? 'var(--rose)'
+                            : 'var(--amber, #f59e0b)',
+                    }}
+                  >
+                    {totalPercentage.toFixed(0)}%
+                  </div>
+                </div>
+              </>
             ) : (
               <div className="empty-state" style={{ padding: '24px 0', fontSize: '0.8125rem' }}>
                 Belum ada alokasi persen
               </div>
             )}
           </div>
+
+          {pieChartData.length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '4px' }}>
+              {pieChartData.map((row) => (
+                <div
+                  key={row.name}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '10px',
+                    fontSize: '0.8125rem',
+                  }}
+                >
+                  <span
+                    style={{
+                      width: 8,
+                      height: 8,
+                      borderRadius: '50%',
+                      background: row.color,
+                      flexShrink: 0,
+                    }}
+                  />
+                  <span
+                    style={{
+                      flex: 1,
+                      minWidth: 0,
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                      color:
+                        row.name === 'Belum dialokasi'
+                          ? 'var(--text-secondary)'
+                          : 'var(--text-primary)',
+                    }}
+                  >
+                    {row.name}
+                  </span>
+                  <span style={{ fontWeight: 600, color: 'var(--text-secondary)', flexShrink: 0 }}>
+                    {row.value.toFixed(1)}%
+                  </span>
+                  <span
+                    className="currency"
+                    style={{
+                      fontWeight: 600,
+                      color: 'var(--emerald)',
+                      flexShrink: 0,
+                      minWidth: '88px',
+                      textAlign: 'right',
+                      fontSize: '0.75rem',
+                    }}
+                  >
+                    {formatCurrency(row.amount)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 

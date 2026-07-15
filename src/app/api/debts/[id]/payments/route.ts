@@ -4,13 +4,16 @@ import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { ensureDebtSettlementCategories } from '@/lib/bootstrap-company';
 import {
+  applyPaymentAllocation,
   computeDebtStatus,
   debtDetailInclude,
+  debtPayableAmount,
   getDebtPaidTotal,
   resolveDebtPocket,
+  resyncInstallmentsFromPayments,
   serializeDebt,
 } from '@/lib/debts';
-import { syncLedgerForTransaction, removeLedgerForTransaction } from '@/lib/allocation-pockets';
+import { removeLedgerForTransaction } from '@/lib/allocation-pockets';
 import {
   requireFeature,
   requireTransactionQuota,
@@ -40,7 +43,7 @@ export async function GET(
 
     const payments = await prisma.debtPayment.findMany({
       where: { debtId: id, companyId },
-      include: { account: true, transaction: true },
+      include: { account: true, transaction: true, installment: true },
       orderBy: { date: 'desc' },
     });
 
@@ -80,12 +83,25 @@ export async function POST(
     }
 
     const body = await req.json();
-    const amount = Number(body.amount);
+    const settleRemaining = Boolean(body.settleRemaining);
     const accountId = typeof body.accountId === 'string' ? body.accountId : '';
     const allocationCategoryId =
       typeof body.allocationCategoryId === 'string' ? body.allocationCategoryId : null;
     const note = typeof body.note === 'string' ? body.note.trim() : '';
     const date = body.date ? new Date(body.date) : new Date();
+    const installmentId =
+      typeof body.installmentId === 'string' && body.installmentId
+        ? body.installmentId
+        : null;
+
+    const paid = await getDebtPaidTotal(id);
+    const payable = debtPayableAmount(debt);
+    const remaining = Math.max(0, payable - paid);
+
+    let amount = Number(body.amount);
+    if (settleRemaining) {
+      amount = remaining;
+    }
 
     if (!Number.isFinite(amount) || amount <= 0) {
       return NextResponse.json({ error: 'Nominal pembayaran harus lebih dari 0' }, { status: 400 });
@@ -93,14 +109,20 @@ export async function POST(
     if (!accountId) {
       return NextResponse.json({ error: 'Rekening wajib dipilih' }, { status: 400 });
     }
-
-    const paid = await getDebtPaidTotal(id);
-    const remaining = Math.max(0, debt.amount - paid);
     if (amount - remaining > 0.01) {
       return NextResponse.json(
         { error: `Pembayaran melebihi sisa (${remaining})` },
         { status: 400 }
       );
+    }
+
+    if (installmentId) {
+      const inst = await prisma.debtInstallment.findFirst({
+        where: { id: installmentId, debtId: id },
+      });
+      if (!inst) {
+        return NextResponse.json({ error: 'Angsuran tidak valid' }, { status: 400 });
+      }
     }
 
     const account = await prisma.account.findFirst({ where: { id: accountId, companyId } });
@@ -144,7 +166,14 @@ export async function POST(
         include: { category: true, account: true },
       });
 
-      await syncLedgerForTransaction(db, createdTx);
+      await removeLedgerForTransaction(db, createdTx.id);
+
+      const { primaryInstallmentId } = await applyPaymentAllocation(
+        db,
+        id,
+        amount,
+        installmentId
+      );
 
       const payment = await db.debtPayment.create({
         data: {
@@ -154,14 +183,15 @@ export async function POST(
           date,
           note: note || null,
           accountId,
+          installmentId: primaryInstallmentId,
           transactionId: createdTx.id,
           createdById: userId,
         },
-        include: { account: true, transaction: true },
+        include: { account: true, transaction: true, installment: true },
       });
 
       const newPaid = paid + amount;
-      const status = computeDebtStatus(debt.amount, newPaid);
+      const status = computeDebtStatus(payable, newPaid);
       await db.debt.update({
         where: { id },
         data: { status },
@@ -222,6 +252,7 @@ export async function DELETE(
         await tx.transaction.delete({ where: { id: payment.transactionId } }).catch(() => null);
       }
       await tx.debtPayment.delete({ where: { id: paymentId } });
+      await resyncInstallmentsFromPayments(tx, debtId);
       const paid = await tx.debtPayment.aggregate({
         where: { debtId },
         _sum: { amount: true },
@@ -229,7 +260,7 @@ export async function DELETE(
       const status =
         debt.status === 'CANCELED'
           ? 'CANCELED'
-          : computeDebtStatus(debt.amount, paid._sum.amount || 0);
+          : computeDebtStatus(debtPayableAmount(debt), paid._sum.amount || 0);
       await tx.debt.update({ where: { id: debtId }, data: { status } });
     });
 

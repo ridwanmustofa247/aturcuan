@@ -15,6 +15,7 @@ import {
   resolveDashboardPeriod,
 } from '@/lib/dashboard-period';
 import { getCompanyDebtSummaries } from '@/lib/debts';
+import { whereOperatingTransactionStrict, getDebtTransactionIds } from '@/lib/transactions/filters';
 import { canUseFeature } from '@/lib/subscription/plans';
 import { getEffectivePlanForCompany } from '@/lib/subscription/service';
 
@@ -22,11 +23,19 @@ async function aggregateByType(
   companyId: string,
   type: 'INCOME' | 'EXPENSE',
   start: Date,
-  end: Date
+  end: Date,
+  debtTransactionIds: string[]
 ) {
   const result = await prisma.transaction.aggregate({
     _sum: { amount: true },
-    where: { companyId, type, date: { gte: start, lte: end } },
+    where: whereOperatingTransactionStrict(
+      {
+        companyId,
+        type,
+        date: { gte: start, lte: end },
+      },
+      debtTransactionIds
+    ),
   });
   return result._sum.amount || 0;
 }
@@ -36,6 +45,7 @@ export async function getCompanyDashboardData(
   periodInput?: Partial<DashboardPeriodInput>
 ) {
   const period = resolveDashboardPeriod(periodInput);
+  const debtTransactionIds = await getDebtTransactionIds(companyId);
 
   const company = await prisma.company.findUnique({
     where: { id: companyId },
@@ -50,13 +60,37 @@ export async function getCompanyDashboardData(
 
   const isIndividual = company?.accountType === 'INDIVIDUAL';
 
-  const totalIncome = await aggregateByType(companyId, 'INCOME', period.start, period.end);
-  const totalExpense = await aggregateByType(companyId, 'EXPENSE', period.start, period.end);
+  const totalIncome = await aggregateByType(
+    companyId,
+    'INCOME',
+    period.start,
+    period.end,
+    debtTransactionIds
+  );
+  const totalExpense = await aggregateByType(
+    companyId,
+    'EXPENSE',
+    period.start,
+    period.end,
+    debtTransactionIds
+  );
   const profit = totalIncome - totalExpense;
   const profitMargin = totalIncome > 0 ? (profit / totalIncome) * 100 : 0;
 
-  const prevIncome = await aggregateByType(companyId, 'INCOME', period.compareStart, period.compareEnd);
-  const prevExpense = await aggregateByType(companyId, 'EXPENSE', period.compareStart, period.compareEnd);
+  const prevIncome = await aggregateByType(
+    companyId,
+    'INCOME',
+    period.compareStart,
+    period.compareEnd,
+    debtTransactionIds
+  );
+  const prevExpense = await aggregateByType(
+    companyId,
+    'EXPENSE',
+    period.compareStart,
+    period.compareEnd,
+    debtTransactionIds
+  );
   const prevProfit = prevIncome - prevExpense;
 
   const monthlyTrend: { month: string; income: number; expense: number; profit: number }[] = [];
@@ -67,8 +101,8 @@ export async function getCompanyDashboardData(
       const dayStart = day;
       const dayEnd = new Date(day);
       dayEnd.setHours(23, 59, 59, 999);
-      const inc = await aggregateByType(companyId, 'INCOME', dayStart, dayEnd);
-      const exp = await aggregateByType(companyId, 'EXPENSE', dayStart, dayEnd);
+      const inc = await aggregateByType(companyId, 'INCOME', dayStart, dayEnd, debtTransactionIds);
+      const exp = await aggregateByType(companyId, 'EXPENSE', dayStart, dayEnd, debtTransactionIds);
       monthlyTrend.push({
         month: format(day, 'd MMM'),
         income: inc,
@@ -83,8 +117,20 @@ export async function getCompanyDashboardData(
       const mEnd = endOfMonth(monthDate);
       const rangeStart = mStart < period.start ? period.start : mStart;
       const rangeEnd = mEnd > period.end ? period.end : mEnd;
-      const inc = await aggregateByType(companyId, 'INCOME', rangeStart, rangeEnd);
-      const exp = await aggregateByType(companyId, 'EXPENSE', rangeStart, rangeEnd);
+      const inc = await aggregateByType(
+        companyId,
+        'INCOME',
+        rangeStart,
+        rangeEnd,
+        debtTransactionIds
+      );
+      const exp = await aggregateByType(
+        companyId,
+        'EXPENSE',
+        rangeStart,
+        rangeEnd,
+        debtTransactionIds
+      );
       monthlyTrend.push({
         month: format(monthDate, 'MMM yy'),
         income: inc,
@@ -97,8 +143,8 @@ export async function getCompanyDashboardData(
     for (const monthDate of months) {
       const mStart = startOfMonth(monthDate);
       const mEnd = endOfMonth(monthDate);
-      const inc = await aggregateByType(companyId, 'INCOME', mStart, mEnd);
-      const exp = await aggregateByType(companyId, 'EXPENSE', mStart, mEnd);
+      const inc = await aggregateByType(companyId, 'INCOME', mStart, mEnd, debtTransactionIds);
+      const exp = await aggregateByType(companyId, 'EXPENSE', mStart, mEnd, debtTransactionIds);
       monthlyTrend.push({
         month: format(monthDate, 'MMM yy'),
         income: inc,
@@ -109,11 +155,14 @@ export async function getCompanyDashboardData(
   }
 
   const expenseTransactions = await prisma.transaction.findMany({
-    where: {
-      companyId,
-      type: 'EXPENSE',
-      date: { gte: period.start, lte: period.end },
-    },
+    where: whereOperatingTransactionStrict(
+      {
+        companyId,
+        type: 'EXPENSE',
+        date: { gte: period.start, lte: period.end },
+      },
+      debtTransactionIds
+    ),
     include: { category: true },
   });
 
@@ -245,10 +294,13 @@ export async function getCompanyDashboardData(
     (totalsMismatch && Math.abs(unallocated) < 1);
 
   const recentTxs = await prisma.transaction.findMany({
-    where: {
-      companyId,
-      date: { gte: period.start, lte: period.end },
-    },
+    where: whereOperatingTransactionStrict(
+      {
+        companyId,
+        date: { gte: period.start, lte: period.end },
+      },
+      debtTransactionIds
+    ),
     orderBy: { date: 'desc' },
     take: 8,
     include: { category: true, account: true },

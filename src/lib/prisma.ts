@@ -2,7 +2,7 @@ import { PrismaClient } from '@prisma/client';
 import { PrismaBetterSqlite3 } from '@prisma/adapter-better-sqlite3';
 
 /** Bump when adding models so HMR drops a stale PrismaClient. */
-const PRISMA_SCHEMA_VERSION = 3;
+const PRISMA_SCHEMA_VERSION = 5;
 
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
@@ -20,8 +20,8 @@ function getPrismaClient() {
   if (
     globalForPrisma.prisma &&
     globalForPrisma.prismaSchemaVersion === PRISMA_SCHEMA_VERSION &&
-    typeof (globalForPrisma.prisma as { debt?: { findMany?: unknown } }).debt?.findMany ===
-      'function'
+    typeof (globalForPrisma.prisma as { debtInstallment?: { findMany?: unknown } }).debtInstallment
+      ?.findMany === 'function'
   ) {
     return globalForPrisma.prisma;
   }

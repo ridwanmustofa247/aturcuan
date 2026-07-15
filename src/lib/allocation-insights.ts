@@ -6,6 +6,7 @@ import {
   type PocketBalance,
 } from '@/lib/allocation-pockets';
 import { prisma } from '@/lib/prisma';
+import { whereOperatingTransaction } from '@/lib/transactions/filters';
 
 export type AllocationRow = {
   id: string;
@@ -69,12 +70,12 @@ export async function loadPeriodIncomeAndTransfers(
 ) {
   const [incomeTxs, transfers] = await Promise.all([
     prisma.transaction.findMany({
-      where: {
+      where: whereOperatingTransaction({
         companyId,
         type: 'INCOME',
         date: { gte: periodStart, lte: periodEnd },
         accountId: { not: null },
-      },
+      }),
       select: { accountId: true, amount: true, allocationCategoryId: true },
     }),
     prisma.accountTransfer.findMany({
@@ -86,12 +87,8 @@ export async function loadPeriodIncomeAndTransfers(
     }),
   ]);
 
-  /** Semua income (termasuk utang/piutang terarah ke 1 kantong) */
   const incomeByAccount = new Map<string, number>();
-  /**
-   * Income biasa yang harus di-split % antar rekening.
-   * Income dengan allocationCategoryId (utang/piutang) tidak ikut — tidak perlu saran transfer.
-   */
+  /** Income yang harus di-split % antar rekening (bukan income terikat 1 kantong) */
   const splitIncomeByAccount = new Map<string, number>();
 
   for (const tx of incomeTxs) {

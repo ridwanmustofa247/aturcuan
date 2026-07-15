@@ -4,6 +4,10 @@ import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { startOfMonth, endOfMonth, parseISO } from 'date-fns';
 import { createTransaction } from '@/lib/transactions/create';
+import {
+  getDebtTransactionIds,
+  whereOperatingTransactionStrict,
+} from '@/lib/transactions/filters';
 import { subscriptionError } from '@/lib/subscription/enforce';
 
 export async function GET(req: Request) {
@@ -20,7 +24,7 @@ export async function GET(req: Request) {
     const search = searchParams.get('search');
     const month = searchParams.get('month'); // YYYY-MM
 
-    let whereClause: any = { companyId };
+    let whereClause: Record<string, unknown> = { companyId };
 
     if (type) whereClause.type = type;
     if (categoryId) whereClause.categoryId = categoryId;
@@ -35,8 +39,10 @@ export async function GET(req: Request) {
       };
     }
 
+    const debtTransactionIds = await getDebtTransactionIds(companyId);
+
     const transactions = await prisma.transaction.findMany({
-      where: whereClause,
+      where: whereOperatingTransactionStrict(whereClause, debtTransactionIds),
       include: {
         category: true,
         account: true,

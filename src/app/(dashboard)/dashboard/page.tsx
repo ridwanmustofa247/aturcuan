@@ -36,6 +36,7 @@ import DashboardPeriodFilter, {
   loadStoredPeriod,
 } from '@/components/DashboardPeriodFilter';
 import type { DashboardPeriodInput } from '@/lib/dashboard-period';
+import ProductTour from '@/components/ProductTour';
 
 interface DashboardData {
   company: {
@@ -238,13 +239,18 @@ export default function DashboardPage() {
 
   return (
     <div>
-      <div className="page-header">
+      <ProductTour phase="DASHBOARD" />
+      <div className="page-header" data-tour="dash-header">
         <div>
           <h1 className="page-title">Dashboard</h1>
           <p className="page-subtitle">Ringkasan keuangan untuk {data.periodLabel || 'periode ini'}</p>
         </div>
         <div className="page-header-actions" style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-          {period && <DashboardPeriodFilter value={period} onChange={handlePeriodChange} />}
+          {period && (
+            <div data-tour="dash-period">
+              <DashboardPeriodFilter value={period} onChange={handlePeriodChange} />
+            </div>
+          )}
           <Link href="/settings" className="btn btn-secondary btn-sm">
             Edit Profil
           </Link>
@@ -336,7 +342,7 @@ export default function DashboardPage() {
         </div>
       )}
 
-      <div className="stats-grid" style={{ marginBottom: '24px' }}>
+      <div className="stats-grid" style={{ marginBottom: '24px' }} data-tour="dash-stats">
         <div className="glass-card stat-card emerald">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
             <div>
@@ -493,7 +499,7 @@ export default function DashboardPage() {
 
       {/* Saldo Rekening + Alokasi Dana berdampingan */}
       <div className="two-col-grid" style={{ marginBottom: '24px' }}>
-        <div className="glass-card chart-card">
+        <div className="glass-card chart-card" data-tour="dash-accounts">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
             <h3 className="chart-card-title" style={{ margin: 0 }}>Saldo Rekening</h3>
             <Link href="/accounts" className="btn btn-secondary btn-sm">
@@ -559,7 +565,7 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        <div className="glass-card chart-card">
+        <div className="glass-card chart-card" data-tour="dash-pockets">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
             <h3 className="chart-card-title" style={{ margin: 0 }}>Kantong Alokasi</h3>
             <Link href="/budget" className="btn btn-secondary btn-sm">

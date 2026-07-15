@@ -3,6 +3,10 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { parseISO, startOfMonth, endOfMonth, subMonths, format } from 'date-fns';
+import {
+  getDebtTransactionIds,
+  whereOperatingTransactionStrict,
+} from '@/lib/transactions/filters';
 
 export async function GET(req: Request) {
   try {
@@ -23,15 +27,23 @@ export async function GET(req: Request) {
     const date = parseISO(`${period}-01`);
     const periodStart = startOfMonth(date);
     const periodEnd = endOfMonth(date);
+    const debtTransactionIds = await getDebtTransactionIds(companyId);
 
-    // Fetch Income
+    // Fetch Income (tanpa utang/piutang)
     const incomeTransactions = await prisma.transaction.findMany({
-      where: { companyId, type: 'INCOME', date: { gte: periodStart, lte: periodEnd } },
-      include: { category: true }
+      where: whereOperatingTransactionStrict(
+        {
+          companyId,
+          type: 'INCOME',
+          date: { gte: periodStart, lte: periodEnd },
+        },
+        debtTransactionIds
+      ),
+      include: { category: true },
     });
 
     const incomeMap = new Map();
-    incomeTransactions.forEach(tx => {
+    incomeTransactions.forEach((tx) => {
       const current = incomeMap.get(tx.categoryId) || { name: tx.category.name, amount: 0 };
       current.amount += tx.amount;
       incomeMap.set(tx.categoryId, current);
@@ -39,14 +51,21 @@ export async function GET(req: Request) {
     const incomeByCategory = Array.from(incomeMap.values());
     const totalIncome = incomeByCategory.reduce((sum, item) => sum + item.amount, 0);
 
-    // Fetch Expense
+    // Fetch Expense (tanpa utang/piutang)
     const expenseTransactions = await prisma.transaction.findMany({
-      where: { companyId, type: 'EXPENSE', date: { gte: periodStart, lte: periodEnd } },
-      include: { category: true }
+      where: whereOperatingTransactionStrict(
+        {
+          companyId,
+          type: 'EXPENSE',
+          date: { gte: periodStart, lte: periodEnd },
+        },
+        debtTransactionIds
+      ),
+      include: { category: true },
     });
 
     const expenseMap = new Map();
-    expenseTransactions.forEach(tx => {
+    expenseTransactions.forEach((tx) => {
       const current = expenseMap.get(tx.categoryId) || { name: tx.category.name, amount: 0 };
       current.amount += tx.amount;
       expenseMap.set(tx.categoryId, current);
@@ -54,6 +73,7 @@ export async function GET(req: Request) {
     const expenseByCategory = Array.from(expenseMap.values());
     const totalExpense = expenseByCategory.reduce((sum, item) => sum + item.amount, 0);
 
+    // Profit bersih = omzet operasional saja (utang/piutang tidak ikut)
     const profit = totalIncome - totalExpense;
 
     let monthlyTrend = [];
@@ -62,15 +82,29 @@ export async function GET(req: Request) {
         const monthDate = subMonths(date, i);
         const mStart = startOfMonth(monthDate);
         const mEnd = endOfMonth(monthDate);
-        
+
         const mInc = await prisma.transaction.aggregate({
           _sum: { amount: true },
-          where: { companyId, type: 'INCOME', date: { gte: mStart, lte: mEnd } }
+          where: whereOperatingTransactionStrict(
+            {
+              companyId,
+              type: 'INCOME',
+              date: { gte: mStart, lte: mEnd },
+            },
+            debtTransactionIds
+          ),
         });
-        
+
         const mExp = await prisma.transaction.aggregate({
           _sum: { amount: true },
-          where: { companyId, type: 'EXPENSE', date: { gte: mStart, lte: mEnd } }
+          where: whereOperatingTransactionStrict(
+            {
+              companyId,
+              type: 'EXPENSE',
+              date: { gte: mStart, lte: mEnd },
+            },
+            debtTransactionIds
+          ),
         });
 
         monthlyTrend.push({
@@ -87,7 +121,7 @@ export async function GET(req: Request) {
       totalIncome,
       totalExpense,
       profit,
-      monthlyTrend
+      monthlyTrend,
     });
   } catch (error) {
     console.error('API Error:', error);

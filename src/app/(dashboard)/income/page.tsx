@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { Plus, Search, Edit2, Trash2, X, TrendingUp, Calendar, Filter } from 'lucide-react';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import CurrencyInput from '@/components/CurrencyInput';
+import ProductTour from '@/components/ProductTour';
 
 interface Category {
   id: string;
@@ -116,13 +117,15 @@ export default function IncomePage() {
 
   return (
     <div>
-      <div className="page-header">
+      <ProductTour phase="INCOME" />
+      <div className="page-header" data-tour="income-header">
         <div>
           <h1 className="page-title">Pemasukan</h1>
           <p className="page-subtitle">Kelola semua pemasukan perusahaan</p>
         </div>
         <button 
           className="btn btn-primary"
+          data-tour="income-add"
           onClick={() => {
             setFormData({ id: '', date: new Date().toISOString().split('T')[0], categoryId: '', accountId: accounts[0]?.id || '', amount: '', description: '' });
             setIsModalOpen(true);
@@ -132,7 +135,7 @@ export default function IncomePage() {
         </button>
       </div>
 
-      <div className="stats-grid" style={{ marginBottom: '24px' }}>
+      <div className="stats-grid" style={{ marginBottom: '24px' }} data-tour="income-stats">
         <div className="glass-card stat-card emerald">
           <div className="stat-card-label">Total Pemasukan</div>
           <div className="stat-card-value currency" style={{ color: 'var(--emerald)' }}>
@@ -145,7 +148,7 @@ export default function IncomePage() {
         </div>
       </div>
 
-      <div className="filter-bar">
+      <div className="filter-bar" data-tour="income-search">
         <div className="search-wrapper">
           <Search size={18} />
           <input 
@@ -158,7 +161,7 @@ export default function IncomePage() {
         </div>
       </div>
 
-      <div className="table-container glass-card-static">
+      <div className="table-container glass-card-static" data-tour="income-list">
         {isLoading ? (
           <div style={{ padding: '40px', textAlign: 'center' }}>Memuat data...</div>
         ) : filteredTransactions.length > 0 ? (

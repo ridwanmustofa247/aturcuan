@@ -9,18 +9,19 @@ import {
   Trash2,
   X,
   HandCoins,
-  Users,
   Calendar,
   CreditCard,
-  User,
-  Phone,
-  StickyNote,
   ArrowDownLeft,
   ArrowUpRight,
 } from 'lucide-react';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import CurrencyInput from '@/components/CurrencyInput';
 import UpgradePrompt from '@/components/UpgradePrompt';
+import {
+  buildFlatSchedule,
+  formatInterestRate,
+  type InterestPeriod,
+} from '@/lib/debt-schedule';
 
 interface Contact {
   id: string;
@@ -37,12 +38,25 @@ interface Account {
   balance: number;
 }
 
+interface DebtInstallment {
+  id: string;
+  sequence: number;
+  dueDate: string;
+  principalDue?: number;
+  interestDue?: number;
+  amountDue: number;
+  paidAmount: number;
+  status: 'OPEN' | 'PARTIAL' | 'PAID' | string;
+}
+
 interface DebtPayment {
   id: string;
   amount: number;
   date: string;
   note: string | null;
   account?: { id: string; name: string };
+  installmentId?: string | null;
+  installment?: { id: string; sequence: number } | null;
   transactionId?: string | null;
   transaction?: {
     id: string;
@@ -64,6 +78,11 @@ interface Debt {
   title: string;
   description: string;
   amount: number;
+  tenorMonths?: number | null;
+  interestRatePercent?: number;
+  interestPeriod?: InterestPeriod | string;
+  totalInterest?: number;
+  totalPayable?: number;
   paidAmount: number;
   remainingAmount: number;
   issueDate: string;
@@ -78,6 +97,8 @@ interface Debt {
     allocationCategoryId?: string | null;
     allocationCategory?: { id: string; name: string; color: string | null } | null;
   } | null;
+  installments?: DebtInstallment[];
+  nextInstallment?: DebtInstallment | null;
   payments?: DebtPayment[];
 }
 
@@ -88,9 +109,9 @@ interface Summary {
   openCount: number;
 }
 
-type MainTab = 'debts' | 'contacts';
 type TypeFilter = 'ALL' | 'UTANG' | 'PIUTANG';
 type StatusFilter = 'ALL' | 'OPEN' | 'PARTIAL' | 'PAID' | 'CANCELED';
+type PayMode = 'next' | 'custom' | 'settle';
 
 const emptyDebtForm = {
   id: '',
@@ -101,17 +122,21 @@ const emptyDebtForm = {
   accountId: '',
   allocationCategoryId: '',
   amount: '',
+  tenorMonths: '',
+  interestRatePercent: '',
+  interestPeriod: 'MONTHLY' as InterestPeriod,
   issueDate: new Date().toISOString().split('T')[0],
   dueDate: '',
 };
 
-const emptyContactForm = { id: '', name: '', phone: '', notes: '' };
 const emptyPayForm = {
   amount: '',
   accountId: '',
   allocationCategoryId: '',
   date: new Date().toISOString().split('T')[0],
   note: '',
+  installmentId: '',
+  mode: 'next' as PayMode,
 };
 
 function statusBadge(status: Debt['status']) {
@@ -134,7 +159,6 @@ export default function DebtsPage() {
   const effectivePlan = (session?.user as { effectivePlan?: string } | undefined)?.effectivePlan ?? 'FREE';
   const canUseDebts = effectivePlan === 'PRO' || effectivePlan === 'BUSINESS';
 
-  const [mainTab, setMainTab] = useState<MainTab>('debts');
   const [debts, setDebts] = useState<Debt[]>([]);
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
@@ -152,13 +176,14 @@ export default function DebtsPage() {
   const [error, setError] = useState('');
 
   const [debtModal, setDebtModal] = useState(false);
-  const [contactModal, setContactModal] = useState(false);
   const [payModal, setPayModal] = useState(false);
   const [detailDebt, setDetailDebt] = useState<Debt | null>(null);
   const [debtForm, setDebtForm] = useState(emptyDebtForm);
-  const [contactForm, setContactForm] = useState(emptyContactForm);
   const [payForm, setPayForm] = useState(emptyPayForm);
   const [saving, setSaving] = useState(false);
+  const [showNewContact, setShowNewContact] = useState(false);
+  const [quickContact, setQuickContact] = useState({ name: '', phone: '' });
+  const [savingContact, setSavingContact] = useState(false);
 
   const fetchDebts = useCallback(async () => {
     const params = new URLSearchParams();
@@ -240,6 +265,8 @@ export default function DebtsPage() {
       accountId,
       allocationCategoryId: autoPocketId(accountId),
     });
+    setShowNewContact(contacts.length === 0);
+    setQuickContact({ name: '', phone: '' });
     setDebtModal(true);
   };
 
@@ -257,9 +284,17 @@ export default function DebtsPage() {
         d.openingTransaction?.allocationCategory?.id ||
         autoPocketId(accountId),
       amount: String(d.amount),
+      tenorMonths: d.tenorMonths ? String(d.tenorMonths) : '',
+      interestRatePercent:
+        d.interestRatePercent != null && d.interestRatePercent > 0
+          ? String(d.interestRatePercent)
+          : '',
+      interestPeriod: (d.interestPeriod as InterestPeriod) || 'MONTHLY',
       issueDate: d.issueDate.split('T')[0],
       dueDate: d.dueDate ? d.dueDate.split('T')[0] : '',
     });
+    setShowNewContact(false);
+    setQuickContact({ name: '', phone: '' });
     setDebtModal(true);
   };
 
@@ -286,6 +321,11 @@ export default function DebtsPage() {
           accountId: debtForm.accountId,
           allocationCategoryId: debtForm.allocationCategoryId || null,
           amount: Number(debtForm.amount),
+          tenorMonths: debtForm.tenorMonths ? Number(debtForm.tenorMonths) : null,
+          interestRatePercent: debtForm.interestRatePercent
+            ? Number(debtForm.interestRatePercent)
+            : 0,
+          interestPeriod: debtForm.interestPeriod,
           issueDate: debtForm.issueDate,
           dueDate: debtForm.dueDate || null,
         }),
@@ -339,13 +379,28 @@ export default function DebtsPage() {
       setDetailDebt(d);
     }
     const accountId = full.accountId || full.account?.id || accounts[0]?.id || '';
+    const next =
+      full.nextInstallment ||
+      full.installments?.find((i) => i.status === 'OPEN' || i.status === 'PARTIAL') ||
+      null;
+    const nextRemaining = next
+      ? Math.max(0, next.amountDue - next.paidAmount)
+      : full.remainingAmount || d.remainingAmount || 0;
     setPayForm({
       ...emptyPayForm,
       accountId,
       allocationCategoryId: autoPocketId(accountId),
-      amount: String(full.remainingAmount || d.remainingAmount || ''),
+      amount: String(nextRemaining),
+      installmentId: next?.id || '',
+      mode: next ? 'next' : 'custom',
     });
     setPayModal(true);
+  };
+
+  const closeDetail = () => {
+    setDetailDebt(null);
+    setPayModal(false);
+    setPayForm(emptyPayForm);
   };
 
   const submitPayment = async (e: React.FormEvent) => {
@@ -366,11 +421,14 @@ export default function DebtsPage() {
           allocationCategoryId: payForm.allocationCategoryId || null,
           date: payForm.date,
           note: payForm.note,
+          installmentId: payForm.mode === 'next' ? payForm.installmentId || null : null,
+          settleRemaining: payForm.mode === 'settle',
         }),
       });
       const body = await res.json().catch(() => null);
       if (!res.ok) throw new Error(body?.error || 'Gagal mencatat pembayaran');
       setPayModal(false);
+      setPayForm(emptyPayForm);
       setDetailDebt(body.debt);
       await fetchDebts();
     } catch (err) {
@@ -394,51 +452,62 @@ export default function DebtsPage() {
     }
   };
 
-  const submitContact = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSaving(true);
+  const saveQuickContact = async () => {
+    setSavingContact(true);
     setError('');
     try {
-      const isEdit = !!contactForm.id;
-      const res = await fetch(
-        isEdit ? `/api/contacts/${contactForm.id}` : '/api/contacts',
-        {
-          method: isEdit ? 'PUT' : 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            name: contactForm.name,
-            phone: contactForm.phone,
-            notes: contactForm.notes,
-          }),
-        }
-      );
+      const name = quickContact.name.trim();
+      if (name.length < 2) {
+        throw new Error('Nama kontak minimal 2 karakter');
+      }
+      const res = await fetch('/api/contacts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name,
+          phone: quickContact.phone.trim(),
+          notes: '',
+        }),
+      });
       const body = await res.json().catch(() => null);
-      if (!res.ok) throw new Error(body?.error || 'Gagal menyimpan kontak');
-      setContactModal(false);
+      if (!res.ok) throw new Error(body?.error || 'Gagal menambah kontak');
       await fetchContacts();
+      setDebtForm((f) => ({ ...f, contactId: body.id }));
+      setShowNewContact(false);
+      setQuickContact({ name: '', phone: '' });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal menyimpan kontak');
+      setError(err instanceof Error ? err.message : 'Gagal menambah kontak');
     } finally {
-      setSaving(false);
+      setSavingContact(false);
     }
-  };
-
-  const deleteContact = async (id: string) => {
-    if (!confirm('Hapus kontak ini?')) return;
-    const res = await fetch(`/api/contacts/${id}`, { method: 'DELETE' });
-    const body = await res.json().catch(() => null);
-    if (!res.ok) {
-      setError(body?.error || 'Gagal menghapus kontak');
-      return;
-    }
-    await fetchContacts();
   };
 
   const showDetail = async (d: Debt) => {
+    setPayModal(false);
+    setPayForm(emptyPayForm);
     const res = await fetch(`/api/debts/${d.id}`);
     if (res.ok) setDetailDebt(await res.json());
     else setDetailDebt(d);
   };
+
+  const schedulePreview = (() => {
+    const principal = Number(debtForm.amount) || 0;
+    const rate = Number(debtForm.interestRatePercent) || 0;
+    const tenor = debtForm.tenorMonths ? Number(debtForm.tenorMonths) : rate > 0 ? 1 : 0;
+    if (principal <= 0 || (rate <= 0 && !debtForm.tenorMonths)) return null;
+    if (!tenor || tenor < 1) return null;
+    try {
+      return buildFlatSchedule({
+        principal,
+        ratePercent: rate,
+        period: debtForm.interestPeriod,
+        tenorMonths: tenor,
+        issueDate: new Date(debtForm.issueDate || new Date().toISOString().split('T')[0]),
+      });
+    } catch {
+      return null;
+    }
+  })();
 
   if (status !== 'loading' && !canUseDebts) {
     return (
@@ -476,21 +545,9 @@ export default function DebtsPage() {
           <h1 className="page-title">Utang & Piutang</h1>
           <p className="page-subtitle">Catat utang, piutang, dan pelunasan yang masuk ke kas</p>
         </div>
-        {mainTab === 'debts' ? (
-          <button className="btn btn-primary" onClick={() => openNewDebt('UTANG')}>
-            <Plus size={18} /> Tambah
-          </button>
-        ) : (
-          <button
-            className="btn btn-primary"
-            onClick={() => {
-              setContactForm(emptyContactForm);
-              setContactModal(true);
-            }}
-          >
-            <Plus size={18} /> Tambah Kontak
-          </button>
-        )}
+        <button className="btn btn-primary" onClick={() => openNewDebt('UTANG')}>
+          <Plus size={18} /> Tambah
+        </button>
       </div>
 
       {error && (
@@ -538,243 +595,294 @@ export default function DebtsPage() {
         </div>
       </div>
 
-      <div style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>
-        <button
-          type="button"
-          className={`btn ${mainTab === 'debts' ? 'btn-primary' : 'btn-secondary'}`}
-          onClick={() => setMainTab('debts')}
+      <div className="filter-bar" style={{ flexWrap: 'wrap', gap: 12 }}>
+        <div className="search-wrapper">
+          <Search size={18} />
+          <input
+            type="text"
+            className="search-input"
+            placeholder="Cari judul atau kontak..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+          />
+        </div>
+        <select
+          className="form-input"
+          style={{ width: 'auto', minWidth: 120 }}
+          value={typeFilter}
+          onChange={(e) => setTypeFilter(e.target.value as TypeFilter)}
         >
-          <HandCoins size={16} /> Daftar
-        </button>
-        <button
-          type="button"
-          className={`btn ${mainTab === 'contacts' ? 'btn-primary' : 'btn-secondary'}`}
-          onClick={() => setMainTab('contacts')}
+          <option value="ALL">Semua tipe</option>
+          <option value="UTANG">Utang</option>
+          <option value="PIUTANG">Piutang</option>
+        </select>
+        <select
+          className="form-input"
+          style={{ width: 'auto', minWidth: 140 }}
+          value={statusFilter}
+          onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
         >
-          <Users size={16} /> Kontak
-        </button>
+          <option value="ALL">Semua status</option>
+          <option value="OPEN">Belum bayar</option>
+          <option value="PARTIAL">Sebagian</option>
+          <option value="PAID">Lunas</option>
+          <option value="CANCELED">Dibatalkan</option>
+        </select>
       </div>
 
-      {mainTab === 'debts' && (
-        <>
-          <div className="filter-bar" style={{ flexWrap: 'wrap', gap: 12 }}>
-            <div className="search-wrapper">
-              <Search size={18} />
-              <input
-                type="text"
-                className="search-input"
-                placeholder="Cari judul atau kontak..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-              />
-            </div>
-            <select
-              className="form-input"
-              style={{ width: 'auto', minWidth: 120 }}
-              value={typeFilter}
-              onChange={(e) => setTypeFilter(e.target.value as TypeFilter)}
-            >
-              <option value="ALL">Semua tipe</option>
-              <option value="UTANG">Utang</option>
-              <option value="PIUTANG">Piutang</option>
-            </select>
-            <select
-              className="form-input"
-              style={{ width: 'auto', minWidth: 140 }}
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
-            >
-              <option value="ALL">Semua status</option>
-              <option value="OPEN">Belum bayar</option>
-              <option value="PARTIAL">Sebagian</option>
-              <option value="PAID">Lunas</option>
-              <option value="CANCELED">Dibatalkan</option>
-            </select>
+      <div className="table-container glass-card-static">
+        {isLoading ? (
+          <div style={{ padding: 40, textAlign: 'center' }}>Memuat data...</div>
+        ) : debts.length === 0 ? (
+          <div style={{ padding: 40, textAlign: 'center', color: 'var(--text-secondary)' }}>
+            Belum ada utang atau piutang. Klik Tambah untuk mulai mencatat.
           </div>
-
-          <div className="table-container glass-card-static">
-            {isLoading ? (
-              <div style={{ padding: 40, textAlign: 'center' }}>Memuat data...</div>
-            ) : debts.length === 0 ? (
-              <div style={{ padding: 40, textAlign: 'center', color: 'var(--text-secondary)' }}>
-                Belum ada utang atau piutang. Mulai dengan menambahkan kontak, lalu catat
-                utang/piutang.
-              </div>
-            ) : (
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>Tipe</th>
-                    <th>Judul</th>
-                    <th>Kontak</th>
-                    <th>Jatuh tempo</th>
-                    <th>Status</th>
-                    <th style={{ textAlign: 'right' }}>Sisa</th>
-                    <th style={{ width: 140, textAlign: 'center' }}>Aksi</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {debts.map((d) => (
-                    <tr key={d.id} style={{ cursor: 'pointer' }} onClick={() => showDetail(d)}>
-                      <td>
-                        <span
-                          className="badge"
-                          style={{
-                            background:
-                              d.type === 'UTANG'
-                                ? 'rgba(244,63,94,0.12)'
-                                : 'rgba(16,185,129,0.12)',
-                            color: d.type === 'UTANG' ? 'var(--rose)' : 'var(--emerald)',
-                          }}
-                        >
-                          {d.type === 'UTANG' ? 'Utang' : 'Piutang'}
-                        </span>
-                      </td>
-                      <td style={{ fontWeight: 500 }}>{d.title}</td>
-                      <td>{d.contact?.name}</td>
-                      <td>
-                        {d.dueDate ? (
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                            <Calendar size={14} /> {formatDate(d.dueDate)}
-                          </span>
-                        ) : (
-                          '-'
-                        )}
-                      </td>
-                      <td>{statusBadge(d.status)}</td>
-                      <td
+        ) : (
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Tipe</th>
+                <th>Judul</th>
+                <th>Kontak</th>
+                <th>Rekening</th>
+                <th>Kantong</th>
+                <th>Tenor / Bunga</th>
+                <th>Jatuh tempo</th>
+                <th>Status</th>
+                <th style={{ textAlign: 'right' }}>Sisa</th>
+                <th style={{ width: 140, textAlign: 'center' }}>Aksi</th>
+              </tr>
+            </thead>
+            <tbody>
+              {debts.map((d) => {
+                const pocket = d.openingTransaction?.allocationCategory;
+                return (
+                <tr key={d.id} style={{ cursor: 'pointer' }} onClick={() => showDetail(d)}>
+                  <td>
+                    <span
+                      className="badge"
+                      style={{
+                        background:
+                          d.type === 'UTANG'
+                            ? 'rgba(244,63,94,0.12)'
+                            : 'rgba(16,185,129,0.12)',
+                        color: d.type === 'UTANG' ? 'var(--rose)' : 'var(--emerald)',
+                      }}
+                    >
+                      {d.type === 'UTANG' ? 'Utang' : 'Piutang'}
+                    </span>
+                  </td>
+                  <td style={{ fontWeight: 500 }}>{d.title}</td>
+                  <td>{d.contact?.name}</td>
+                  <td>{d.account?.name || '-'}</td>
+                  <td>
+                    {pocket ? (
+                      <span
                         style={{
-                          textAlign: 'right',
-                          fontWeight: 600,
-                          color: d.type === 'UTANG' ? 'var(--rose)' : 'var(--emerald)',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 6,
                         }}
-                        className="currency"
                       >
-                        {formatCurrency(d.remainingAmount)}
-                      </td>
-                      <td style={{ textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
-                        {(d.status === 'OPEN' || d.status === 'PARTIAL') && (
-                          <button
-                            className="btn-ghost"
-                            title="Catat pembayaran"
-                            onClick={() => openPay(d)}
-                          >
-                            <CreditCard size={16} />
-                          </button>
-                        )}
-                        {d.status !== 'CANCELED' && (
-                          <button className="btn-ghost" onClick={() => openEditDebt(d)}>
-                            <Edit2 size={16} />
-                          </button>
-                        )}
-                        <button className="btn-ghost" onClick={() => deleteDebt(d.id)}>
-                          <Trash2 size={16} />
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
-        </>
-      )}
-
-      {mainTab === 'contacts' && (
-        <div className="table-container glass-card-static">
-          {contacts.length === 0 ? (
-            <div style={{ padding: 40, textAlign: 'center', color: 'var(--text-secondary)' }}>
-              Belum ada kontak. Tambahkan supplier, pelanggan, atau pihak lain.
-            </div>
-          ) : (
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Nama</th>
-                  <th>Telepon</th>
-                  <th>Catatan</th>
-                  <th>Utang/Piutang</th>
-                  <th style={{ width: 100, textAlign: 'center' }}>Aksi</th>
-                </tr>
-              </thead>
-              <tbody>
-                {contacts.map((c) => (
-                  <tr key={c.id}>
-                    <td style={{ fontWeight: 500 }}>{c.name}</td>
-                    <td>{c.phone || '-'}</td>
-                    <td style={{ color: 'var(--text-secondary)', fontSize: '0.875rem' }}>
-                      {c.notes || '-'}
-                    </td>
-                    <td>{c._count?.debts ?? 0}</td>
-                    <td style={{ textAlign: 'center' }}>
+                        <span
+                          aria-hidden="true"
+                          style={{
+                            width: 8,
+                            height: 8,
+                            borderRadius: '50%',
+                            background: pocket.color || 'var(--text-muted)',
+                            flexShrink: 0,
+                          }}
+                        />
+                        {pocket.name}
+                      </span>
+                    ) : (
+                      '-'
+                    )}
+                  </td>
+                  <td>
+                    {d.tenorMonths || (d.interestRatePercent && d.interestRatePercent > 0) ? (
+                      <div style={{ fontSize: '0.8125rem', lineHeight: 1.35 }}>
+                        <div>{d.tenorMonths ? `${d.tenorMonths} bln` : '-'}</div>
+                        <div style={{ color: 'var(--text-secondary)' }}>
+                          {formatInterestRate(
+                            d.interestRatePercent || 0,
+                            (d.interestPeriod as InterestPeriod) || 'MONTHLY'
+                          )}
+                        </div>
+                      </div>
+                    ) : (
+                      '-'
+                    )}
+                  </td>
+                  <td>
+                    {d.dueDate ? (
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                        <Calendar size={14} /> {formatDate(d.dueDate)}
+                      </span>
+                    ) : (
+                      '-'
+                    )}
+                  </td>
+                  <td>{statusBadge(d.status)}</td>
+                  <td
+                    style={{
+                      textAlign: 'right',
+                      fontWeight: 600,
+                      color: d.type === 'UTANG' ? 'var(--rose)' : 'var(--emerald)',
+                    }}
+                    className="currency"
+                  >
+                    {formatCurrency(d.remainingAmount)}
+                  </td>
+                  <td style={{ textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
+                    {(d.status === 'OPEN' || d.status === 'PARTIAL') && (
                       <button
                         className="btn-ghost"
-                        onClick={() => {
-                          setContactForm({
-                            id: c.id,
-                            name: c.name,
-                            phone: c.phone || '',
-                            notes: c.notes || '',
-                          });
-                          setContactModal(true);
-                        }}
+                        title="Catat pembayaran"
+                        onClick={() => openPay(d)}
                       >
+                        <CreditCard size={16} />
+                      </button>
+                    )}
+                    {d.status !== 'CANCELED' && (
+                      <button className="btn-ghost" onClick={() => openEditDebt(d)}>
                         <Edit2 size={16} />
                       </button>
-                      <button className="btn-ghost" onClick={() => deleteContact(c.id)}>
-                        <Trash2 size={16} />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
-      )}
+                    )}
+                    <button className="btn-ghost" onClick={() => deleteDebt(d.id)}>
+                      <Trash2 size={16} />
+                    </button>
+                  </td>
+                </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </div>
 
-      {/* Detail panel */}
-      {detailDebt && !payModal && (
-        <div className="modal-overlay" onClick={() => setDetailDebt(null)}>
+      {/* Detail + payment (inline) */}
+      {detailDebt && (
+        <div className="modal-overlay" onClick={closeDetail}>
           <div
-            className="modal glass-card"
-            style={{ maxWidth: 560 }}
+            className="modal-content debt-modal debt-detail-modal"
             onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="debt-detail-title"
           >
             <div className="modal-header">
-              <h2>
-                {detailDebt.type === 'UTANG' ? 'Utang' : 'Piutang'}: {detailDebt.title}
-              </h2>
-              <button type="button" className="btn-ghost" onClick={() => setDetailDebt(null)}>
+              <div className="debt-modal-title-row">
+                <span
+                  className={`debt-modal-icon ${detailDebt.type === 'PIUTANG' ? 'debt-modal-icon--piutang' : ''}`}
+                  aria-hidden="true"
+                >
+                  {detailDebt.type === 'UTANG' ? (
+                    <ArrowDownLeft size={18} />
+                  ) : (
+                    <ArrowUpRight size={18} />
+                  )}
+                </span>
+                <div>
+                  <h2 id="debt-detail-title">
+                    {detailDebt.type === 'UTANG' ? 'Utang' : 'Piutang'}: {detailDebt.title}
+                  </h2>
+                  <p className="debt-modal-subtitle">
+                    {detailDebt.contact?.name}
+                    {detailDebt.account?.name ? ` · ${detailDebt.account.name}` : ''}
+                    {detailDebt.openingTransaction?.allocationCategory?.name
+                      ? ` · ${detailDebt.openingTransaction.allocationCategory.name}`
+                      : ''}
+                  </p>
+                </div>
+              </div>
+              <button type="button" className="btn-ghost" onClick={closeDetail} aria-label="Tutup">
                 <X size={20} />
               </button>
             </div>
-            <div style={{ padding: '0 24px 24px' }}>
-              <p style={{ margin: '0 0 8px', color: 'var(--text-secondary)' }}>
-                Kontak: <strong>{detailDebt.contact?.name}</strong>
-              </p>
-              <p style={{ margin: '0 0 8px', color: 'var(--text-secondary)' }}>
-                Rekening:{' '}
-                <strong>{detailDebt.account?.name || 'Belum dikaitkan'}</strong>
-              </p>
-              <p style={{ margin: '0 0 8px' }}>
-                Pokok {formatCurrency(detailDebt.amount)} · Dibayar{' '}
-                {formatCurrency(detailDebt.paidAmount)} · Sisa{' '}
-                <strong
+
+            <div className="modal-body">
+              <div className="debt-detail-summary">
+                <div className="debt-detail-stat">
+                  <span>Pokok</span>
+                  <strong className="currency">{formatCurrency(detailDebt.amount)}</strong>
+                </div>
+                <div className="debt-detail-stat">
+                  <span>Bunga</span>
+                  <strong className="currency">
+                    {formatCurrency(detailDebt.totalInterest || 0)}
+                  </strong>
+                </div>
+                <div className="debt-detail-stat">
+                  <span>Total</span>
+                  <strong className="currency">
+                    {formatCurrency(detailDebt.totalPayable || detailDebt.amount)}
+                  </strong>
+                </div>
+                <div className="debt-detail-stat">
+                  <span>Dibayar</span>
+                  <strong className="currency">{formatCurrency(detailDebt.paidAmount)}</strong>
+                </div>
+                <div className="debt-detail-stat">
+                  <span>Sisa</span>
+                  <strong
+                    className="currency"
+                    style={{
+                      color: detailDebt.type === 'UTANG' ? 'var(--rose)' : 'var(--emerald)',
+                    }}
+                  >
+                    {formatCurrency(detailDebt.remainingAmount)}
+                  </strong>
+                </div>
+              </div>
+
+              {(detailDebt.tenorMonths ||
+                (detailDebt.interestRatePercent && detailDebt.interestRatePercent > 0)) && (
+                <p
                   style={{
-                    color: detailDebt.type === 'UTANG' ? 'var(--rose)' : 'var(--emerald)',
+                    margin: '0 0 12px',
+                    fontSize: '0.8125rem',
+                    color: 'var(--text-secondary)',
                   }}
                 >
-                  {formatCurrency(detailDebt.remainingAmount)}
-                </strong>
-              </p>
-              <div style={{ marginBottom: 12 }}>{statusBadge(detailDebt.status)}</div>
-              {(detailDebt.status === 'OPEN' || detailDebt.status === 'PARTIAL') && (
+                  {detailDebt.tenorMonths ? `Tenor ${detailDebt.tenorMonths} bulan` : 'Tanpa tenor'}
+                  {' · '}
+                  {formatInterestRate(
+                    detailDebt.interestRatePercent || 0,
+                    (detailDebt.interestPeriod as InterestPeriod) || 'MONTHLY'
+                  )}
+                </p>
+              )}
+
+              <div className="debt-detail-progress-wrap" aria-hidden="true">
+                <div
+                  className={`debt-detail-progress ${detailDebt.type === 'PIUTANG' ? 'is-piutang' : ''}`}
+                  style={{
+                    width: `${
+                      (detailDebt.totalPayable || detailDebt.amount) > 0
+                        ? Math.min(
+                            100,
+                            (detailDebt.paidAmount /
+                              (detailDebt.totalPayable || detailDebt.amount)) *
+                              100
+                          )
+                        : 0
+                    }%`,
+                  }}
+                />
+              </div>
+
+              <div style={{ marginBottom: 16 }}>{statusBadge(detailDebt.status)}</div>
+
+              {(detailDebt.status === 'OPEN' || detailDebt.status === 'PARTIAL') && !payModal && (
                 <div style={{ display: 'flex', gap: 8, marginBottom: 16, flexWrap: 'wrap' }}>
-                  <button className="btn btn-primary" onClick={() => openPay(detailDebt)}>
-                    <CreditCard size={16} /> Catat pembayaran
+                  <button type="button" className="btn btn-primary" onClick={() => openPay(detailDebt)}>
+                    <CreditCard size={16} />
+                    {detailDebt.type === 'UTANG' ? 'Bayar utang' : 'Terima piutang'}
                   </button>
                   <button
+                    type="button"
                     className="btn btn-secondary"
                     onClick={() => cancelDebt(detailDebt.id)}
                   >
@@ -782,34 +890,278 @@ export default function DebtsPage() {
                   </button>
                 </div>
               )}
-              <h3 style={{ fontSize: '0.9375rem', marginBottom: 8 }}>Riwayat pembayaran</h3>
+
+              {payModal && (detailDebt.status === 'OPEN' || detailDebt.status === 'PARTIAL') && (
+                <form className="debt-pay-form" onSubmit={submitPayment}>
+                  <div className="debt-pay-form-header">
+                    <strong>
+                      {detailDebt.type === 'UTANG' ? 'Catat pembayaran' : 'Catat penerimaan'}
+                    </strong>
+                    <button
+                      type="button"
+                      className="btn-ghost"
+                      onClick={() => {
+                        setPayModal(false);
+                        setPayForm(emptyPayForm);
+                      }}
+                      aria-label="Tutup form"
+                    >
+                      <X size={16} />
+                    </button>
+                  </div>
+
+                  <div className="form-group">
+                    <label className="form-label">Mode</label>
+                    <div className="debt-pay-mode">
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${payForm.mode === 'next' ? 'btn-primary' : 'btn-secondary'}`}
+                        onClick={() => {
+                          const next =
+                            detailDebt.nextInstallment ||
+                            detailDebt.installments?.find(
+                              (i) => i.status === 'OPEN' || i.status === 'PARTIAL'
+                            ) ||
+                            null;
+                          const amt = next
+                            ? Math.max(0, next.amountDue - next.paidAmount)
+                            : detailDebt.remainingAmount;
+                          setPayForm((f) => ({
+                            ...f,
+                            mode: 'next',
+                            installmentId: next?.id || '',
+                            amount: String(amt),
+                          }));
+                        }}
+                      >
+                        Angsuran berikutnya
+                      </button>
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${payForm.mode === 'custom' ? 'btn-primary' : 'btn-secondary'}`}
+                        onClick={() => setPayForm((f) => ({ ...f, mode: 'custom' }))}
+                      >
+                        Nominal custom
+                      </button>
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${payForm.mode === 'settle' ? 'btn-primary' : 'btn-secondary'}`}
+                        onClick={() =>
+                          setPayForm((f) => ({
+                            ...f,
+                            mode: 'settle',
+                            amount: String(detailDebt.remainingAmount),
+                            installmentId: '',
+                          }))
+                        }
+                      >
+                        Lunas sisa
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="form-group">
+                    <label className="form-label" htmlFor="pay-amount">
+                      Nominal
+                    </label>
+                    <CurrencyInput
+                      id="pay-amount"
+                      value={payForm.amount}
+                      onValueChange={(v) =>
+                        setPayForm((f) => ({ ...f, amount: v, mode: f.mode === 'settle' ? 'custom' : f.mode }))
+                      }
+                      required
+                      disabled={payForm.mode === 'settle'}
+                    />
+                  </div>
+
+                  <div className="form-group">
+                    <label className="form-label" htmlFor="pay-account">
+                      {detailDebt.type === 'UTANG' ? 'Dari rekening' : 'Ke rekening'}
+                    </label>
+                    <select
+                      id="pay-account"
+                      className="form-select"
+                      required
+                      value={payForm.accountId}
+                      onChange={(e) => {
+                        const accountId = e.target.value;
+                        setPayForm((f) => ({
+                          ...f,
+                          accountId,
+                          allocationCategoryId: autoPocketId(accountId),
+                        }));
+                      }}
+                    >
+                      <option value="">Pilih rekening</option>
+                      {accounts.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          {a.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {pocketsForAccount(payForm.accountId).length >= 2 && (
+                    <div className="form-group">
+                      <label className="form-label" htmlFor="pay-pocket">
+                        Kantong
+                      </label>
+                      <select
+                        id="pay-pocket"
+                        className="form-select"
+                        required
+                        value={payForm.allocationCategoryId}
+                        onChange={(e) =>
+                          setPayForm((f) => ({ ...f, allocationCategoryId: e.target.value }))
+                        }
+                      >
+                        <option value="">Pilih kantong</option>
+                        {pocketsForAccount(payForm.accountId).map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  <div className="debt-date-grid">
+                    <div className="form-group">
+                      <label className="form-label" htmlFor="pay-date">
+                        Tanggal
+                      </label>
+                      <input
+                        id="pay-date"
+                        type="date"
+                        className="form-input"
+                        required
+                        value={payForm.date}
+                        onChange={(e) => setPayForm((f) => ({ ...f, date: e.target.value }))}
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label" htmlFor="pay-note">
+                        Catatan
+                        <span className="form-label-optional">opsional</span>
+                      </label>
+                      <input
+                        id="pay-note"
+                        className="form-input"
+                        placeholder="Opsional"
+                        value={payForm.note}
+                        onChange={(e) => setPayForm((f) => ({ ...f, note: e.target.value }))}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="debt-pay-form-actions">
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={() => {
+                        setPayModal(false);
+                        setPayForm(emptyPayForm);
+                      }}
+                    >
+                      Batal
+                    </button>
+                    <button type="submit" className="btn btn-primary" disabled={saving}>
+                      {saving ? 'Menyimpan...' : 'Simpan'}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {!!detailDebt.installments?.length && (
+                <>
+                  <h3 className="debt-detail-section-title">Jadwal angsuran</h3>
+                  <div className="table-container" style={{ marginBottom: 8 }}>
+                    <table className="data-table debt-installment-table">
+                      <thead>
+                        <tr>
+                          <th>Ke</th>
+                          <th>Jatuh tempo</th>
+                          <th style={{ textAlign: 'right' }}>Tagihan</th>
+                          <th style={{ textAlign: 'right' }}>Sisa</th>
+                          <th>Status</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {detailDebt.installments.map((row) => {
+                          const remaining = Math.max(0, row.amountDue - row.paidAmount);
+                          return (
+                            <tr key={row.id}>
+                              <td>{row.sequence}</td>
+                              <td>{formatDate(row.dueDate)}</td>
+                              <td className="currency" style={{ textAlign: 'right' }}>
+                                {formatCurrency(row.amountDue)}
+                              </td>
+                              <td className="currency" style={{ textAlign: 'right' }}>
+                                {formatCurrency(remaining)}
+                              </td>
+                              <td>
+                                <span
+                                  className="badge"
+                                  style={{
+                                    background:
+                                      row.status === 'PAID'
+                                        ? 'rgba(16,185,129,0.15)'
+                                        : row.status === 'PARTIAL'
+                                          ? 'rgba(245,158,11,0.15)'
+                                          : 'rgba(59,130,246,0.12)',
+                                    color:
+                                      row.status === 'PAID'
+                                        ? 'var(--emerald)'
+                                        : row.status === 'PARTIAL'
+                                          ? '#d97706'
+                                          : 'var(--blue)',
+                                  }}
+                                >
+                                  {row.status === 'PAID'
+                                    ? 'Lunas'
+                                    : row.status === 'PARTIAL'
+                                      ? 'Sebagian'
+                                      : 'Belum'}
+                                </span>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+
+              <h3 className="debt-detail-section-title">Riwayat pembayaran</h3>
               {!detailDebt.payments?.length ? (
-                <p style={{ color: 'var(--text-muted)', fontSize: '0.875rem' }}>
+                <p style={{ color: 'var(--text-muted)', fontSize: '0.875rem', margin: 0 }}>
                   Belum ada pembayaran.
                 </p>
               ) : (
-                <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
+                <ul className="debt-payment-list">
                   {detailDebt.payments.map((p) => (
-                    <li
-                      key={p.id}
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        padding: '10px 0',
-                        borderBottom: '1px solid var(--border)',
-                      }}
-                    >
+                    <li key={p.id} className="debt-payment-item">
                       <div>
                         <div className="currency" style={{ fontWeight: 600 }}>
                           {formatCurrency(p.amount)}
                         </div>
-                        <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                        <div className="debt-payment-meta">
                           {formatDate(p.date)} · {p.account?.name || 'Rekening'}
+                          {p.installment?.sequence ? ` · Cicilan #${p.installment.sequence}` : ''}
+                          {p.transaction?.allocationCategory?.name
+                            ? ` · ${p.transaction.allocationCategory.name}`
+                            : ''}
                           {p.note ? ` · ${p.note}` : ''}
                         </div>
                       </div>
-                      <button className="btn-ghost" onClick={() => deletePayment(p.id)}>
+                      <button
+                        type="button"
+                        className="btn-ghost"
+                        title="Hapus pembayaran"
+                        onClick={() => deletePayment(p.id)}
+                      >
                         <Trash2 size={14} />
                       </button>
                     </li>
@@ -910,36 +1262,15 @@ export default function DebtsPage() {
                   <label className="form-label" htmlFor="debt-contact">
                     Kontak
                   </label>
-                  {contacts.length === 0 ? (
-                    <div className="debt-contact-empty">
-                      <div className="debt-contact-empty-copy">
-                        <Users size={18} aria-hidden="true" />
-                        <div>
-                          <strong>Belum ada kontak</strong>
-                          <p>Tambah kontak dulu sebelum mencatat utang atau piutang.</p>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        className="btn btn-secondary"
-                        onClick={() => {
-                          setDebtModal(false);
-                          setMainTab('contacts');
-                          setContactForm(emptyContactForm);
-                          setContactModal(true);
-                        }}
-                      >
-                        <Plus size={16} />
-                        Tambah Kontak
-                      </button>
-                    </div>
-                  ) : (
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
                     <select
                       id="debt-contact"
                       className="form-select"
-                      required
+                      required={!showNewContact}
                       value={debtForm.contactId}
                       onChange={(e) => setDebtForm((f) => ({ ...f, contactId: e.target.value }))}
+                      disabled={showNewContact}
+                      style={{ flex: 1 }}
                     >
                       <option value="">Pilih kontak</option>
                       {contacts.map((c) => (
@@ -949,6 +1280,82 @@ export default function DebtsPage() {
                         </option>
                       ))}
                     </select>
+                    <button
+                      type="button"
+                      className={`btn btn-sm ${showNewContact ? 'btn-primary' : 'btn-secondary'}`}
+                      onClick={() => {
+                        setShowNewContact((v) => !v);
+                        if (showNewContact) setQuickContact({ name: '', phone: '' });
+                      }}
+                      title="Tambah kontak baru"
+                    >
+                      <Plus size={16} />
+                      {showNewContact ? 'Tutup' : 'Tambah kontak'}
+                    </button>
+                  </div>
+                  {showNewContact && (
+                    <div
+                      style={{
+                        marginTop: 10,
+                        padding: 12,
+                        borderRadius: 8,
+                        background: 'var(--bg-secondary)',
+                        display: 'grid',
+                        gap: 10,
+                      }}
+                    >
+                      <div className="form-group" style={{ margin: 0 }}>
+                        <label className="form-label" htmlFor="quick-contact-name">
+                          Nama kontak baru
+                        </label>
+                        <input
+                          id="quick-contact-name"
+                          className="form-input"
+                          minLength={2}
+                          placeholder="Contoh: Budi Supplier"
+                          value={quickContact.name}
+                          onChange={(e) =>
+                            setQuickContact((f) => ({ ...f, name: e.target.value }))
+                          }
+                        />
+                      </div>
+                      <div className="form-group" style={{ margin: 0 }}>
+                        <label className="form-label" htmlFor="quick-contact-phone">
+                          Telepon
+                          <span className="form-label-optional">opsional</span>
+                        </label>
+                        <input
+                          id="quick-contact-phone"
+                          className="form-input"
+                          type="tel"
+                          placeholder="08xxxxxxxxxx"
+                          value={quickContact.phone}
+                          onChange={(e) =>
+                            setQuickContact((f) => ({ ...f, phone: e.target.value }))
+                          }
+                        />
+                      </div>
+                      <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          onClick={() => {
+                            setShowNewContact(false);
+                            setQuickContact({ name: '', phone: '' });
+                          }}
+                        >
+                          Batal
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          disabled={savingContact}
+                          onClick={saveQuickContact}
+                        >
+                          {savingContact ? 'Menyimpan...' : 'Simpan kontak'}
+                        </button>
+                      </div>
+                    </div>
                   )}
                 </div>
 
@@ -1027,7 +1434,7 @@ export default function DebtsPage() {
 
                 <div className="form-group">
                   <label className="form-label" htmlFor="debt-amount">
-                    Nominal
+                    Pokok
                   </label>
                   <CurrencyInput
                     id="debt-amount"
@@ -1036,7 +1443,104 @@ export default function DebtsPage() {
                     placeholder="0"
                     required
                   />
+                  <p style={{ margin: '6px 0 0', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                    Nominal pokok yang masuk/keluar rekening saat dicatat.
+                  </p>
                 </div>
+
+                <div className="debt-date-grid">
+                  <div className="form-group">
+                    <label className="form-label" htmlFor="debt-tenor">
+                      Tenor (bulan)
+                      <span className="form-label-optional">opsional</span>
+                    </label>
+                    <input
+                      id="debt-tenor"
+                      type="number"
+                      className="form-input"
+                      min={1}
+                      max={360}
+                      placeholder="Contoh: 6"
+                      value={debtForm.tenorMonths}
+                      disabled={!!debtForm.id && (debts.find((d) => d.id === debtForm.id)?.paidAmount || 0) > 0}
+                      onChange={(e) =>
+                        setDebtForm((f) => ({ ...f, tenorMonths: e.target.value }))
+                      }
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label" htmlFor="debt-interest-rate">
+                      Bunga %
+                      <span className="form-label-optional">opsional</span>
+                    </label>
+                    <input
+                      id="debt-interest-rate"
+                      type="number"
+                      className="form-input"
+                      min={0}
+                      step="0.01"
+                      placeholder="0"
+                      value={debtForm.interestRatePercent}
+                      disabled={!!debtForm.id && (debts.find((d) => d.id === debtForm.id)?.paidAmount || 0) > 0}
+                      onChange={(e) =>
+                        setDebtForm((f) => ({ ...f, interestRatePercent: e.target.value }))
+                      }
+                    />
+                  </div>
+                </div>
+
+                <div className="form-group">
+                  <label className="form-label" htmlFor="debt-interest-period">
+                    Periode bunga
+                  </label>
+                  <select
+                    id="debt-interest-period"
+                    className="form-select"
+                    value={debtForm.interestPeriod}
+                    disabled={!!debtForm.id && (debts.find((d) => d.id === debtForm.id)?.paidAmount || 0) > 0}
+                    onChange={(e) =>
+                      setDebtForm((f) => ({
+                        ...f,
+                        interestPeriod: e.target.value as InterestPeriod,
+                      }))
+                    }
+                  >
+                    <option value="DAILY">Harian (% / hari)</option>
+                    <option value="MONTHLY">Bulanan (% / bulan)</option>
+                    <option value="YEARLY">Tahunan (% / tahun)</option>
+                  </select>
+                </div>
+
+                {schedulePreview && (
+                  <div className="debt-schedule-preview">
+                    <div>
+                      <span>Total bunga</span>
+                      <strong className="currency">
+                        {formatCurrency(schedulePreview.totalInterest)}
+                      </strong>
+                    </div>
+                    <div>
+                      <span>Total tagihan</span>
+                      <strong className="currency">
+                        {formatCurrency(schedulePreview.totalPayable)}
+                      </strong>
+                    </div>
+                    <div>
+                      <span>Cicilan / bulan</span>
+                      <strong className="currency">
+                        {formatCurrency(
+                          Math.round(schedulePreview.totalPayable / schedulePreview.tenorMonths)
+                        )}
+                      </strong>
+                    </div>
+                    {schedulePreview.dayCount != null && (
+                      <p>
+                        Dihitung dari {schedulePreview.dayCount} hari kalender (issue → jatuh tempo
+                        terakhir).
+                      </p>
+                    )}
+                  </div>
+                )}
 
                 <div className="debt-date-grid">
                   <div className="form-group">
@@ -1064,6 +1568,11 @@ export default function DebtsPage() {
                       value={debtForm.dueDate}
                       onChange={(e) => setDebtForm((f) => ({ ...f, dueDate: e.target.value }))}
                     />
+                    {schedulePreview && !debtForm.dueDate && (
+                      <p style={{ margin: '6px 0 0', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                        Otomatis: cicilan terakhir ({formatDate(schedulePreview.dueDate.toISOString())})
+                      </p>
+                    )}
                   </div>
                 </div>
 
@@ -1093,226 +1602,15 @@ export default function DebtsPage() {
                 <button
                   type="submit"
                   className="btn btn-primary"
-                  disabled={saving || !contacts.length || !accounts.length || !debtForm.accountId}
+                  disabled={
+                    saving ||
+                    !debtForm.contactId ||
+                    !accounts.length ||
+                    !debtForm.accountId ||
+                    showNewContact
+                  }
                 >
                   {saving ? 'Menyimpan...' : 'Simpan'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Contact modal */}
-      {contactModal && (
-        <div className="modal-overlay" onClick={() => setContactModal(false)}>
-          <div
-            className="modal-content contact-modal"
-            onClick={(e) => e.stopPropagation()}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="contact-modal-title"
-          >
-            <div className="modal-header">
-              <div className="contact-modal-title-row">
-                <span className="contact-modal-icon" aria-hidden="true">
-                  <Users size={18} />
-                </span>
-                <div>
-                  <h2 id="contact-modal-title">
-                    {contactForm.id ? 'Edit Kontak' : 'Tambah Kontak'}
-                  </h2>
-                  <p className="contact-modal-subtitle">
-                    Simpan data orang atau pihak yang punya utang/piutang.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                className="btn-ghost"
-                onClick={() => setContactModal(false)}
-                aria-label="Tutup"
-              >
-                <X size={20} />
-              </button>
-            </div>
-            <form onSubmit={submitContact}>
-              <div className="modal-body">
-                <div className="form-group">
-                  <label className="form-label" htmlFor="contact-name">
-                    Nama
-                  </label>
-                  <div className="form-input-with-icon">
-                    <User size={16} className="form-input-icon" aria-hidden="true" />
-                    <input
-                      id="contact-name"
-                      className="form-input"
-                      required
-                      minLength={2}
-                      autoFocus
-                      placeholder="Contoh: Budi Supplier"
-                      value={contactForm.name}
-                      onChange={(e) => setContactForm((f) => ({ ...f, name: e.target.value }))}
-                    />
-                  </div>
-                </div>
-                <div className="form-group">
-                  <label className="form-label" htmlFor="contact-phone">
-                    Telepon
-                    <span className="form-label-optional">opsional</span>
-                  </label>
-                  <div className="form-input-with-icon">
-                    <Phone size={16} className="form-input-icon" aria-hidden="true" />
-                    <input
-                      id="contact-phone"
-                      className="form-input"
-                      type="tel"
-                      inputMode="tel"
-                      placeholder="08xxxxxxxxxx"
-                      value={contactForm.phone}
-                      onChange={(e) => setContactForm((f) => ({ ...f, phone: e.target.value }))}
-                    />
-                  </div>
-                </div>
-                <div className="form-group">
-                  <label className="form-label" htmlFor="contact-notes">
-                    Catatan
-                    <span className="form-label-optional">opsional</span>
-                  </label>
-                  <div className="form-input-with-icon form-input-with-icon--textarea">
-                    <StickyNote size={16} className="form-input-icon" aria-hidden="true" />
-                    <textarea
-                      id="contact-notes"
-                      className="form-input"
-                      rows={3}
-                      placeholder="Catatan singkat, alamat, atau keterangan lain"
-                      value={contactForm.notes}
-                      onChange={(e) => setContactForm((f) => ({ ...f, notes: e.target.value }))}
-                    />
-                  </div>
-                </div>
-              </div>
-              <div className="modal-footer">
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  onClick={() => setContactModal(false)}
-                >
-                  Batal
-                </button>
-                <button type="submit" className="btn btn-primary" disabled={saving}>
-                  {saving ? 'Menyimpan...' : 'Simpan'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Payment modal */}
-      {payModal && detailDebt && (
-        <div className="modal-overlay" onClick={() => setPayModal(false)}>
-          <div className="modal glass-card" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h2>
-                {detailDebt.type === 'UTANG' ? 'Bayar utang' : 'Terima piutang'}
-              </h2>
-              <button type="button" className="btn-ghost" onClick={() => setPayModal(false)}>
-                <X size={20} />
-              </button>
-            </div>
-            <form onSubmit={submitPayment} style={{ padding: '0 24px 24px' }}>
-              <p style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', marginTop: 0 }}>
-                {detailDebt.title} · {detailDebt.contact?.name}
-                <br />
-                Sisa:{' '}
-                <strong className="currency">{formatCurrency(detailDebt.remainingAmount)}</strong>
-              </p>
-              <div className="form-group">
-                <label className="form-label">Nominal</label>
-                <CurrencyInput
-                  value={payForm.amount}
-                  onValueChange={(v) => setPayForm((f) => ({ ...f, amount: v }))}
-                  required
-                />
-              </div>
-              <div className="form-group">
-                <label className="form-label">
-                  {detailDebt.type === 'UTANG' ? 'Dibayar dari rekening' : 'Diterima ke rekening'}
-                </label>
-                <select
-                  className="form-input"
-                  required
-                  value={payForm.accountId}
-                  onChange={(e) => {
-                    const accountId = e.target.value;
-                    setPayForm((f) => ({
-                      ...f,
-                      accountId,
-                      allocationCategoryId: autoPocketId(accountId),
-                    }));
-                  }}
-                >
-                  <option value="">Pilih rekening</option>
-                  {accounts.map((a) => (
-                    <option key={a.id} value={a.id}>
-                      {a.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              {pocketsForAccount(payForm.accountId).length >= 2 && (
-                <div className="form-group">
-                  <label className="form-label">Kantong</label>
-                  <select
-                    className="form-input"
-                    required
-                    value={payForm.allocationCategoryId}
-                    onChange={(e) =>
-                      setPayForm((f) => ({ ...f, allocationCategoryId: e.target.value }))
-                    }
-                  >
-                    <option value="">Pilih kantong</option>
-                    {pocketsForAccount(payForm.accountId).map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </select>
-                  <p style={{ margin: '6px 0 0', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                    Tidak dipecah % — seluruh nominal ke kantong yang dipilih.
-                  </p>
-                </div>
-              )}
-              <div className="form-group">
-                <label className="form-label">Tanggal</label>
-                <input
-                  type="date"
-                  className="form-input"
-                  required
-                  value={payForm.date}
-                  onChange={(e) => setPayForm((f) => ({ ...f, date: e.target.value }))}
-                />
-              </div>
-              <div className="form-group">
-                <label className="form-label">Catatan</label>
-                <input
-                  className="form-input"
-                  value={payForm.note}
-                  onChange={(e) => setPayForm((f) => ({ ...f, note: e.target.value }))}
-                />
-              </div>
-              <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                Akan otomatis membuat transaksi{' '}
-                {detailDebt.type === 'UTANG' ? 'Pengeluaran (Bayar Utang)' : 'Pemasukan (Terima Piutang)'}
-                .
-              </p>
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-                <button type="button" className="btn btn-secondary" onClick={() => setPayModal(false)}>
-                  Batal
-                </button>
-                <button type="submit" className="btn btn-primary" disabled={saving}>
-                  {saving ? 'Menyimpan...' : 'Catat pembayaran'}
                 </button>
               </div>
             </form>

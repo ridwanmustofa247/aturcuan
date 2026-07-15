@@ -4,6 +4,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { Plus, Search, Edit2, Trash2, X, TrendingDown } from 'lucide-react';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import CurrencyInput from '@/components/CurrencyInput';
+import ProductTour from '@/components/ProductTour';
 
 interface Category {
   id: string;
@@ -195,17 +196,18 @@ export default function ExpensesPage() {
 
   return (
     <div>
-      <div className="page-header">
+      <ProductTour phase="EXPENSE" />
+      <div className="page-header" data-tour="expense-header">
         <div>
           <h1 className="page-title">Pengeluaran</h1>
           <p className="page-subtitle">Kelola semua pengeluaran perusahaan</p>
         </div>
-        <button className="btn btn-primary" onClick={openCreateModal}>
+        <button className="btn btn-primary" data-tour="expense-add" onClick={openCreateModal}>
           <Plus size={18} /> Tambah Pengeluaran
         </button>
       </div>
 
-      <div className="stats-grid" style={{ marginBottom: '24px' }}>
+      <div className="stats-grid" style={{ marginBottom: '24px' }} data-tour="expense-stats">
         <div className="glass-card stat-card rose">
           <div className="stat-card-label">Total Pengeluaran</div>
           <div className="stat-card-value currency" style={{ color: 'var(--rose)' }}>
@@ -218,7 +220,7 @@ export default function ExpensesPage() {
         </div>
       </div>
 
-      <div className="filter-bar">
+      <div className="filter-bar" data-tour="expense-search">
         <div className="search-wrapper">
           <Search size={18} />
           <input
@@ -231,7 +233,7 @@ export default function ExpensesPage() {
         </div>
       </div>
 
-      <div className="table-container glass-card-static">
+      <div className="table-container glass-card-static" data-tour="expense-list">
         {isLoading ? (
           <div style={{ padding: '40px', textAlign: 'center' }}>Memuat data...</div>
         ) : filteredTransactions.length > 0 ? (

@@ -31,6 +31,8 @@ model Company {
   phone                String?
   logo                 String?
   fiscalYearStart      Int                  @default(1)
+  /// SETUP | ALLOCATION | CATEGORIES | INCOME | EXPENSE | DASHBOARD | DONE
+  tutorialStep         String               @default("SETUP")
   createdAt            DateTime             @default(now())
   members              Member[]
   categories           Category[]
@@ -224,49 +226,76 @@ model Contact {
 }
 
 model Debt {
-  id                     String        @id @default(cuid())
+  id                     String            @id @default(cuid())
   companyId              String
   contactId              String
   type                   String // UTANG | PIUTANG
   title                  String
-  description            String        @default("")
-  amount                 Float
+  description            String            @default("")
+  amount                 Float // pokok
+  tenorMonths            Int?
+  interestRatePercent    Float             @default(0)
+  interestPeriod         String            @default("MONTHLY") // DAILY | MONTHLY | YEARLY
+  totalInterest          Float             @default(0)
+  totalPayable           Float             @default(0) // pokok + bunga (snapshot)
   issueDate              DateTime
   dueDate                DateTime?
-  status                 String        @default("OPEN") // OPEN | PARTIAL | PAID | CANCELED
+  status                 String            @default("OPEN") // OPEN | PARTIAL | PAID | CANCELED
   accountId              String?
-  openingTransactionId   String?       @unique
+  openingTransactionId   String?           @unique
   createdById            String
-  createdAt              DateTime      @default(now())
-  company                Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  contact                Contact       @relation(fields: [contactId], references: [id], onDelete: Restrict)
-  account                Account?      @relation(fields: [accountId], references: [id])
-  openingTransaction     Transaction?  @relation("DebtOpeningTransaction", fields: [openingTransactionId], references: [id], onDelete: SetNull)
+  createdAt              DateTime          @default(now())
+  company                Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  contact                Contact           @relation(fields: [contactId], references: [id], onDelete: Restrict)
+  account                Account?          @relation(fields: [accountId], references: [id])
+  openingTransaction     Transaction?      @relation("DebtOpeningTransaction", fields: [openingTransactionId], references: [id], onDelete: SetNull)
   payments               DebtPayment[]
+  installments           DebtInstallment[]
 
   @@index([companyId, type, status])
   @@index([contactId])
   @@index([accountId])
 }
 
+model DebtInstallment {
+  id            String        @id @default(cuid())
+  debtId        String
+  sequence      Int
+  dueDate       DateTime
+  principalDue  Float
+  interestDue   Float
+  amountDue     Float
+  paidAmount    Float         @default(0)
+  status        String        @default("OPEN") // OPEN | PARTIAL | PAID
+  payments      DebtPayment[]
+  debt          Debt          @relation(fields: [debtId], references: [id], onDelete: Cascade)
+
+  @@unique([debtId, sequence])
+  @@index([debtId, status])
+  @@index([dueDate])
+}
+
 model DebtPayment {
-  id            String      @id @default(cuid())
+  id            String           @id @default(cuid())
   debtId        String
   companyId     String
   amount        Float
   date          DateTime
   note          String?
   accountId     String
-  transactionId String?     @unique
+  installmentId String?
+  transactionId String?          @unique
   createdById   String
-  createdAt     DateTime    @default(now())
-  debt          Debt        @relation(fields: [debtId], references: [id], onDelete: Cascade)
-  company       Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  account       Account     @relation(fields: [accountId], references: [id])
-  transaction   Transaction? @relation(fields: [transactionId], references: [id], onDelete: SetNull)
+  createdAt     DateTime         @default(now())
+  debt          Debt             @relation(fields: [debtId], references: [id], onDelete: Cascade)
+  company       Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  account       Account          @relation(fields: [accountId], references: [id])
+  installment   DebtInstallment? @relation(fields: [installmentId], references: [id], onDelete: SetNull)
+  transaction   Transaction?     @relation(fields: [transactionId], references: [id], onDelete: SetNull)
 
   @@index([debtId])
   @@index([companyId])
+  @@index([installmentId])
 }
 
 model BudgetAllocation {

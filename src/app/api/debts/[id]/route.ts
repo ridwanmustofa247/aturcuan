@@ -7,7 +7,9 @@ import {
   createOpeningTransaction,
   debtDetailInclude,
   debtListInclude,
+  parseDebtScheduleInput,
   removeOpeningTransaction,
+  replaceDebtInstallments,
   resolveOpeningCategoryId,
   serializeDebt,
   syncOpeningTransaction,
@@ -72,7 +74,7 @@ export async function PUT(
       where: { id, companyId },
       include: {
         contact: true,
-        payments: { select: { amount: true } },
+        payments: { select: { amount: true, id: true } },
       },
     });
     if (!existing) {
@@ -104,11 +106,32 @@ export async function PUT(
       return NextResponse.json(serializeDebt(debt));
     }
 
+    const hasPayments = existing.payments.length > 0;
     const title = typeof body.title === 'string' ? body.title.trim() : existing.title;
     const description =
       typeof body.description === 'string' ? body.description.trim() : existing.description;
     const contactId =
       typeof body.contactId === 'string' ? body.contactId : existing.contactId;
+
+    if (!title || title.length < 2) {
+      return NextResponse.json({ error: 'Judul minimal 2 karakter' }, { status: 400 });
+    }
+
+    const contact = await prisma.contact.findFirst({ where: { id: contactId, companyId } });
+    if (!contact) {
+      return NextResponse.json({ error: 'Kontak tidak valid' }, { status: 400 });
+    }
+
+    // After payments: only soft fields
+    if (hasPayments) {
+      const debt = await prisma.debt.update({
+        where: { id },
+        data: { title, description, contactId },
+        include: debtListInclude,
+      });
+      return NextResponse.json(serializeDebt(debt));
+    }
+
     const accountId =
       typeof body.accountId === 'string' && body.accountId
         ? body.accountId
@@ -126,19 +149,15 @@ export async function PUT(
               })
             )?.allocationCategoryId ?? null
           : null;
-    const amount =
-      body.amount !== undefined ? Number(body.amount) : existing.amount;
+    const amount = body.amount !== undefined ? Number(body.amount) : existing.amount;
     const issueDate = body.issueDate ? new Date(body.issueDate) : existing.issueDate;
-    const dueDate =
+    const dueDateInput =
       body.dueDate === null
         ? null
         : body.dueDate
           ? new Date(body.dueDate)
           : existing.dueDate;
 
-    if (!title || title.length < 2) {
-      return NextResponse.json({ error: 'Judul minimal 2 karakter' }, { status: 400 });
-    }
     if (!Number.isFinite(amount) || amount <= 0) {
       return NextResponse.json({ error: 'Nominal harus lebih dari 0' }, { status: 400 });
     }
@@ -146,17 +165,25 @@ export async function PUT(
       return NextResponse.json({ error: 'Rekening wajib dipilih' }, { status: 400 });
     }
 
-    const paid = existing.payments.reduce((s, p) => s + p.amount, 0);
-    if (amount + 0.0001 < paid) {
+    let schedule;
+    try {
+      schedule = parseDebtScheduleInput({
+        tenorMonths: body.tenorMonths !== undefined ? body.tenorMonths : existing.tenorMonths,
+        interestRatePercent:
+          body.interestRatePercent !== undefined
+            ? body.interestRatePercent
+            : existing.interestRatePercent,
+        interestPeriod:
+          body.interestPeriod !== undefined ? body.interestPeriod : existing.interestPeriod,
+        amount,
+        issueDate,
+        dueDate: dueDateInput,
+      });
+    } catch (err) {
       return NextResponse.json(
-        { error: 'Nominal tidak boleh lebih kecil dari total yang sudah dibayar' },
+        { error: err instanceof Error ? err.message : 'Data tenor/bunga tidak valid' },
         { status: 400 }
       );
-    }
-
-    const contact = await prisma.contact.findFirst({ where: { id: contactId, companyId } });
-    if (!contact) {
-      return NextResponse.json({ error: 'Kontak tidak valid' }, { status: 400 });
     }
 
     const account = await prisma.account.findFirst({ where: { id: accountId, companyId } });
@@ -172,7 +199,8 @@ export async function PUT(
 
     const debtType = existing.type as 'UTANG' | 'PIUTANG';
     const categoryId = await resolveOpeningCategoryId(companyId, debtType);
-    const status = computeDebtStatus(amount, paid, existing.status);
+    const paid = existing.payments.reduce((s, p) => s + p.amount, 0);
+    const status = computeDebtStatus(schedule.totalPayable, paid, existing.status);
 
     const debt = await prisma.$transaction(async (db) => {
       let openingTransactionId = existing.openingTransactionId;
@@ -206,19 +234,30 @@ export async function PUT(
         });
       }
 
-      return db.debt.update({
+      await db.debt.update({
         where: { id },
         data: {
           title,
           description,
           contactId,
           amount,
+          tenorMonths: schedule.tenorMonths,
+          interestRatePercent: schedule.interestRatePercent,
+          interestPeriod: schedule.interestPeriod,
+          totalInterest: schedule.totalInterest,
+          totalPayable: schedule.totalPayable,
           issueDate,
-          dueDate,
+          dueDate: schedule.dueDate,
           status,
           accountId,
           openingTransactionId,
         },
+      });
+
+      await replaceDebtInstallments(db, id, schedule.installments);
+
+      return db.debt.findUniqueOrThrow({
+        where: { id },
         include: debtListInclude,
       });
     });
@@ -265,7 +304,7 @@ export async function DELETE(
         }
       }
       await tx.debtPayment.deleteMany({ where: { debtId: id } });
-      // Clear FK before deleting opening transaction
+      await tx.debtInstallment.deleteMany({ where: { debtId: id } });
       await tx.debt.update({
         where: { id },
         data: { openingTransactionId: null },

@@ -17,6 +17,7 @@ import {
 import { formatCurrency, formatDate, getAccountTypeLabel } from '@/lib/utils';
 import CurrencyInput from '@/components/CurrencyInput';
 import SortableList from '@/components/SortableList';
+import ProductTour from '@/components/ProductTour';
 
 interface Account {
   id: string;
@@ -255,6 +256,7 @@ export default function AccountsPage() {
 
   return (
     <div>
+      <ProductTour phase="ACCOUNTS" />
       <div className="page-header">
         <div>
           <h1 className="page-title">Rekening</h1>
@@ -263,6 +265,7 @@ export default function AccountsPage() {
         <div style={{ display: 'flex', gap: '12px' }}>
           <button
             className="btn btn-secondary"
+            data-tour="accounts-transfer"
             onClick={() => openTransfer()}
             disabled={accounts.length < 2}
           >
@@ -270,6 +273,7 @@ export default function AccountsPage() {
           </button>
           <button
             className="btn btn-primary"
+            data-tour="accounts-add"
             onClick={() => {
               setAccForm({ id: '', name: '', type: 'CASH', initialBalance: '0', color: '#10b981' });
               setIsAccModalOpen(true);
@@ -368,7 +372,7 @@ export default function AccountsPage() {
       )}
 
       <div className="two-col-grid two-col-grid--accounts">
-        <div>
+        <div data-tour="accounts-list">
           <div
             style={{
               display: 'flex',

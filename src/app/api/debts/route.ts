@@ -6,6 +6,8 @@ import {
   createOpeningTransaction,
   debtListInclude,
   getCompanyDebtSummaries,
+  parseDebtScheduleInput,
+  replaceDebtInstallments,
   resolveOpeningCategoryId,
   serializeDebt,
   type DebtType,
@@ -84,7 +86,7 @@ export async function POST(req: Request) {
       typeof body.allocationCategoryId === 'string' ? body.allocationCategoryId : null;
     const amount = Number(body.amount);
     const issueDate = body.issueDate ? new Date(body.issueDate) : new Date();
-    const dueDate = body.dueDate ? new Date(body.dueDate) : null;
+    const dueDateInput = body.dueDate ? new Date(body.dueDate) : null;
 
     if (type !== 'UTANG' && type !== 'PIUTANG') {
       return NextResponse.json({ error: 'Tipe tidak valid' }, { status: 400 });
@@ -100,6 +102,23 @@ export async function POST(req: Request) {
     }
     if (!Number.isFinite(amount) || amount <= 0) {
       return NextResponse.json({ error: 'Nominal harus lebih dari 0' }, { status: 400 });
+    }
+
+    let schedule;
+    try {
+      schedule = parseDebtScheduleInput({
+        tenorMonths: body.tenorMonths,
+        interestRatePercent: body.interestRatePercent,
+        interestPeriod: body.interestPeriod,
+        amount,
+        issueDate,
+        dueDate: dueDateInput,
+      });
+    } catch (err) {
+      return NextResponse.json(
+        { error: err instanceof Error ? err.message : 'Data tenor/bunga tidak valid' },
+        { status: 400 }
+      );
     }
 
     const contact = await prisma.contact.findFirst({ where: { id: contactId, companyId } });
@@ -131,7 +150,7 @@ export async function POST(req: Request) {
         allocationCategoryId,
       });
 
-      return db.debt.create({
+      const created = await db.debt.create({
         data: {
           companyId,
           contactId,
@@ -139,13 +158,24 @@ export async function POST(req: Request) {
           title,
           description,
           amount,
+          tenorMonths: schedule.tenorMonths,
+          interestRatePercent: schedule.interestRatePercent,
+          interestPeriod: schedule.interestPeriod,
+          totalInterest: schedule.totalInterest,
+          totalPayable: schedule.totalPayable,
           issueDate,
-          dueDate,
+          dueDate: schedule.dueDate,
           status: 'OPEN',
           accountId,
           openingTransactionId: openingTx.id,
           createdById: userId,
         },
+      });
+
+      await replaceDebtInstallments(db, created.id, schedule.installments);
+
+      return db.debt.findUniqueOrThrow({
+        where: { id: created.id },
         include: debtListInclude,
       });
     });
