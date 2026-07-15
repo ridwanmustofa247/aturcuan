@@ -3,8 +3,8 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { startOfMonth, endOfMonth, parseISO } from 'date-fns';
-import { syncLedgerForTransaction } from '@/lib/allocation-pockets';
-import { requireTransactionQuota, subscriptionError } from '@/lib/subscription/enforce';
+import { createTransaction } from '@/lib/transactions/create';
+import { subscriptionError } from '@/lib/subscription/enforce';
 
 export async function GET(req: Request) {
   try {
@@ -57,44 +57,26 @@ export async function POST(req: Request) {
     const companyId = (session.user as any).companyId;
     const userId = (session.user as any).id;
 
-    const quotaViolation = await requireTransactionQuota(companyId);
-    if (quotaViolation) return subscriptionError(quotaViolation);
-
     const body = await req.json();
     const { date, amount, description, type, categoryId, accountId } = body;
 
-    if (!date || !amount || !description || !type || !categoryId || !accountId) {
-      return NextResponse.json({ error: 'Data tidak lengkap' }, { status: 400 });
-    }
-
-    const account = await prisma.account.findFirst({
-      where: { id: accountId, companyId },
+    const result = await createTransaction({
+      companyId,
+      userId,
+      date,
+      amount: parseFloat(amount),
+      description,
+      type,
+      categoryId,
+      accountId,
     });
 
-    if (!account) {
-      return NextResponse.json({ error: 'Rekening tidak valid' }, { status: 400 });
+    if (!result.ok) {
+      if (result.violation) return subscriptionError(result.violation);
+      return NextResponse.json({ error: result.error }, { status: result.status });
     }
 
-    const transaction = await prisma.$transaction(async (db) => {
-      const created = await db.transaction.create({
-        data: {
-          date: new Date(date),
-          amount: parseFloat(amount),
-          description,
-          type,
-          categoryId,
-          accountId,
-          companyId,
-          createdById: userId,
-        },
-        include: { category: true, account: true },
-      });
-
-      await syncLedgerForTransaction(db, created);
-      return created;
-    });
-
-    return NextResponse.json(transaction, { status: 201 });
+    return NextResponse.json(result.transaction, { status: 201 });
   } catch (error) {
     console.error('API Error:', error);
     return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });

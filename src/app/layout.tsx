@@ -5,10 +5,16 @@ import { ThemeProvider } from '@/components/ThemeProvider';
 
 export const metadata: Metadata = {
   title: 'AturCuan - Laporan Keuangan UMKM',
-  description: 'Platform SaaS untuk manajemen dan pelaporan keuangan UMKM. Kelola omzet, pengeluaran, alokasi dana, dan laporan keuangan dalam satu platform.',
+  description:
+    'Platform SaaS untuk manajemen dan pelaporan keuangan UMKM. Kelola omzet, pengeluaran, alokasi dana, dan laporan keuangan dalam satu platform.',
+  manifest: '/site.webmanifest',
   icons: {
-    icon: '/logo-aturcuan.png',
-    apple: '/logo-aturcuan.png',
+    icon: [
+      { url: '/favicon.ico', sizes: 'any' },
+      { url: '/favicon.svg', type: 'image/svg+xml' },
+      { url: '/favicon-96x96.png', sizes: '96x96', type: 'image/png' },
+    ],
+    apple: '/apple-touch-icon.png',
   },
 };
 

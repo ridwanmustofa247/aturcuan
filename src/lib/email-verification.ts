@@ -49,10 +49,15 @@ function resolveFromAddress() {
 
   if (!fromEmail || !authUser) return configured;
 
+  // Resend / SES API keys use a non-email SMTP_USER (e.g. "resend") — keep SMTP_FROM as-is.
+  if (!authUser.includes('@')) {
+    return configured.includes('<') ? configured : `${displayName} <${fromEmail}>`;
+  }
+
   const authDomain = authUser.split('@')[1]?.toLowerCase();
   const fromDomain = fromEmail.split('@')[1]?.toLowerCase();
 
-  // Gmail (and most SMTP) reject From that doesn't match the authenticated mailbox
+  // Gmail (and most mailbox SMTP) reject From that doesn't match the authenticated mailbox
   if (
     authUser.toLowerCase() !== fromEmail &&
     (authDomain === 'gmail.com' || authDomain === 'googlemail.com' || fromDomain !== authDomain)

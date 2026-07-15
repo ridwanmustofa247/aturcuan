@@ -1,0 +1,66 @@
+import { NextResponse } from 'next/server';
+import {
+  extractIncomingMessages,
+  getWhatsAppVerifyToken,
+  verifyWhatsAppSignature,
+} from '@/lib/whatsapp/client';
+import { handleIncomingWhatsAppMessage } from '@/lib/whatsapp/bot';
+
+export const runtime = 'nodejs';
+
+/** Meta webhook verification (subscribe). */
+export async function GET(req: Request) {
+  const { searchParams } = new URL(req.url);
+  const mode = searchParams.get('hub.mode');
+  const token = searchParams.get('hub.verify_token');
+  const challenge = searchParams.get('hub.challenge');
+  const verifyToken = getWhatsAppVerifyToken();
+
+  if (mode === 'subscribe' && token && verifyToken && token === verifyToken && challenge) {
+    return new NextResponse(challenge, { status: 200 });
+  }
+
+  return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+}
+
+/** Incoming WhatsApp messages. */
+export async function POST(req: Request) {
+  try {
+    const rawBody = await req.text();
+    const signature = req.headers.get('x-hub-signature-256');
+    const signatureOk = verifyWhatsAppSignature(rawBody, signature);
+
+    if (!signatureOk) {
+      console.warn('[whatsapp] invalid signature — check WHATSAPP_APP_SECRET');
+      // Local/dev: still process so pairing/tests work while you fix the secret.
+      // Production: reject.
+      if (process.env.NODE_ENV === 'production') {
+        return NextResponse.json({ error: 'Invalid signature' }, { status: 403 });
+      }
+    }
+
+    let payload: unknown;
+    try {
+      payload = JSON.parse(rawBody);
+    } catch {
+      return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 });
+    }
+
+    const messages = extractIncomingMessages(payload);
+    console.log('[whatsapp] webhook POST, messages:', messages.length);
+
+    for (const msg of messages) {
+      try {
+        console.log('[whatsapp] inbound from', msg.from, 'len', msg.text.length);
+        await handleIncomingWhatsAppMessage(msg.from, msg.text);
+      } catch (err) {
+        console.error('[whatsapp] message handler error', err);
+      }
+    }
+
+    return NextResponse.json({ ok: true });
+  } catch (error) {
+    console.error('[whatsapp] webhook error', error);
+    return NextResponse.json({ ok: true });
+  }
+}

@@ -1,0 +1,164 @@
+# AturCuan — Peta API
+
+Semua endpoint adalah Next.js Route Handlers di `src/app/api/**/route.ts`.  
+Kebanyakan butuh session NextAuth + `companyId` (kecuali auth publik & webhook/cron).
+
+Konvensi error langganan:
+
+```json
+{
+  "error": "pesan manusiawi",
+  "code": "FEATURE_LOCKED | TRANSACTION_LIMIT | ACCOUNT_LIMIT | MEMBER_LIMIT | …",
+  "upgradePlan": "PRO" | "BUSINESS"
+}
+```
+
+Status umumnya `403`.
+
+---
+
+## Auth
+
+| Method | Path | Keterangan |
+|--------|------|------------|
+| * | `/api/auth/[...nextauth]` | NextAuth |
+| POST | `/api/auth/register` | Daftar credentials (+ bootstrap workspace) |
+| POST | `/api/auth/verify-email` | Verifikasi token email |
+| POST | `/api/auth/resend-verification` | Kirim ulang verifikasi |
+| POST | `/api/auth/onboarding` | Buat workspace pertama (Google / tanpa company) |
+| POST | `/api/auth/forgot-password` | Kirim kode reset |
+| POST | `/api/auth/verify-reset-code` | Validasi kode |
+| POST | `/api/auth/reset-password` | Set password baru |
+
+---
+
+## Workspace & profil
+
+| Method | Path | Keterangan |
+|--------|------|------------|
+| GET | `/api/workspaces` | Daftar workspace user + kuota create |
+| POST | `/api/workspaces` | Buat workspace tambahan (OWNER quota) |
+| POST | `/api/workspaces/switch` | Ganti workspace aktif → payload session |
+| GET/PUT | `/api/company` | Profil perusahaan/workspace (+ logo Pro+) |
+| GET/PUT | `/api/profile` | Profil user |
+| PUT | `/api/profile/password` | Ganti password |
+
+---
+
+## Anggota
+
+| Method | Path | Keterangan |
+|--------|------|------------|
+| GET | `/api/members` | `{ members, usage }` — usage berisi `maxMembers`, `canInvite` |
+| POST | `/api/members` | Undang anggota (OWNER/ADMIN). Body: `name`, `email`, `role` |
+| PUT | `/api/members/[id]` | Ubah role (bukan OWNER) |
+| DELETE | `/api/members/[id]` | Hapus anggota (bukan OWNER) |
+
+Response invite sukses mencakup:
+
+```json
+{
+  "member": { … },
+  "invite": {
+    "emailSent": true,
+    "emailError": null,
+    "isNewUser": false,
+    "temporaryPassword": null
+  }
+}
+```
+
+Jika email gagal & user baru, `temporaryPassword` diisi agar UI bisa menampilkan.
+
+---
+
+## Keuangan inti
+
+| Method | Path | Keterangan |
+|--------|------|------------|
+| GET/POST | `/api/accounts` | Rekening (limit plan saat create) |
+| PUT/DELETE | `/api/accounts/[id]` | (jika ada) |
+| GET/POST | `/api/transfers` | Transfer antar rekening |
+| GET/POST | `/api/categories` | Kategori |
+| PUT/DELETE | `/api/categories/[id]` | Edit/hapus |
+| PUT | `/api/categories/reorder` | Urutan kategori |
+| GET/POST | `/api/transactions` | Transaksi; POST cek kuota bulanan |
+| GET | `/api/dashboard` | Agregasi dashboard (+ periode; custom → Pro+) |
+| GET | `/api/reports` | Laporan by `period` & `type` |
+
+---
+
+## WhatsApp bot
+
+| Method | Path | Keterangan |
+|--------|------|------------|
+| GET | `/api/whatsapp/webhook` | Verifikasi Meta (`hub.verify_token`) |
+| POST | `/api/whatsapp/webhook` | Pesan masuk (signature + AI parse) |
+| GET | `/api/whatsapp/link` | Status link nomor user/workspace |
+| POST | `/api/whatsapp/link` | Mulai pairing `{ phone }` → kode 6 digit |
+| DELETE | `/api/whatsapp/link` | Putuskan / revoke link |
+
+Logic: `src/lib/whatsapp/bot.ts`, create tx: `src/lib/transactions/create.ts`.
+
+---
+
+## Kantong alokasi
+
+| Method | Path | Keterangan |
+|--------|------|------------|
+| GET/PUT | `/api/budget` | Aturan / persentase alokasi periode |
+| GET/POST | `/api/allocation-categories` | CRUD kantong (limit plan) |
+| … | `/api/allocation-categories/[id]` | Update/hapus |
+
+Logic ledger: `src/lib/allocation-pockets.ts`.
+
+---
+
+## Utang & piutang (Pro / Business)
+
+Semua route di bawah ini memanggil `requireFeature(companyId, 'debts')`.
+
+| Method | Path | Keterangan |
+|--------|------|------------|
+| GET/POST | `/api/contacts` | Kontak |
+| PUT/DELETE | `/api/contacts/[id]` | Edit/hapus kontak |
+| GET/POST | `/api/debts` | List/create utang-piutang |
+| GET/PUT/DELETE | `/api/debts/[id]` | Detail / update / hapus |
+| GET/POST | `/api/debts/[id]/payments` | Catat pelunasan (buat Transaction) |
+| DELETE | `/api/debts/[id]/payments?paymentId=` | Batalkan pelunasan |
+
+---
+
+## Billing
+
+| Method | Path | Keterangan |
+|--------|------|------------|
+| GET | `/api/billing` | Plan efektif, usage, harga, trial flags |
+| POST | `/api/billing/checkout` | BODY `{ plan: "PRO" \| "BUSINESS" }` → Snap token |
+| POST | `/api/billing/trial` | Mulai trial Pro 30 hari |
+| POST | `/api/billing/webhook` | Callback Midtrans (signature) |
+| GET/POST | `/api/billing/cron/expire-trials` | Header `x-cron-secret` |
+
+---
+
+## Admin (super admin)
+
+Gate: `requireSuperAdmin()` di `src/lib/admin.ts`.
+
+| Method | Path | Keterangan |
+|--------|------|------------|
+| GET | `/api/admin/users` | Daftar user |
+| … | `/api/admin/users/[id]` | Detail / hapus / action |
+| GET | `/api/admin/companies` | Daftar company |
+| … | `/api/admin/companies/[id]/subscription` | Patch plan manual |
+| … | `/api/admin/companies/[id]/…` | Preview dashboard user, dsb. |
+
+---
+
+## Tips debug API
+
+1. Pastikan cookie session terkirim (same-origin fetch dari dashboard biasanya ok).
+2. Baca `code` + `upgradePlan` pada 403 subscription.
+3. Untuk Midtrans: log webhook di server, cek signature & `order_id`.
+4. Untuk email: log `[email] sendMail failed:` / `[members] Undangan…`.
+5. Restart `next dev` setelah ubah `.env`.

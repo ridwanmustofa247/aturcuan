@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
-import { Building2, Tag, Users, Plus, Edit2, Trash2, X, Save, Mail, Upload, ImageIcon, CheckCircle, AlertTriangle, Palette } from 'lucide-react';
+import { Building2, Tag, Users, Plus, Edit2, Trash2, X, Save, Mail, Upload, ImageIcon, CheckCircle, AlertTriangle, Palette, MessageCircle } from 'lucide-react';
 import { useSession } from 'next-auth/react';
 import SortableList from '@/components/SortableList';
 import ThemeSelect from '@/components/ThemeSelect';
@@ -14,7 +14,7 @@ export default function SettingsPage() {
   );
   const resolvedAccountType = accountType ?? (session?.user as { accountType?: string } | undefined)?.accountType ?? 'BUSINESS';
   const isBusinessAccount = resolvedAccountType === 'BUSINESS';
-  const [activeTab, setActiveTab] = useState<'perusahaan' | 'kategori' | 'anggota'>('perusahaan');
+  const [activeTab, setActiveTab] = useState<'perusahaan' | 'kategori' | 'anggota' | 'whatsapp'>('perusahaan');
   const [isLoading, setIsLoading] = useState(true);
 
   // Data
@@ -34,6 +34,18 @@ export default function SettingsPage() {
     canInvite: boolean;
   } | null>(null);
   const [inviteBusy, setInviteBusy] = useState(false);
+
+  const [waPhone, setWaPhone] = useState('');
+  const [waBusy, setWaBusy] = useState(false);
+  const [waConfigured, setWaConfigured] = useState(false);
+  const [waLink, setWaLink] = useState<{
+    id: string;
+    phoneE164: string | null;
+    status: string;
+    pairingCode: string | null;
+    pairingExpiresAt: string | null;
+    verifiedAt: string | null;
+  } | null>(null);
 
   // Modals state
   const [isCatModalOpen, setIsCatModalOpen] = useState(false);
@@ -109,6 +121,14 @@ export default function SettingsPage() {
               ? null
               : data.usage || null
           );
+        }
+      } else if (activeTab === 'whatsapp') {
+        const res = await fetch('/api/whatsapp/link');
+        if (res.ok) {
+          const data = await res.json();
+          setWaConfigured(Boolean(data.configured));
+          setWaLink(data.link || null);
+          if (data.link?.phoneE164) setWaPhone(data.link.phoneE164);
         }
       }
     } catch (error) {
@@ -322,6 +342,51 @@ export default function SettingsPage() {
     }
   };
 
+  const handleLinkWhatsApp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setWaBusy(true);
+    try {
+      const res = await fetch('/api/whatsapp/link', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: waPhone }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setWaLink(data.link || null);
+        showFeedback(
+          'success',
+          data.hint ||
+            `Kirim ke bot: hubungkan ${data.link?.pairingCode || ''}`
+        );
+      } else {
+        showFeedback('error', data.error || 'Gagal membuat kode pairing');
+      }
+    } catch {
+      showFeedback('error', 'Gagal menghubungkan WhatsApp');
+    } finally {
+      setWaBusy(false);
+    }
+  };
+
+  const handleUnlinkWhatsApp = async () => {
+    if (!confirm('Putuskan koneksi WhatsApp untuk workspace ini?')) return;
+    setWaBusy(true);
+    try {
+      const res = await fetch('/api/whatsapp/link', { method: 'DELETE' });
+      if (res.ok) {
+        setWaLink(null);
+        showFeedback('success', 'WhatsApp diputuskan');
+      } else {
+        showFeedback('error', 'Gagal memutuskan WhatsApp');
+      }
+    } catch {
+      showFeedback('error', 'Gagal memutuskan WhatsApp');
+    } finally {
+      setWaBusy(false);
+    }
+  };
+
   return (
     <div className="settings-page">
       <div className="page-header">
@@ -329,8 +394,8 @@ export default function SettingsPage() {
           <h1 className="page-title">Pengaturan</h1>
           <p className="page-subtitle">
             {isBusinessAccount
-              ? 'Kelola profil perusahaan, kategori, dan anggota tim'
-              : 'Kelola kategori dan anggota tim'}
+              ? 'Kelola profil perusahaan, kategori, anggota, dan WhatsApp'
+              : 'Kelola kategori, anggota, dan WhatsApp'}
           </p>
         </div>
         <div className="settings-theme-control">
@@ -353,6 +418,9 @@ export default function SettingsPage() {
         </button>
         <button className={`tab ${activeTab === 'anggota' ? 'active' : ''}`} onClick={() => setActiveTab('anggota')}>
           <Users size={16} style={{ display: 'inline', marginRight: '6px', verticalAlign: 'middle' }} /> Anggota
+        </button>
+        <button className={`tab ${activeTab === 'whatsapp' ? 'active' : ''}`} onClick={() => setActiveTab('whatsapp')}>
+          <MessageCircle size={16} style={{ display: 'inline', marginRight: '6px', verticalAlign: 'middle' }} /> WhatsApp
         </button>
       </div>
 
@@ -555,7 +623,7 @@ export default function SettingsPage() {
             </div>
           </div>
         </div>
-      ) : (
+      ) : activeTab === 'anggota' ? (
         <div className="glass-card-static settings-panel">
           <div className="settings-panel-header">
             <div>
@@ -678,6 +746,98 @@ export default function SettingsPage() {
               )}
             </tbody>
           </table>
+        </div>
+      ) : (
+        <div className="glass-card-static settings-panel">
+          <div className="settings-panel-header">
+            <div>
+              <h3>WhatsApp Bot</h3>
+              <p className="settings-panel-desc">
+                Catat pemasukan &amp; pengeluaran lewat chat AI. Laporan di dashboard tetap dari transaksi yang sama.
+              </p>
+            </div>
+          </div>
+
+          {!waConfigured && (
+            <div className="alert alert-danger" style={{ marginBottom: 16 }}>
+              Server belum siap kirim WhatsApp. Isi <code>WHATSAPP_TOKEN</code> dan{' '}
+              <code>WHATSAPP_PHONE_NUMBER_ID</code> di <code>.env</code>, lalu restart{' '}
+              <code>npm run dev</code>.
+            </div>
+          )}
+
+          {waLink?.status === 'ACTIVE' ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+              <div
+                style={{
+                  padding: 16,
+                  borderRadius: 12,
+                  border: '1px solid var(--border)',
+                  background: 'var(--surface)',
+                }}
+              >
+                <p style={{ margin: 0, fontWeight: 600 }}>Terhubung</p>
+                <p style={{ margin: '6px 0 0', color: 'var(--text-secondary)' }}>
+                  +{waLink.phoneE164}
+                  {waLink.verifiedAt
+                    ? ` · sejak ${new Date(waLink.verifiedAt).toLocaleString('id-ID')}`
+                    : ''}
+                </p>
+              </div>
+              <p style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', margin: 0, lineHeight: 1.5 }}>
+                Contoh chat: <em>beli bensin 75rb</em>, <em>jual kopi 50 ribu</em>, atau <em>ringkas</em>.
+                Bot akan minta konfirmasi YA sebelum menyimpan.
+              </p>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                style={{ alignSelf: 'flex-start', color: 'var(--rose)' }}
+                disabled={waBusy}
+                onClick={handleUnlinkWhatsApp}
+              >
+                Putuskan WhatsApp
+              </button>
+            </div>
+          ) : (
+            <form onSubmit={handleLinkWhatsApp} className="auth-form" style={{ maxWidth: 420 }}>
+              <div className="form-group">
+                <label className="form-label">Nomor WhatsApp Anda</label>
+                <input
+                  type="tel"
+                  className="form-input"
+                  value={waPhone}
+                  onChange={(e) => setWaPhone(e.target.value)}
+                  placeholder="0812xxxxxxx atau 62812xxxxxxx"
+                  required
+                />
+              </div>
+              {waLink?.status === 'PENDING' && waLink.pairingCode && (
+                <div
+                  style={{
+                    padding: 14,
+                    borderRadius: 12,
+                    border: '1px dashed var(--border)',
+                    background: 'var(--surface)',
+                    marginBottom: 16,
+                  }}
+                >
+                  <p style={{ margin: 0, fontWeight: 600 }}>Kode pairing: {waLink.pairingCode}</p>
+                  <p style={{ margin: '8px 0 0', fontSize: '0.875rem', color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                    Dari nomor di atas, kirim ke bot AturCuan:
+                    <br />
+                    <strong>hubungkan {waLink.pairingCode}</strong>
+                    {waLink.pairingExpiresAt
+                      ? ` (berlaku sampai ${new Date(waLink.pairingExpiresAt).toLocaleTimeString('id-ID')})`
+                      : ''}
+                  </p>
+                </div>
+              )}
+              <button type="submit" className="btn btn-primary" disabled={waBusy}>
+                <MessageCircle size={18} />
+                {waBusy ? 'Memproses...' : waLink?.status === 'PENDING' ? 'Buat Kode Baru' : 'Hubungkan WhatsApp'}
+              </button>
+            </form>
+          )}
         </div>
       )}
 
