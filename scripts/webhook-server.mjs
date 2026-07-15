@@ -3,7 +3,7 @@
  * Webhook GitHub → jalankan scripts/deploy.sh
  * Env:
  *   WEBHOOK_SECRET  (wajib) — sama dengan secret di GitHub webhook
- *   WEBHOOK_PORT    (default 9000)
+ *   WEBHOOK_PORT    (default 9100) — 9000 sering dipakai project lain di VPS
  *   DEPLOY_SCRIPT   (default /var/www/aturcuan/scripts/deploy.sh)
  *   DEPLOY_BRANCH   (default main) — hanya deploy push ke branch ini
  */
@@ -12,7 +12,7 @@ import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { timingSafeEqual } from 'node:crypto';
 
-const PORT = Number(process.env.WEBHOOK_PORT || 9000);
+const PORT = Number(process.env.WEBHOOK_PORT || 9100);
 const SECRET = process.env.WEBHOOK_SECRET || '';
 const DEPLOY_SCRIPT = process.env.DEPLOY_SCRIPT || '/var/www/aturcuan/scripts/deploy.sh';
 const BRANCH = process.env.DEPLOY_BRANCH || 'main';
@@ -30,7 +30,11 @@ function verifySignature(rawBody, signatureHeader) {
 function runDeploy() {
   return new Promise((resolve, reject) => {
     const child = spawn('bash', [DEPLOY_SCRIPT], {
-      env: process.env,
+      env: {
+        ...process.env,
+        HOME: process.env.HOME || '/root',
+        DEPLOY_BRANCH: BRANCH,
+      },
       stdio: 'ignore',
       detached: true,
     });
