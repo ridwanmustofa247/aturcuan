@@ -1,7 +1,11 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { ensureDebtOpeningCategories } from '@/lib/bootstrap-company';
-import { removeLedgerForTransaction, syncLedgerForTransaction } from '@/lib/allocation-pockets';
+import {
+  removeLedgerForTransaction,
+  resolvePocketForAccount,
+  syncLedgerForTransaction,
+} from '@/lib/allocation-pockets';
 
 export type DebtType = 'UTANG' | 'PIUTANG';
 export type DebtStatus = 'OPEN' | 'PARTIAL' | 'PAID' | 'CANCELED';
@@ -67,6 +71,22 @@ export function openingTxDescription(
     : `Berikan piutang: ${title} · ${contactName}`;
 }
 
+export async function resolveDebtPocket(
+  db: DbClient,
+  params: {
+    companyId: string;
+    accountId: string;
+    allocationCategoryId?: string | null;
+  }
+) {
+  return resolvePocketForAccount(db, {
+    companyId: params.companyId,
+    accountId: params.accountId,
+    allocationCategoryId: params.allocationCategoryId,
+    requireForMulti: true,
+  });
+}
+
 export async function createOpeningTransaction(
   db: DbClient,
   params: {
@@ -79,8 +99,18 @@ export async function createOpeningTransaction(
     issueDate: Date;
     accountId: string;
     categoryId: string;
+    allocationCategoryId?: string | null;
   }
 ) {
+  const pocket = await resolveDebtPocket(db, {
+    companyId: params.companyId,
+    accountId: params.accountId,
+    allocationCategoryId: params.allocationCategoryId,
+  });
+  if (!pocket.ok) {
+    throw new Error(pocket.error);
+  }
+
   const createdTx = await db.transaction.create({
     data: {
       date: params.issueDate,
@@ -89,6 +119,7 @@ export async function createOpeningTransaction(
       type: openingTxType(params.debtType),
       categoryId: params.categoryId,
       accountId: params.accountId,
+      allocationCategoryId: pocket.allocationCategoryId,
       companyId: params.companyId,
       createdById: params.userId,
     },
@@ -102,6 +133,7 @@ export async function syncOpeningTransaction(
   db: DbClient,
   params: {
     openingTransactionId: string;
+    companyId: string;
     debtType: DebtType;
     title: string;
     contactName: string;
@@ -109,8 +141,18 @@ export async function syncOpeningTransaction(
     issueDate: Date;
     accountId: string;
     categoryId: string;
+    allocationCategoryId?: string | null;
   }
 ) {
+  const pocket = await resolveDebtPocket(db, {
+    companyId: params.companyId,
+    accountId: params.accountId,
+    allocationCategoryId: params.allocationCategoryId,
+  });
+  if (!pocket.ok) {
+    throw new Error(pocket.error);
+  }
+
   const updated = await db.transaction.update({
     where: { id: params.openingTransactionId },
     data: {
@@ -120,6 +162,7 @@ export async function syncOpeningTransaction(
       type: openingTxType(params.debtType),
       categoryId: params.categoryId,
       accountId: params.accountId,
+      allocationCategoryId: pocket.allocationCategoryId,
     },
   });
 
@@ -139,18 +182,42 @@ export async function removeOpeningTransaction(db: DbClient, openingTransactionI
 }
 
 const debtAccountSelect = { id: true, name: true, type: true } as const;
+const pocketSelect = { id: true, name: true, color: true } as const;
 
 export const debtListInclude = {
   contact: true,
   account: { select: debtAccountSelect },
+  openingTransaction: {
+    select: {
+      id: true,
+      allocationCategoryId: true,
+      allocationCategory: { select: pocketSelect },
+    },
+  },
   payments: { select: { amount: true } },
 } satisfies Prisma.DebtInclude;
 
 export const debtDetailInclude = {
   contact: true,
   account: { select: debtAccountSelect },
+  openingTransaction: {
+    select: {
+      id: true,
+      allocationCategoryId: true,
+      allocationCategory: { select: pocketSelect },
+    },
+  },
   payments: {
-    include: { account: true, transaction: true },
+    include: {
+      account: true,
+      transaction: {
+        select: {
+          id: true,
+          allocationCategoryId: true,
+          allocationCategory: { select: pocketSelect },
+        },
+      },
+    },
     orderBy: { date: 'desc' as const },
   },
 } satisfies Prisma.DebtInclude;

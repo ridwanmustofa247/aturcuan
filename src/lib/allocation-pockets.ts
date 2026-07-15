@@ -90,10 +90,29 @@ export async function removeLedgerForTransaction(db: DbClient, transactionId: st
 }
 
 export async function distributeIncomeToPockets(db: DbClient, tx: TxLike) {
+  if (tx.amount <= 0) return;
+
+  const note = tx.description ? `Alokasi dari: ${tx.description}` : null;
+
+  // Explicit pocket (utang/piutang): full amount to one kantong — no % split
+  if (tx.allocationCategoryId) {
+    await db.allocationLedger.create({
+      data: {
+        date: tx.date,
+        amount: tx.amount,
+        type: 'INCOME_ALLOC',
+        allocationCategoryId: tx.allocationCategoryId,
+        transactionId: tx.id,
+        companyId: tx.companyId,
+        note,
+      },
+    });
+    return;
+  }
+
   const period = format(tx.date, 'yyyy-MM');
   const rules = await getBudgetRules(db, tx.companyId, period);
-
-  if (rules.length === 0 || tx.amount <= 0) return;
+  if (rules.length === 0) return;
 
   const percentRules = rules.filter((r) => r.percentage > 0);
   if (percentRules.length === 0) return;
@@ -116,7 +135,7 @@ export async function distributeIncomeToPockets(db: DbClient, tx: TxLike) {
       allocationCategoryId,
       transactionId: tx.id,
       companyId: tx.companyId,
-      note: tx.description ? `Alokasi dari: ${tx.description}` : null,
+      note,
     })),
   });
 }
@@ -133,8 +152,21 @@ async function getPocketsForAccount(db: DbClient, companyId: string, accountId: 
   });
 }
 
-/** Resolve / validate kantong for pengeluaran. UI path requires explicit pick when multi-pocket. */
+/** Resolve / validate kantong for rekening. UI path requires explicit pick when multi-pocket. */
 export async function resolveExpenseAllocationCategory(
+  db: DbClient,
+  params: {
+    companyId: string;
+    accountId: string;
+    allocationCategoryId?: string | null;
+    requireForMulti?: boolean;
+  }
+): Promise<{ ok: true; allocationCategoryId: string | null } | { ok: false; error: string }> {
+  return resolvePocketForAccount(db, params);
+}
+
+/** Alias — dipakai pengeluaran, utang, dan piutang. */
+export async function resolvePocketForAccount(
   db: DbClient,
   params: {
     companyId: string;
@@ -158,7 +190,7 @@ export async function resolveExpenseAllocationCategory(
     if (params.requireForMulti) {
       return {
         ok: false,
-        error: 'Pilih kantong sumber dana — rekening ini punya lebih dari satu kantong',
+        error: 'Pilih kantong — rekening ini punya lebih dari satu kantong',
       };
     }
     return { ok: true, allocationCategoryId: null };

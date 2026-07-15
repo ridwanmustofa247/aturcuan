@@ -75,7 +75,7 @@ export async function loadPeriodIncomeAndTransfers(
         date: { gte: periodStart, lte: periodEnd },
         accountId: { not: null },
       },
-      select: { accountId: true, amount: true },
+      select: { accountId: true, amount: true, allocationCategoryId: true },
     }),
     prisma.accountTransfer.findMany({
       where: {
@@ -86,10 +86,23 @@ export async function loadPeriodIncomeAndTransfers(
     }),
   ]);
 
+  /** Semua income (termasuk utang/piutang terarah ke 1 kantong) */
   const incomeByAccount = new Map<string, number>();
+  /**
+   * Income biasa yang harus di-split % antar rekening.
+   * Income dengan allocationCategoryId (utang/piutang) tidak ikut — tidak perlu saran transfer.
+   */
+  const splitIncomeByAccount = new Map<string, number>();
+
   for (const tx of incomeTxs) {
     if (!tx.accountId) continue;
     incomeByAccount.set(tx.accountId, (incomeByAccount.get(tx.accountId) || 0) + tx.amount);
+    if (!tx.allocationCategoryId) {
+      splitIncomeByAccount.set(
+        tx.accountId,
+        (splitIncomeByAccount.get(tx.accountId) || 0) + tx.amount
+      );
+    }
   }
 
   /** transfers from→to aggregated */
@@ -110,13 +123,16 @@ export async function loadPeriodIncomeAndTransfers(
   }
 
   const totalIncome = [...incomeByAccount.values()].reduce((s, n) => s + n, 0);
+  const totalSplitIncome = [...splitIncomeByAccount.values()].reduce((s, n) => s + n, 0);
 
   return {
     incomeByAccount,
+    splitIncomeByAccount,
     transferByPair,
     transferInByAccount,
     transferOutByAccount,
     totalIncome,
+    totalSplitIncome,
   };
 }
 
@@ -151,16 +167,22 @@ export async function computeAllocationInsights(companyId: string): Promise<Allo
   const periodStart = startOfMonth(now);
   const periodEnd = endOfMonth(now);
 
-  const { incomeByAccount, transferByPair, transferInByAccount, transferOutByAccount, totalIncome } =
-    await loadPeriodIncomeAndTransfers(companyId, periodStart, periodEnd);
+  const {
+    splitIncomeByAccount,
+    transferByPair,
+    transferInByAccount,
+    transferOutByAccount,
+    totalIncome,
+    totalSplitIncome,
+  } = await loadPeriodIncomeAndTransfers(companyId, periodStart, periodEnd);
 
   const allocations: AllocationRow[] = pockets.map((p) => {
-    const incomeTarget = totalIncome * ((p.percentage || 0) / 100);
+    const incomeTarget = totalSplitIncome * ((p.percentage || 0) / 100);
     let incomeNet = 0;
     if (p.accountId) {
       const net = accountIncomeNet(
         p.accountId,
-        incomeByAccount,
+        splitIncomeByAccount,
         transferInByAccount,
         transferOutByAccount
       );
@@ -247,16 +269,21 @@ export async function computeAllocationInsights(companyId: string): Promise<Allo
         accountColor: p.accountColor || balanceByAccountId.get(p.accountId!)?.color || null,
         percentage: p.percentage,
       })),
-    incomeByAccount,
+    incomeByAccount: splitIncomeByAccount,
     transferByPair,
     accounts: accountBalances,
   });
+
+  const hasTips = recommendations.length > 0;
+  const cleanedAllocations = hasTips
+    ? allocations
+    : allocations.map((a) => ({ ...a, incomeSelisih: 0 }));
 
   return {
     period,
     totalIncome,
     totalPocketBalance,
-    allocations,
+    allocations: cleanedAllocations,
     accountSummaries,
     recommendations,
     pockets,
@@ -265,6 +292,7 @@ export async function computeAllocationInsights(companyId: string): Promise<Allo
 
 /**
  * Suggest remaining transfers for period income after subtracting transfers already done.
+ * Hanya income biasa (tanpa allocationCategoryId) yang perlu dipecah antar rekening.
  */
 function buildIncomeTransferRecommendations(params: {
   pockets: {

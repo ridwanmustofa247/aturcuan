@@ -147,19 +147,19 @@ export async function getCompanyDashboardData(
   });
 
   const {
-    incomeByAccount,
+    splitIncomeByAccount,
     transferInByAccount,
     transferOutByAccount,
-    totalIncome: periodLinkedIncome,
+    totalSplitIncome,
   } = await loadPeriodIncomeAndTransfers(companyId, period.start, period.end);
 
   const omzetAllocations = pockets.map((p) => {
-    const incomeTarget = periodLinkedIncome * ((p.percentage || 0) / 100);
+    const incomeTarget = totalSplitIncome * ((p.percentage || 0) / 100);
     let incomeNet = 0;
     if (p.accountId) {
       const net = accountIncomeNet(
         p.accountId,
-        incomeByAccount,
+        splitIncomeByAccount,
         transferInByAccount,
         transferOutByAccount
       );
@@ -230,6 +230,13 @@ export async function getCompanyDashboardData(
     transferRecommendationCount = insights.recommendations.length;
   } catch (insightsError) {
     console.error('Transfer insights query failed:', insightsError);
+  }
+
+  // Jangan tampilkan selisih kuning kalau tidak ada saran transfer actionable
+  if (transferRecommendationCount === 0) {
+    for (const alloc of omzetAllocations) {
+      alloc.incomeSelisih = 0;
+    }
   }
 
   const showAllocationTransferAlert =

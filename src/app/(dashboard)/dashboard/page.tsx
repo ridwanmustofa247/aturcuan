@@ -612,20 +612,40 @@ export default function DashboardPage() {
                     style={{ color: 'var(--amber, #f59e0b)', flexShrink: 0, marginTop: '2px' }}
                   />
                   <div style={{ minWidth: 0 }}>
-                    <div style={{ fontWeight: 600, fontSize: '0.9rem', marginBottom: '4px' }}>
-                      Saldo rekening dan kantong belum seimbang
-                    </div>
-                    <p style={{ margin: '0 0 10px', fontSize: '0.8125rem', color: 'var(--text-secondary)' }}>
-                      {data.totalsMismatch && Math.abs(data.unallocated) < 1 && (
+                    {(() => {
+                      const balanceOff =
+                        !!data.allocationBalanceMismatch ||
+                        (!!data.totalsMismatch && Math.abs(data.unallocated) < 1);
+                      const tipCount = data.transferRecommendationCount || 0;
+                      return (
                         <>
-                          Total rekening ({formatCurrency(data.totalBalance)}) dan total kantong (
-                          {formatCurrency(data.totalAllocated)}) belum sama.{' '}
+                          <div style={{ fontWeight: 600, fontSize: '0.9rem', marginBottom: '4px' }}>
+                            {balanceOff
+                              ? 'Saldo rekening dan kantong belum seimbang'
+                              : 'Ada saran transfer antar rekening'}
+                          </div>
+                          <p
+                            style={{
+                              margin: '0 0 10px',
+                              fontSize: '0.8125rem',
+                              color: 'var(--text-secondary)',
+                            }}
+                          >
+                            {balanceOff && data.totalsMismatch && Math.abs(data.unallocated) < 1 ? (
+                              <>
+                                Total rekening ({formatCurrency(data.totalBalance)}) dan total kantong (
+                                {formatCurrency(data.totalAllocated)}) belum sama.{' '}
+                              </>
+                            ) : null}
+                            {tipCount > 0
+                              ? balanceOff
+                                ? `Ada ${tipCount} saran transfer di halaman Rekening.`
+                                : `Total sudah sama (${formatCurrency(data.totalBalance)}), tapi lokasi uang di rekening belum sesuai % alokasi income. Ada ${tipCount} saran transfer.`
+                              : 'Periksa rekomendasi transfer di halaman Rekening agar dana mengikuti rencana kantong.'}
+                          </p>
                         </>
-                      )}
-                      {(data.transferRecommendationCount || 0) > 0
-                        ? `Ada ${data.transferRecommendationCount} saran transfer untuk menyamakan dana nyata dengan alokasi kantong.`
-                        : 'Periksa rekomendasi transfer di halaman Rekening agar dana mengikuti rencana kantong.'}
-                    </p>
+                      );
+                    })()}
                     <Link href="/accounts" className="btn btn-secondary btn-sm">
                       Lihat rekomendasi transfer
                     </Link>
@@ -720,7 +740,7 @@ export default function DashboardPage() {
                             <div
                               style={{
                                 fontSize: '0.75rem',
-                                color: 'var(--rose)',
+                                color: 'var(--amber, #d97706)',
                                 fontWeight: 600,
                                 marginTop: '2px',
                               }}
@@ -742,7 +762,7 @@ export default function DashboardPage() {
                         style={{
                           fontWeight: 600,
                           flexShrink: 0,
-                          color: hasSelisih ? 'var(--rose)' : balance < 0 ? 'var(--rose)' : 'var(--blue)',
+                          color: balance < 0 ? 'var(--rose)' : 'var(--blue)',
                         }}
                       >
                         {formatCurrency(balance)}

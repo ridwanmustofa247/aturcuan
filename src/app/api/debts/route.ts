@@ -80,6 +80,8 @@ export async function POST(req: Request) {
     const description = typeof body.description === 'string' ? body.description.trim() : '';
     const contactId = typeof body.contactId === 'string' ? body.contactId : '';
     const accountId = typeof body.accountId === 'string' ? body.accountId : '';
+    const allocationCategoryId =
+      typeof body.allocationCategoryId === 'string' ? body.allocationCategoryId : null;
     const amount = Number(body.amount);
     const issueDate = body.issueDate ? new Date(body.issueDate) : new Date();
     const dueDate = body.dueDate ? new Date(body.dueDate) : null;
@@ -126,6 +128,7 @@ export async function POST(req: Request) {
         issueDate,
         accountId,
         categoryId,
+        allocationCategoryId,
       });
 
       return db.debt.create({
@@ -150,6 +153,9 @@ export async function POST(req: Request) {
     return NextResponse.json(serializeDebt(debt), { status: 201 });
   } catch (error) {
     console.error('POST /api/debts', error);
+    if (error instanceof Error && error.message.includes('kantong')) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
     return NextResponse.json({ error: 'Gagal menambah utang/piutang' }, { status: 500 });
   }
 }

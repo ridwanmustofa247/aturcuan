@@ -44,6 +44,18 @@ interface DebtPayment {
   note: string | null;
   account?: { id: string; name: string };
   transactionId?: string | null;
+  transaction?: {
+    id: string;
+    allocationCategoryId?: string | null;
+    allocationCategory?: { id: string; name: string; color: string | null } | null;
+  } | null;
+}
+
+interface AllocationPocket {
+  id: string;
+  name: string;
+  color: string;
+  accountId?: string | null;
 }
 
 interface Debt {
@@ -61,6 +73,11 @@ interface Debt {
   contactId: string;
   accountId?: string | null;
   account?: { id: string; name: string; type: string } | null;
+  openingTransaction?: {
+    id: string;
+    allocationCategoryId?: string | null;
+    allocationCategory?: { id: string; name: string; color: string | null } | null;
+  } | null;
   payments?: DebtPayment[];
 }
 
@@ -82,6 +99,7 @@ const emptyDebtForm = {
   description: '',
   contactId: '',
   accountId: '',
+  allocationCategoryId: '',
   amount: '',
   issueDate: new Date().toISOString().split('T')[0],
   dueDate: '',
@@ -91,6 +109,7 @@ const emptyContactForm = { id: '', name: '', phone: '', notes: '' };
 const emptyPayForm = {
   amount: '',
   accountId: '',
+  allocationCategoryId: '',
   date: new Date().toISOString().split('T')[0],
   note: '',
 };
@@ -119,6 +138,7 @@ export default function DebtsPage() {
   const [debts, setDebts] = useState<Debt[]>([]);
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
+  const [pockets, setPockets] = useState<AllocationPocket[]>([]);
   const [summary, setSummary] = useState<Summary>({
     outstandingUtang: 0,
     outstandingPiutang: 0,
@@ -172,14 +192,18 @@ export default function DebtsPage() {
     setIsLoading(true);
     setError('');
     try {
-      const [, , accRes] = await Promise.all([
+      const [, , accRes, pocketRes] = await Promise.all([
         fetchDebts(),
         fetchContacts(),
         fetch('/api/accounts'),
+        fetch('/api/allocation-categories'),
       ]);
       if (accRes.ok) {
         const accData = await accRes.json();
         setAccounts(Array.isArray(accData) ? accData : accData.accounts || []);
+      }
+      if (pocketRes.ok) {
+        setPockets(await pocketRes.json());
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Gagal memuat data';
@@ -189,6 +213,14 @@ export default function DebtsPage() {
       setIsLoading(false);
     }
   }, [fetchDebts, fetchContacts]);
+
+  const pocketsForAccount = (accountId: string) =>
+    pockets.filter((p) => p.accountId === accountId);
+
+  const autoPocketId = (accountId: string) => {
+    const linked = pocketsForAccount(accountId);
+    return linked.length === 1 ? linked[0].id : '';
+  };
 
   useEffect(() => {
     if (status === 'loading') return;
@@ -200,23 +232,30 @@ export default function DebtsPage() {
   }, [fetchAll, canUseDebts, status]);
 
   const openNewDebt = (type: 'UTANG' | 'PIUTANG' = 'UTANG') => {
+    const accountId = accounts[0]?.id || '';
     setDebtForm({
       ...emptyDebtForm,
       type,
       contactId: contacts[0]?.id || '',
-      accountId: accounts[0]?.id || '',
+      accountId,
+      allocationCategoryId: autoPocketId(accountId),
     });
     setDebtModal(true);
   };
 
   const openEditDebt = (d: Debt) => {
+    const accountId = d.accountId || d.account?.id || '';
     setDebtForm({
       id: d.id,
       type: d.type,
       title: d.title,
       description: d.description || '',
       contactId: d.contactId,
-      accountId: d.accountId || d.account?.id || '',
+      accountId,
+      allocationCategoryId:
+        d.openingTransaction?.allocationCategoryId ||
+        d.openingTransaction?.allocationCategory?.id ||
+        autoPocketId(accountId),
       amount: String(d.amount),
       issueDate: d.issueDate.split('T')[0],
       dueDate: d.dueDate ? d.dueDate.split('T')[0] : '',
@@ -232,6 +271,9 @@ export default function DebtsPage() {
       if (!debtForm.accountId) {
         throw new Error('Rekening wajib dipilih');
       }
+      if (pocketsForAccount(debtForm.accountId).length >= 2 && !debtForm.allocationCategoryId) {
+        throw new Error('Pilih kantong');
+      }
       const isEdit = !!debtForm.id;
       const res = await fetch(isEdit ? `/api/debts/${debtForm.id}` : '/api/debts', {
         method: isEdit ? 'PUT' : 'POST',
@@ -242,6 +284,7 @@ export default function DebtsPage() {
           description: debtForm.description,
           contactId: debtForm.contactId,
           accountId: debtForm.accountId,
+          allocationCategoryId: debtForm.allocationCategoryId || null,
           amount: Number(debtForm.amount),
           issueDate: debtForm.issueDate,
           dueDate: debtForm.dueDate || null,
@@ -295,9 +338,11 @@ export default function DebtsPage() {
     } else {
       setDetailDebt(d);
     }
+    const accountId = full.accountId || full.account?.id || accounts[0]?.id || '';
     setPayForm({
       ...emptyPayForm,
-      accountId: full.accountId || full.account?.id || accounts[0]?.id || '',
+      accountId,
+      allocationCategoryId: autoPocketId(accountId),
       amount: String(full.remainingAmount || d.remainingAmount || ''),
     });
     setPayModal(true);
@@ -309,12 +354,16 @@ export default function DebtsPage() {
     setSaving(true);
     setError('');
     try {
+      if (pocketsForAccount(payForm.accountId).length >= 2 && !payForm.allocationCategoryId) {
+        throw new Error('Pilih kantong');
+      }
       const res = await fetch(`/api/debts/${detailDebt.id}/payments`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           amount: Number(payForm.amount),
           accountId: payForm.accountId,
+          allocationCategoryId: payForm.allocationCategoryId || null,
           date: payForm.date,
           note: payForm.note,
         }),
@@ -918,9 +967,14 @@ export default function DebtsPage() {
                         className="form-select"
                         required
                         value={debtForm.accountId}
-                        onChange={(e) =>
-                          setDebtForm((f) => ({ ...f, accountId: e.target.value }))
-                        }
+                        onChange={(e) => {
+                          const accountId = e.target.value;
+                          setDebtForm((f) => ({
+                            ...f,
+                            accountId,
+                            allocationCategoryId: autoPocketId(accountId),
+                          }));
+                        }}
                       >
                         <option value="">Pilih rekening</option>
                         {accounts.map((a) => (
@@ -937,12 +991,39 @@ export default function DebtsPage() {
                         }}
                       >
                         {debtForm.type === 'UTANG'
-                          ? 'Uang masuk ke rekening ini saat dicatat.'
-                          : 'Uang keluar dari rekening ini saat dicatat.'}
+                          ? 'Uang masuk ke rekening & kantong ini saat dicatat.'
+                          : 'Uang keluar dari rekening & kantong ini saat dicatat.'}
                       </p>
                     </>
                   )}
                 </div>
+
+                {pocketsForAccount(debtForm.accountId).length >= 2 && (
+                  <div className="form-group">
+                    <label className="form-label" htmlFor="debt-pocket">
+                      Kantong
+                    </label>
+                    <select
+                      id="debt-pocket"
+                      className="form-select"
+                      required
+                      value={debtForm.allocationCategoryId}
+                      onChange={(e) =>
+                        setDebtForm((f) => ({ ...f, allocationCategoryId: e.target.value }))
+                      }
+                    >
+                      <option value="">Pilih kantong</option>
+                      {pocketsForAccount(debtForm.accountId).map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                    <p style={{ margin: '6px 0 0', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                      Tidak dipecah % — seluruh nominal masuk ke kantong yang dipilih.
+                    </p>
+                  </div>
+                )}
 
                 <div className="form-group">
                   <label className="form-label" htmlFor="debt-amount">
@@ -1163,7 +1244,14 @@ export default function DebtsPage() {
                   className="form-input"
                   required
                   value={payForm.accountId}
-                  onChange={(e) => setPayForm((f) => ({ ...f, accountId: e.target.value }))}
+                  onChange={(e) => {
+                    const accountId = e.target.value;
+                    setPayForm((f) => ({
+                      ...f,
+                      accountId,
+                      allocationCategoryId: autoPocketId(accountId),
+                    }));
+                  }}
                 >
                   <option value="">Pilih rekening</option>
                   {accounts.map((a) => (
@@ -1173,6 +1261,29 @@ export default function DebtsPage() {
                   ))}
                 </select>
               </div>
+              {pocketsForAccount(payForm.accountId).length >= 2 && (
+                <div className="form-group">
+                  <label className="form-label">Kantong</label>
+                  <select
+                    className="form-input"
+                    required
+                    value={payForm.allocationCategoryId}
+                    onChange={(e) =>
+                      setPayForm((f) => ({ ...f, allocationCategoryId: e.target.value }))
+                    }
+                  >
+                    <option value="">Pilih kantong</option>
+                    {pocketsForAccount(payForm.accountId).map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                      </option>
+                    ))}
+                  </select>
+                  <p style={{ margin: '6px 0 0', fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                    Tidak dipecah % — seluruh nominal ke kantong yang dipilih.
+                  </p>
+                </div>
+              )}
               <div className="form-group">
                 <label className="form-label">Tanggal</label>
                 <input

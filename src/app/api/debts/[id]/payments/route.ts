@@ -3,7 +3,13 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { ensureDebtSettlementCategories } from '@/lib/bootstrap-company';
-import { computeDebtStatus, getDebtPaidTotal, serializeDebt } from '@/lib/debts';
+import {
+  computeDebtStatus,
+  debtDetailInclude,
+  getDebtPaidTotal,
+  resolveDebtPocket,
+  serializeDebt,
+} from '@/lib/debts';
 import { syncLedgerForTransaction, removeLedgerForTransaction } from '@/lib/allocation-pockets';
 import {
   requireFeature,
@@ -76,6 +82,8 @@ export async function POST(
     const body = await req.json();
     const amount = Number(body.amount);
     const accountId = typeof body.accountId === 'string' ? body.accountId : '';
+    const allocationCategoryId =
+      typeof body.allocationCategoryId === 'string' ? body.allocationCategoryId : null;
     const note = typeof body.note === 'string' ? body.note.trim() : '';
     const date = body.date ? new Date(body.date) : new Date();
 
@@ -100,6 +108,15 @@ export async function POST(
       return NextResponse.json({ error: 'Rekening tidak valid' }, { status: 400 });
     }
 
+    const pocketResult = await resolveDebtPocket(prisma, {
+      companyId,
+      accountId,
+      allocationCategoryId,
+    });
+    if (!pocketResult.ok) {
+      return NextResponse.json({ error: pocketResult.error }, { status: 400 });
+    }
+
     const quotaViolation = await requireTransactionQuota(companyId);
     if (quotaViolation) return subscriptionError(quotaViolation);
 
@@ -120,6 +137,7 @@ export async function POST(
           type: txType,
           categoryId,
           accountId,
+          allocationCategoryId: pocketResult.allocationCategoryId,
           companyId,
           createdById: userId,
         },
@@ -151,13 +169,7 @@ export async function POST(
 
       const refreshed = await db.debt.findUniqueOrThrow({
         where: { id },
-        include: {
-          contact: true,
-          payments: {
-            include: { account: true, transaction: true },
-            orderBy: { date: 'desc' },
-          },
-        },
+        include: debtDetailInclude,
       });
 
       return { payment, debt: serializeDebt(refreshed) };

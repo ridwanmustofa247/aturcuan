@@ -113,6 +113,19 @@ export async function PUT(
       typeof body.accountId === 'string' && body.accountId
         ? body.accountId
         : existing.accountId || '';
+    const allocationCategoryId =
+      body.allocationCategoryId !== undefined
+        ? typeof body.allocationCategoryId === 'string'
+          ? body.allocationCategoryId
+          : null
+        : existing.openingTransactionId
+          ? (
+              await prisma.transaction.findUnique({
+                where: { id: existing.openingTransactionId },
+                select: { allocationCategoryId: true },
+              })
+            )?.allocationCategoryId ?? null
+          : null;
     const amount =
       body.amount !== undefined ? Number(body.amount) : existing.amount;
     const issueDate = body.issueDate ? new Date(body.issueDate) : existing.issueDate;
@@ -175,11 +188,13 @@ export async function PUT(
           issueDate,
           accountId,
           categoryId,
+          allocationCategoryId,
         });
         openingTransactionId = openingTx.id;
       } else if (openingTransactionId) {
         await syncOpeningTransaction(db, {
           openingTransactionId,
+          companyId,
           debtType,
           title,
           contactName: contact.name,
@@ -187,6 +202,7 @@ export async function PUT(
           issueDate,
           accountId,
           categoryId,
+          allocationCategoryId,
         });
       }
 
@@ -210,6 +226,9 @@ export async function PUT(
     return NextResponse.json(serializeDebt(debt));
   } catch (error) {
     console.error('PUT /api/debts/[id]', error);
+    if (error instanceof Error && error.message.includes('kantong')) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
     return NextResponse.json({ error: 'Gagal memperbarui data' }, { status: 500 });
   }
 }
