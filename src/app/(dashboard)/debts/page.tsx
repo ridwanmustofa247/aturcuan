@@ -386,7 +386,7 @@ export default function DebtsPage() {
       <div>
         <div className="page-header">
           <div>
-            <h1 className="page-title">Utang & Piutang</h1>
+            <h1 className="page-title">Utang & Piutang tes</h1>
             <p className="page-subtitle">Catat utang, piutang, dan pelunasan yang masuk ke kas</p>
           </div>
         </div>
