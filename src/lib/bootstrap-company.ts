@@ -14,6 +14,7 @@ const DEFAULT_EXPENSE_CATEGORIES = [
   { name: 'Pajak & Legal', type: 'EXPENSE', icon: 'FileText', color: '#ef4444' },
   { name: 'Transportasi', type: 'EXPENSE', icon: 'Truck', color: '#06b6d4' },
   { name: 'Bayar Utang', type: 'EXPENSE', icon: 'HandCoins', color: '#f43f5e' },
+  { name: 'Berikan Piutang', type: 'EXPENSE', icon: 'HandCoins', color: '#fb7185' },
   { name: 'Lain-lain', type: 'EXPENSE', icon: 'MoreHorizontal', color: '#6b7280' },
 ];
 
@@ -33,12 +34,19 @@ const DEFAULT_INCOME_CATEGORIES = [
   { name: 'Jasa / Layanan', type: 'INCOME', icon: 'Briefcase', color: '#14b8a6' },
   { name: 'Investasi', type: 'INCOME', icon: 'TrendingUp', color: '#22c55e' },
   { name: 'Terima Piutang', type: 'INCOME', icon: 'HandCoins', color: '#06b6d4' },
+  { name: 'Terima Utang', type: 'INCOME', icon: 'HandCoins', color: '#38bdf8' },
   { name: 'Pendapatan Lain', type: 'INCOME', icon: 'Plus', color: '#84cc16' },
 ];
 
 export const DEBT_SETTLEMENT_CATEGORY = {
   UTANG: { name: 'Bayar Utang', type: 'EXPENSE' as const, icon: 'HandCoins', color: '#f43f5e' },
   PIUTANG: { name: 'Terima Piutang', type: 'INCOME' as const, icon: 'HandCoins', color: '#06b6d4' },
+};
+
+/** Categories for cash movement when a debt/receivable is created. */
+export const DEBT_OPENING_CATEGORY = {
+  UTANG: { name: 'Terima Utang', type: 'INCOME' as const, icon: 'HandCoins', color: '#38bdf8' },
+  PIUTANG: { name: 'Berikan Piutang', type: 'EXPENSE' as const, icon: 'HandCoins', color: '#fb7185' },
 };
 
 export const DEFAULT_CATEGORY_NAMES = new Set([
@@ -426,4 +434,46 @@ export async function ensureDebtSettlementCategories(companyId: string) {
   }
 
   return { expenseCategoryId: expense.id, incomeCategoryId: income.id };
+}
+
+/** Ensure opening (cash disbursement/receipt) categories exist for existing companies. */
+export async function ensureDebtOpeningCategories(companyId: string) {
+  const needed = [DEBT_OPENING_CATEGORY.UTANG, DEBT_OPENING_CATEGORY.PIUTANG];
+  for (const cat of needed) {
+    const existing = await prisma.category.findFirst({
+      where: { companyId, name: cat.name, type: cat.type },
+    });
+    if (!existing) {
+      await prisma.category.create({
+        data: {
+          companyId,
+          name: cat.name,
+          type: cat.type,
+          icon: cat.icon,
+          color: cat.color,
+        },
+      });
+    }
+  }
+
+  const income = await prisma.category.findFirst({
+    where: {
+      companyId,
+      name: DEBT_OPENING_CATEGORY.UTANG.name,
+      type: 'INCOME',
+    },
+  });
+  const expense = await prisma.category.findFirst({
+    where: {
+      companyId,
+      name: DEBT_OPENING_CATEGORY.PIUTANG.name,
+      type: 'EXPENSE',
+    },
+  });
+
+  if (!expense || !income) {
+    throw new Error('Gagal menyiapkan kategori pembukaan utang/piutang');
+  }
+
+  return { incomeCategoryId: income.id, expenseCategoryId: expense.id };
 }

@@ -166,6 +166,7 @@ model Account {
   transfersIn          AccountTransfer[]    @relation("ToAccount")
   allocationCategories AllocationCategory[]
   debtPayments         DebtPayment[]
+  debts                Debt[]
 }
 
 model AccountTransfer {
@@ -197,8 +198,9 @@ model Transaction {
   category    Category           @relation(fields: [categoryId], references: [id])
   account     Account?           @relation(fields: [accountId], references: [id])
   company     Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  ledgers     AllocationLedger[]
-  debtPayment DebtPayment?
+  ledgers         AllocationLedger[]
+  debtPayment     DebtPayment?
+  debtAsOpening   Debt?              @relation("DebtOpeningTransaction")
 }
 
 model Contact {
@@ -215,24 +217,29 @@ model Contact {
 }
 
 model Debt {
-  id          String        @id @default(cuid())
-  companyId   String
-  contactId   String
-  type        String // UTANG | PIUTANG
-  title       String
-  description String        @default("")
-  amount      Float
-  issueDate   DateTime
-  dueDate     DateTime?
-  status      String        @default("OPEN") // OPEN | PARTIAL | PAID | CANCELED
-  createdById String
-  createdAt   DateTime      @default(now())
-  company     Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  contact     Contact       @relation(fields: [contactId], references: [id], onDelete: Restrict)
-  payments    DebtPayment[]
+  id                     String        @id @default(cuid())
+  companyId              String
+  contactId              String
+  type                   String // UTANG | PIUTANG
+  title                  String
+  description            String        @default("")
+  amount                 Float
+  issueDate              DateTime
+  dueDate                DateTime?
+  status                 String        @default("OPEN") // OPEN | PARTIAL | PAID | CANCELED
+  accountId              String?
+  openingTransactionId   String?       @unique
+  createdById            String
+  createdAt              DateTime      @default(now())
+  company                Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  contact                Contact       @relation(fields: [contactId], references: [id], onDelete: Restrict)
+  account                Account?      @relation(fields: [accountId], references: [id])
+  openingTransaction     Transaction?  @relation("DebtOpeningTransaction", fields: [openingTransactionId], references: [id], onDelete: SetNull)
+  payments               DebtPayment[]
 
   @@index([companyId, type, status])
   @@index([contactId])
+  @@index([accountId])
 }
 
 model DebtPayment {

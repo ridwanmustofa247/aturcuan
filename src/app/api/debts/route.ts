@@ -2,8 +2,19 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { getCompanyDebtSummaries, serializeDebt, type DebtType } from '@/lib/debts';
-import { requireFeature, subscriptionError } from '@/lib/subscription/enforce';
+import {
+  createOpeningTransaction,
+  debtListInclude,
+  getCompanyDebtSummaries,
+  resolveOpeningCategoryId,
+  serializeDebt,
+  type DebtType,
+} from '@/lib/debts';
+import {
+  requireFeature,
+  requireTransactionQuota,
+  subscriptionError,
+} from '@/lib/subscription/enforce';
 
 export async function GET(req: Request) {
   try {
@@ -37,10 +48,7 @@ export async function GET(req: Request) {
     const [rows, summary] = await Promise.all([
       prisma.debt.findMany({
         where,
-        include: {
-          contact: true,
-          payments: { select: { amount: true } },
-        },
+        include: debtListInclude,
         orderBy: [{ status: 'asc' }, { dueDate: 'asc' }, { createdAt: 'desc' }],
       }),
       getCompanyDebtSummaries(companyId),
@@ -71,6 +79,7 @@ export async function POST(req: Request) {
     const title = typeof body.title === 'string' ? body.title.trim() : '';
     const description = typeof body.description === 'string' ? body.description.trim() : '';
     const contactId = typeof body.contactId === 'string' ? body.contactId : '';
+    const accountId = typeof body.accountId === 'string' ? body.accountId : '';
     const amount = Number(body.amount);
     const issueDate = body.issueDate ? new Date(body.issueDate) : new Date();
     const dueDate = body.dueDate ? new Date(body.dueDate) : null;
@@ -84,6 +93,9 @@ export async function POST(req: Request) {
     if (!contactId) {
       return NextResponse.json({ error: 'Kontak wajib dipilih' }, { status: 400 });
     }
+    if (!accountId) {
+      return NextResponse.json({ error: 'Rekening wajib dipilih' }, { status: 400 });
+    }
     if (!Number.isFinite(amount) || amount <= 0) {
       return NextResponse.json({ error: 'Nominal harus lebih dari 0' }, { status: 400 });
     }
@@ -93,23 +105,46 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Kontak tidak valid' }, { status: 400 });
     }
 
-    const debt = await prisma.debt.create({
-      data: {
+    const account = await prisma.account.findFirst({ where: { id: accountId, companyId } });
+    if (!account) {
+      return NextResponse.json({ error: 'Rekening tidak valid' }, { status: 400 });
+    }
+
+    const quotaViolation = await requireTransactionQuota(companyId);
+    if (quotaViolation) return subscriptionError(quotaViolation);
+
+    const categoryId = await resolveOpeningCategoryId(companyId, type);
+
+    const debt = await prisma.$transaction(async (db) => {
+      const openingTx = await createOpeningTransaction(db, {
         companyId,
-        contactId,
-        type,
+        userId,
+        debtType: type,
         title,
-        description,
+        contactName: contact.name,
         amount,
         issueDate,
-        dueDate,
-        status: 'OPEN',
-        createdById: userId,
-      },
-      include: {
-        contact: true,
-        payments: { select: { amount: true } },
-      },
+        accountId,
+        categoryId,
+      });
+
+      return db.debt.create({
+        data: {
+          companyId,
+          contactId,
+          type,
+          title,
+          description,
+          amount,
+          issueDate,
+          dueDate,
+          status: 'OPEN',
+          accountId,
+          openingTransactionId: openingTx.id,
+          createdById: userId,
+        },
+        include: debtListInclude,
+      });
     });
 
     return NextResponse.json(serializeDebt(debt), { status: 201 });

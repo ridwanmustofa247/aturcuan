@@ -2,9 +2,22 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { computeDebtStatus, serializeDebt } from '@/lib/debts';
+import {
+  computeDebtStatus,
+  createOpeningTransaction,
+  debtDetailInclude,
+  debtListInclude,
+  removeOpeningTransaction,
+  resolveOpeningCategoryId,
+  serializeDebt,
+  syncOpeningTransaction,
+} from '@/lib/debts';
 import { removeLedgerForTransaction } from '@/lib/allocation-pockets';
-import { requireFeature, subscriptionError } from '@/lib/subscription/enforce';
+import {
+  requireFeature,
+  requireTransactionQuota,
+  subscriptionError,
+} from '@/lib/subscription/enforce';
 
 export async function GET(
   _req: Request,
@@ -24,13 +37,7 @@ export async function GET(
 
     const debt = await prisma.debt.findFirst({
       where: { id, companyId },
-      include: {
-        contact: true,
-        payments: {
-          include: { account: true, transaction: true },
-          orderBy: { date: 'desc' },
-        },
-      },
+      include: debtDetailInclude,
     });
 
     if (!debt) {
@@ -54,6 +61,7 @@ export async function PUT(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
     const companyId = (session.user as { companyId: string }).companyId;
+    const userId = (session.user as { id: string }).id;
 
     const featureViolation = await requireFeature(companyId, 'debts');
     if (featureViolation) return subscriptionError(featureViolation);
@@ -62,7 +70,10 @@ export async function PUT(
 
     const existing = await prisma.debt.findFirst({
       where: { id, companyId },
-      include: { payments: { select: { amount: true } } },
+      include: {
+        contact: true,
+        payments: { select: { amount: true } },
+      },
     });
     if (!existing) {
       return NextResponse.json({ error: 'Data tidak ditemukan' }, { status: 404 });
@@ -72,11 +83,36 @@ export async function PUT(
     }
 
     const body = await req.json();
+    const cancel = body.status === 'CANCELED';
+
+    if (cancel) {
+      const debt = await prisma.$transaction(async (db) => {
+        const openingId = existing.openingTransactionId;
+        await db.debt.update({
+          where: { id },
+          data: {
+            status: 'CANCELED',
+            openingTransactionId: null,
+          },
+        });
+        await removeOpeningTransaction(db, openingId);
+        return db.debt.findUniqueOrThrow({
+          where: { id },
+          include: debtDetailInclude,
+        });
+      });
+      return NextResponse.json(serializeDebt(debt));
+    }
+
     const title = typeof body.title === 'string' ? body.title.trim() : existing.title;
     const description =
       typeof body.description === 'string' ? body.description.trim() : existing.description;
     const contactId =
       typeof body.contactId === 'string' ? body.contactId : existing.contactId;
+    const accountId =
+      typeof body.accountId === 'string' && body.accountId
+        ? body.accountId
+        : existing.accountId || '';
     const amount =
       body.amount !== undefined ? Number(body.amount) : existing.amount;
     const issueDate = body.issueDate ? new Date(body.issueDate) : existing.issueDate;
@@ -86,13 +122,15 @@ export async function PUT(
         : body.dueDate
           ? new Date(body.dueDate)
           : existing.dueDate;
-    const cancel = body.status === 'CANCELED';
 
     if (!title || title.length < 2) {
       return NextResponse.json({ error: 'Judul minimal 2 karakter' }, { status: 400 });
     }
     if (!Number.isFinite(amount) || amount <= 0) {
       return NextResponse.json({ error: 'Nominal harus lebih dari 0' }, { status: 400 });
+    }
+    if (!accountId) {
+      return NextResponse.json({ error: 'Rekening wajib dipilih' }, { status: 400 });
     }
 
     const paid = existing.payments.reduce((s, p) => s + p.amount, 0);
@@ -108,25 +146,65 @@ export async function PUT(
       return NextResponse.json({ error: 'Kontak tidak valid' }, { status: 400 });
     }
 
-    const status = cancel
-      ? 'CANCELED'
-      : computeDebtStatus(amount, paid, existing.status);
+    const account = await prisma.account.findFirst({ where: { id: accountId, companyId } });
+    if (!account) {
+      return NextResponse.json({ error: 'Rekening tidak valid' }, { status: 400 });
+    }
 
-    const debt = await prisma.debt.update({
-      where: { id },
-      data: {
-        title,
-        description,
-        contactId,
-        amount,
-        issueDate,
-        dueDate,
-        status,
-      },
-      include: {
-        contact: true,
-        payments: { select: { amount: true } },
-      },
+    const needsOpening = !existing.openingTransactionId;
+    if (needsOpening) {
+      const quotaViolation = await requireTransactionQuota(companyId);
+      if (quotaViolation) return subscriptionError(quotaViolation);
+    }
+
+    const debtType = existing.type as 'UTANG' | 'PIUTANG';
+    const categoryId = await resolveOpeningCategoryId(companyId, debtType);
+    const status = computeDebtStatus(amount, paid, existing.status);
+
+    const debt = await prisma.$transaction(async (db) => {
+      let openingTransactionId = existing.openingTransactionId;
+
+      if (needsOpening) {
+        const openingTx = await createOpeningTransaction(db, {
+          companyId,
+          userId,
+          debtType,
+          title,
+          contactName: contact.name,
+          amount,
+          issueDate,
+          accountId,
+          categoryId,
+        });
+        openingTransactionId = openingTx.id;
+      } else if (openingTransactionId) {
+        await syncOpeningTransaction(db, {
+          openingTransactionId,
+          debtType,
+          title,
+          contactName: contact.name,
+          amount,
+          issueDate,
+          accountId,
+          categoryId,
+        });
+      }
+
+      return db.debt.update({
+        where: { id },
+        data: {
+          title,
+          description,
+          contactId,
+          amount,
+          issueDate,
+          dueDate,
+          status,
+          accountId,
+          openingTransactionId,
+        },
+        include: debtListInclude,
+      });
     });
 
     return NextResponse.json(serializeDebt(debt));
@@ -168,6 +246,12 @@ export async function DELETE(
         }
       }
       await tx.debtPayment.deleteMany({ where: { debtId: id } });
+      // Clear FK before deleting opening transaction
+      await tx.debt.update({
+        where: { id },
+        data: { openingTransactionId: null },
+      });
+      await removeOpeningTransaction(tx, existing.openingTransactionId);
       await tx.debt.delete({ where: { id } });
     });
 

@@ -59,6 +59,8 @@ interface Debt {
   status: 'OPEN' | 'PARTIAL' | 'PAID' | 'CANCELED';
   contact: Contact;
   contactId: string;
+  accountId?: string | null;
+  account?: { id: string; name: string; type: string } | null;
   payments?: DebtPayment[];
 }
 
@@ -79,6 +81,7 @@ const emptyDebtForm = {
   title: '',
   description: '',
   contactId: '',
+  accountId: '',
   amount: '',
   issueDate: new Date().toISOString().split('T')[0],
   dueDate: '',
@@ -201,6 +204,7 @@ export default function DebtsPage() {
       ...emptyDebtForm,
       type,
       contactId: contacts[0]?.id || '',
+      accountId: accounts[0]?.id || '',
     });
     setDebtModal(true);
   };
@@ -212,6 +216,7 @@ export default function DebtsPage() {
       title: d.title,
       description: d.description || '',
       contactId: d.contactId,
+      accountId: d.accountId || d.account?.id || '',
       amount: String(d.amount),
       issueDate: d.issueDate.split('T')[0],
       dueDate: d.dueDate ? d.dueDate.split('T')[0] : '',
@@ -224,6 +229,9 @@ export default function DebtsPage() {
     setSaving(true);
     setError('');
     try {
+      if (!debtForm.accountId) {
+        throw new Error('Rekening wajib dipilih');
+      }
       const isEdit = !!debtForm.id;
       const res = await fetch(isEdit ? `/api/debts/${debtForm.id}` : '/api/debts', {
         method: isEdit ? 'PUT' : 'POST',
@@ -233,6 +241,7 @@ export default function DebtsPage() {
           title: debtForm.title,
           description: debtForm.description,
           contactId: debtForm.contactId,
+          accountId: debtForm.accountId,
           amount: Number(debtForm.amount),
           issueDate: debtForm.issueDate,
           dueDate: debtForm.dueDate || null,
@@ -279,16 +288,17 @@ export default function DebtsPage() {
 
   const openPay = async (d: Debt) => {
     const res = await fetch(`/api/debts/${d.id}`);
+    let full = d;
     if (res.ok) {
-      const full = await res.json();
+      full = await res.json();
       setDetailDebt(full);
     } else {
       setDetailDebt(d);
     }
     setPayForm({
       ...emptyPayForm,
-      accountId: accounts[0]?.id || '',
-      amount: String(d.remainingAmount || ''),
+      accountId: full.accountId || full.account?.id || accounts[0]?.id || '',
+      amount: String(full.remainingAmount || d.remainingAmount || ''),
     });
     setPayModal(true);
   };
@@ -386,7 +396,7 @@ export default function DebtsPage() {
       <div>
         <div className="page-header">
           <div>
-            <h1 className="page-title">Utang & Piutang tes</h1>
+            <h1 className="page-title">Utang & Piutang</h1>
             <p className="page-subtitle">Catat utang, piutang, dan pelunasan yang masuk ke kas</p>
           </div>
         </div>
@@ -694,6 +704,10 @@ export default function DebtsPage() {
               <p style={{ margin: '0 0 8px', color: 'var(--text-secondary)' }}>
                 Kontak: <strong>{detailDebt.contact?.name}</strong>
               </p>
+              <p style={{ margin: '0 0 8px', color: 'var(--text-secondary)' }}>
+                Rekening:{' '}
+                <strong>{detailDebt.account?.name || 'Belum dikaitkan'}</strong>
+              </p>
               <p style={{ margin: '0 0 8px' }}>
                 Pokok {formatCurrency(detailDebt.amount)} · Dibayar{' '}
                 {formatCurrency(detailDebt.paidAmount)} · Sisa{' '}
@@ -781,7 +795,9 @@ export default function DebtsPage() {
                     {debtForm.id ? 'Edit Utang / Piutang' : 'Tambah Utang / Piutang'}
                   </h2>
                   <p className="debt-modal-subtitle">
-                    Catat kewajiban atau piutang beserta kontak terkait.
+                    {debtForm.type === 'UTANG'
+                      ? 'Utang menambah saldo rekening yang dipilih.'
+                      : 'Piutang mengurangi saldo rekening yang dipilih.'}
                   </p>
                 </div>
               </div>
@@ -888,6 +904,47 @@ export default function DebtsPage() {
                 </div>
 
                 <div className="form-group">
+                  <label className="form-label" htmlFor="debt-account">
+                    Rekening
+                  </label>
+                  {accounts.length === 0 ? (
+                    <p style={{ margin: 0, fontSize: '0.875rem', color: 'var(--text-muted)' }}>
+                      Belum ada rekening. Tambahkan di menu Rekening dulu.
+                    </p>
+                  ) : (
+                    <>
+                      <select
+                        id="debt-account"
+                        className="form-select"
+                        required
+                        value={debtForm.accountId}
+                        onChange={(e) =>
+                          setDebtForm((f) => ({ ...f, accountId: e.target.value }))
+                        }
+                      >
+                        <option value="">Pilih rekening</option>
+                        {accounts.map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.name}
+                          </option>
+                        ))}
+                      </select>
+                      <p
+                        style={{
+                          margin: '6px 0 0',
+                          fontSize: '0.75rem',
+                          color: 'var(--text-muted)',
+                        }}
+                      >
+                        {debtForm.type === 'UTANG'
+                          ? 'Uang masuk ke rekening ini saat dicatat.'
+                          : 'Uang keluar dari rekening ini saat dicatat.'}
+                      </p>
+                    </>
+                  )}
+                </div>
+
+                <div className="form-group">
                   <label className="form-label" htmlFor="debt-amount">
                     Nominal
                   </label>
@@ -955,7 +1012,7 @@ export default function DebtsPage() {
                 <button
                   type="submit"
                   className="btn btn-primary"
-                  disabled={saving || !contacts.length}
+                  disabled={saving || !contacts.length || !accounts.length || !debtForm.accountId}
                 >
                   {saving ? 'Menyimpan...' : 'Simpan'}
                 </button>
