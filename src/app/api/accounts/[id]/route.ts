@@ -57,13 +57,16 @@ export async function DELETE(
       return NextResponse.json({ error: 'Rekening tidak ditemukan' }, { status: 404 });
     }
 
-    const [txCount, transferCount] = await Promise.all([
+    const [txCount, transferCount, pocketCount] = await Promise.all([
       prisma.transaction.count({ where: { accountId: id, companyId } }),
       prisma.accountTransfer.count({
         where: {
           companyId,
           OR: [{ fromAccountId: id }, { toAccountId: id }],
         },
+      }),
+      prisma.allocationCategory.count({
+        where: { accountId: id, companyId, kind: 'USER' },
       }),
     ]);
 
@@ -74,11 +77,12 @@ export async function DELETE(
       );
     }
 
-    // Lepas tautan dari pos alokasi sebelum hapus rekening
-    await prisma.allocationCategory.updateMany({
-      where: { accountId: id, companyId },
-      data: { accountId: null },
-    });
+    if (pocketCount > 0) {
+      return NextResponse.json(
+        { error: 'Lepas tautan kantong dari rekening ini terlebih dahulu sebelum menghapus' },
+        { status: 400 }
+      );
+    }
 
     await prisma.account.delete({ where: { id } });
     return NextResponse.json({ message: 'Rekening berhasil dihapus' });

@@ -48,7 +48,6 @@ interface AllocationRow {
   accountName: string | null;
   accountBalance: number | null;
   difference: number | null;
-  expenseCategories?: { id: string; name: string; color: string | null }[];
 }
 
 interface AccountAllocationSummary {
@@ -302,8 +301,8 @@ export default function AccountsPage() {
             <h3 style={{ margin: 0, fontSize: '1.05rem' }}>Rekomendasi Perpindahan Dana</h3>
           </div>
           <p style={{ margin: '0 0 16px', fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
-            Saldo rekening belum sesuai total kantong tertaut. Lakukan transfer berikut agar uang nyata
-            mengikuti rencana kantong.
+            Ada sisa alokasi income yang belum dipindah ke rekening kantong terkait. Setelah transfer
+            dicatat di sini, saran ini akan hilang.
           </p>
           <div style={{ display: 'grid', gap: '12px' }}>
             {insights.recommendations.map((rec, i) => (
@@ -590,11 +589,6 @@ export default function AccountsPage() {
                               <span style={{ color: 'var(--text-muted)' }}>Belum tertaut ke rekening</span>
                             )}
                           </div>
-                          {alloc.expenseCategories && alloc.expenseCategories.length > 0 && (
-                            <div style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)', marginTop: '4px' }}>
-                              Pengeluaran: {alloc.expenseCategories.map((c) => c.name).join(', ')}
-                            </div>
-                          )}
                         </div>
                       </div>
                       {alloc.difference != null && (
@@ -734,6 +728,9 @@ export default function AccountsPage() {
                     }
                     placeholder="0"
                   />
+                  <p style={{ margin: '6px 0 0', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                    Saldo awal langsung terlihat di kantong yang tertaut ke rekening ini.
+                  </p>
                 </div>
                 <div className="form-group">
                   <label className="form-label">Warna</label>

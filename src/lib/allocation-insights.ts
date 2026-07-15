@@ -1,26 +1,31 @@
-import { format } from 'date-fns';
+import { format, startOfMonth, endOfMonth } from 'date-fns';
 import { computeAccountBalances } from '@/lib/accounts';
 import {
   ensureLedgersBackfilled,
   getPocketBalances,
   type PocketBalance,
 } from '@/lib/allocation-pockets';
+import { prisma } from '@/lib/prisma';
 
 export type AllocationRow = {
   id: string;
   name: string;
   color: string | null;
   percentage: number;
-  /** Saldo kantong virtual (carryover) */
+  sharePercent: number;
   pocketBalance: number;
   monthIn: number;
   monthOut: number;
   accountId: string | null;
   accountName: string | null;
   accountBalance: number | null;
-  /** accountBalance - pocketBalance */
   difference: number | null;
-  expenseCategories: { id: string; name: string; color: string | null }[];
+  /** Ideal share of period income for this pocket */
+  incomeTarget: number;
+  /** Period income effect on linked account (income ± transfers), weighted for this pocket */
+  incomeNet: number;
+  /** incomeNet - incomeTarget; 0 when allocation/transfers already match */
+  incomeSelisih: number;
 };
 
 export type AccountAllocationSummary = {
@@ -28,7 +33,7 @@ export type AccountAllocationSummary = {
   accountName: string;
   accountColor: string | null;
   balance: number;
-  /** Sum of linked pocket balances */
+  targetFromIncome: number;
   pocketTotal: number;
   difference: number;
   linkedAllocations: { name: string; amount: number; color: string | null }[];
@@ -57,6 +62,78 @@ export type AllocationInsights = {
 
 const EPS = 1;
 
+export async function loadPeriodIncomeAndTransfers(
+  companyId: string,
+  periodStart: Date,
+  periodEnd: Date
+) {
+  const [incomeTxs, transfers] = await Promise.all([
+    prisma.transaction.findMany({
+      where: {
+        companyId,
+        type: 'INCOME',
+        date: { gte: periodStart, lte: periodEnd },
+        accountId: { not: null },
+      },
+      select: { accountId: true, amount: true },
+    }),
+    prisma.accountTransfer.findMany({
+      where: {
+        companyId,
+        date: { gte: periodStart, lte: periodEnd },
+      },
+      select: { fromAccountId: true, toAccountId: true, amount: true },
+    }),
+  ]);
+
+  const incomeByAccount = new Map<string, number>();
+  for (const tx of incomeTxs) {
+    if (!tx.accountId) continue;
+    incomeByAccount.set(tx.accountId, (incomeByAccount.get(tx.accountId) || 0) + tx.amount);
+  }
+
+  /** transfers from→to aggregated */
+  const transferByPair = new Map<string, number>();
+  const transferInByAccount = new Map<string, number>();
+  const transferOutByAccount = new Map<string, number>();
+  for (const t of transfers) {
+    const key = `${t.fromAccountId}→${t.toAccountId}`;
+    transferByPair.set(key, (transferByPair.get(key) || 0) + t.amount);
+    transferOutByAccount.set(
+      t.fromAccountId,
+      (transferOutByAccount.get(t.fromAccountId) || 0) + t.amount
+    );
+    transferInByAccount.set(
+      t.toAccountId,
+      (transferInByAccount.get(t.toAccountId) || 0) + t.amount
+    );
+  }
+
+  const totalIncome = [...incomeByAccount.values()].reduce((s, n) => s + n, 0);
+
+  return {
+    incomeByAccount,
+    transferByPair,
+    transferInByAccount,
+    transferOutByAccount,
+    totalIncome,
+  };
+}
+
+/** Net income effect on account this period: income + transfer in − transfer out */
+export function accountIncomeNet(
+  accountId: string,
+  incomeByAccount: Map<string, number>,
+  transferInByAccount: Map<string, number>,
+  transferOutByAccount: Map<string, number>
+) {
+  return (
+    (incomeByAccount.get(accountId) || 0) +
+    (transferInByAccount.get(accountId) || 0) -
+    (transferOutByAccount.get(accountId) || 0)
+  );
+}
+
 export async function computeAllocationInsights(companyId: string): Promise<AllocationInsights> {
   await ensureLedgersBackfilled(companyId);
 
@@ -70,38 +147,55 @@ export async function computeAllocationInsights(companyId: string): Promise<Allo
     accountBalances: balanceMap,
   });
 
-  // Current month income for context display
-  const { prisma } = await import('@/lib/prisma');
-  const { startOfMonth, endOfMonth } = await import('date-fns');
   const now = new Date();
-  const incomeAgg = await prisma.transaction.aggregate({
-    _sum: { amount: true },
-    where: {
-      companyId,
-      type: 'INCOME',
-      date: { gte: startOfMonth(now), lte: endOfMonth(now) },
-    },
-  });
-  const totalIncome = incomeAgg._sum.amount || 0;
+  const periodStart = startOfMonth(now);
+  const periodEnd = endOfMonth(now);
 
-  const allocations: AllocationRow[] = pockets.map((p) => ({
-    id: p.id,
-    name: p.name,
-    color: p.color,
-    percentage: p.percentage,
-    pocketBalance: p.balance,
-    monthIn: p.monthIn,
-    monthOut: p.monthOut,
-    accountId: p.accountId,
-    accountName: p.accountName,
-    accountBalance: p.accountBalance,
-    difference: p.difference,
-    expenseCategories: p.expenseCategories,
-  }));
+  const { incomeByAccount, transferByPair, transferInByAccount, transferOutByAccount, totalIncome } =
+    await loadPeriodIncomeAndTransfers(companyId, periodStart, periodEnd);
+
+  const allocations: AllocationRow[] = pockets.map((p) => {
+    const incomeTarget = totalIncome * ((p.percentage || 0) / 100);
+    let incomeNet = 0;
+    if (p.accountId) {
+      const net = accountIncomeNet(
+        p.accountId,
+        incomeByAccount,
+        transferInByAccount,
+        transferOutByAccount
+      );
+      // Weight by pocket % among siblings on same account (1:1 → full net)
+      const siblings = pockets.filter((x) => x.accountId === p.accountId);
+      const sibPct = siblings.reduce((s, x) => s + (x.percentage || 0), 0);
+      if (siblings.length <= 1 || sibPct <= EPS) {
+        incomeNet = net;
+      } else {
+        incomeNet = net * ((p.percentage || 0) / sibPct);
+      }
+    }
+    const incomeSelisih = incomeNet - incomeTarget;
+
+    return {
+      id: p.id,
+      name: p.name,
+      color: p.color,
+      percentage: p.percentage,
+      sharePercent: p.sharePercent,
+      pocketBalance: p.displayBalance,
+      monthIn: p.monthIn,
+      monthOut: p.monthOut,
+      accountId: p.accountId,
+      accountName: p.accountName,
+      accountBalance: p.accountBalance,
+      difference: p.difference,
+      incomeTarget,
+      incomeNet,
+      incomeSelisih,
+    };
+  });
 
   const totalPocketBalance = allocations.reduce((s, a) => s + a.pocketBalance, 0);
 
-  // Aggregate by linked account: compare real account balance vs sum of pocket balances linked to it
   const byAccount = new Map<
     string,
     {
@@ -109,6 +203,7 @@ export async function computeAllocationInsights(companyId: string): Promise<Allo
       accountName: string;
       accountColor: string | null;
       balance: number;
+      targetFromIncome: number;
       pocketTotal: number;
       linkedAllocations: AccountAllocationSummary['linkedAllocations'];
     }
@@ -122,10 +217,12 @@ export async function computeAllocationInsights(companyId: string): Promise<Allo
       accountName: alloc.accountName || acc?.name || 'Rekening',
       accountColor: acc?.color ?? null,
       balance: acc?.balance ?? 0,
+      targetFromIncome: 0,
       pocketTotal: 0,
       linkedAllocations: [],
     };
     existing.pocketTotal += alloc.pocketBalance;
+    existing.targetFromIncome += alloc.incomeTarget;
     existing.linkedAllocations.push({
       name: alloc.name,
       amount: alloc.pocketBalance,
@@ -141,7 +238,19 @@ export async function computeAllocationInsights(companyId: string): Promise<Allo
     })
   );
 
-  const recommendations = buildTransferRecommendations(accountSummaries, accountBalances);
+  const recommendations = buildIncomeTransferRecommendations({
+    pockets: pockets
+      .filter((p) => p.accountId && p.percentage > 0)
+      .map((p) => ({
+        accountId: p.accountId!,
+        accountName: p.accountName || balanceByAccountId.get(p.accountId!)?.name || 'Rekening',
+        accountColor: p.accountColor || balanceByAccountId.get(p.accountId!)?.color || null,
+        percentage: p.percentage,
+      })),
+    incomeByAccount,
+    transferByPair,
+    accounts: accountBalances,
+  });
 
   return {
     period,
@@ -154,90 +263,65 @@ export async function computeAllocationInsights(companyId: string): Promise<Allo
   };
 }
 
-function buildTransferRecommendations(
-  summaries: AccountAllocationSummary[],
-  allAccounts: { id: string; name: string; color: string | null; balance: number }[]
-): TransferRecommendation[] {
-  type Pool = {
+/**
+ * Suggest remaining transfers for period income after subtracting transfers already done.
+ */
+function buildIncomeTransferRecommendations(params: {
+  pockets: {
     accountId: string;
     accountName: string;
     accountColor: string | null;
-    amount: number;
-  };
+    percentage: number;
+  }[];
+  incomeByAccount: Map<string, number>;
+  transferByPair: Map<string, number>;
+  accounts: { id: string; name: string; color: string | null; balance: number }[];
+}): TransferRecommendation[] {
+  const uniquePocketAccounts = new Set(params.pockets.map((p) => p.accountId));
+  if (uniquePocketAccounts.size <= 1) return [];
 
-  // Account has more cash than linked pocket totals → surplus that could fund underfunded accounts
-  // Account has less cash than pocket needs → deficit
-  const deficits: Pool[] = summaries
-    .filter((s) => s.difference < -EPS)
-    .map((s) => ({
-      accountId: s.accountId,
-      accountName: s.accountName,
-      accountColor: s.accountColor,
-      amount: Math.abs(s.difference),
-    }))
-    .sort((a, b) => b.amount - a.amount);
+  const pctTotal = params.pockets.reduce((s, p) => s + p.percentage, 0);
+  if (pctTotal <= EPS) return [];
 
-  if (deficits.length === 0) return [];
+  const accountMeta = new Map(params.accounts.map((a) => [a.id, a]));
+  const agg = new Map<string, TransferRecommendation>();
 
-  const surplusFromLinked: Pool[] = summaries
-    .filter((s) => s.difference > EPS)
-    .map((s) => ({
-      accountId: s.accountId,
-      accountName: s.accountName,
-      accountColor: s.accountColor,
-      amount: s.difference,
-    }));
+  for (const [fromId, incomeAmt] of params.incomeByAccount) {
+    if (incomeAmt <= EPS) continue;
+    const fromMeta = accountMeta.get(fromId);
+    if (!fromMeta) continue;
 
-  const linkedIds = new Set(summaries.map((s) => s.accountId));
-  const surplusFromUnlinked: Pool[] = allAccounts
-    .filter((a) => !linkedIds.has(a.id) && a.balance > EPS)
-    .map((a) => ({
-      accountId: a.id,
-      accountName: a.name,
-      accountColor: a.color,
-      amount: a.balance,
-    }));
+    for (const pocket of params.pockets) {
+      if (pocket.accountId === fromId) continue;
 
-  const surpluses = [...surplusFromLinked, ...surplusFromUnlinked].sort((a, b) => b.amount - a.amount);
+      const needed = incomeAmt * (pocket.percentage / 100);
+      if (needed <= EPS) continue;
 
-  const recommendations: TransferRecommendation[] = [];
-  let si = 0;
-  let di = 0;
+      const key = `${fromId}→${pocket.accountId}`;
+      const already = params.transferByPair.get(key) || 0;
+      const remaining = needed - already;
+      if (remaining <= EPS) continue;
 
-  while (si < surpluses.length && di < deficits.length) {
-    const from = surpluses[si];
-    const to = deficits[di];
-    if (from.accountId === to.accountId) {
-      si += 1;
-      continue;
+      const existing = agg.get(key);
+      if (existing) {
+        existing.amount += remaining;
+      } else {
+        agg.set(key, {
+          fromAccountId: fromId,
+          fromAccountName: fromMeta.name,
+          fromAccountColor: fromMeta.color,
+          toAccountId: pocket.accountId,
+          toAccountName: pocket.accountName,
+          toAccountColor: pocket.accountColor,
+          amount: remaining,
+          reason: `Income di ${fromMeta.name} — alokasikan ${pocket.percentage}% ke ${pocket.accountName}`,
+        });
+      }
     }
-
-    const amount = Math.min(from.amount, to.amount);
-    if (amount <= EPS) {
-      if (from.amount <= EPS) si += 1;
-      if (to.amount <= EPS) di += 1;
-      continue;
-    }
-
-    const fromWasUnlinked = !linkedIds.has(from.accountId);
-    recommendations.push({
-      fromAccountId: from.accountId,
-      fromAccountName: from.accountName,
-      fromAccountColor: from.accountColor,
-      toAccountId: to.accountId,
-      toAccountName: to.accountName,
-      toAccountColor: to.accountColor,
-      amount,
-      reason: fromWasUnlinked
-        ? `${from.accountName} punya dana tanpa kantong tertaut, sementara ${to.accountName} kurang dari total kantongnya`
-        : `${from.accountName} kelebihan dibanding kantong, sementara ${to.accountName} masih kurang`,
-    });
-
-    from.amount -= amount;
-    to.amount -= amount;
-    if (from.amount <= EPS) si += 1;
-    if (to.amount <= EPS) di += 1;
   }
 
-  return recommendations;
+  return Array.from(agg.values())
+    .map((r) => ({ ...r, amount: Math.round(r.amount) }))
+    .filter((r) => r.amount > EPS)
+    .sort((a, b) => b.amount - a.amount);
 }

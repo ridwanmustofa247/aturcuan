@@ -131,6 +131,10 @@ model AllocationCategory {
   color           String?
   icon            String?
   sortOrder       Int                        @default(0)
+  /// USER = normal pocket; UNALLOCATED = legacy system pocket (hidden in new UI)
+  kind            String                     @default("USER")
+  /// Share of linked account balance shown on this pocket (siblings on same account must sum to 100)
+  sharePercent    Float                      @default(100)
   companyId       String
   accountId       String?
   company         Company                    @relation(fields: [companyId], references: [id], onDelete: Cascade)
@@ -138,6 +142,7 @@ model AllocationCategory {
   budgets         BudgetAllocation[]
   expenseLinks    AllocationExpenseCategory[]
   ledgers         AllocationLedger[]
+  transactions    Transaction[]
 }
 
 /// Many expense categories per allocation pos; each expense category links to at most one pos.
@@ -185,22 +190,24 @@ model AccountTransfer {
 }
 
 model Transaction {
-  id          String             @id @default(cuid())
-  date        DateTime
-  amount      Float
-  description String
-  type        String
-  categoryId  String
-  accountId   String?
-  companyId   String
-  createdById String
-  createdAt   DateTime           @default(now())
-  category    Category           @relation(fields: [categoryId], references: [id])
-  account     Account?           @relation(fields: [accountId], references: [id])
-  company     Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  ledgers         AllocationLedger[]
-  debtPayment     DebtPayment?
-  debtAsOpening   Debt?              @relation("DebtOpeningTransaction")
+  id                   String              @id @default(cuid())
+  date                 DateTime
+  amount               Float
+  description          String
+  type                 String
+  categoryId           String
+  accountId            String?
+  allocationCategoryId String?
+  companyId            String
+  createdById          String
+  createdAt            DateTime            @default(now())
+  category             Category            @relation(fields: [categoryId], references: [id])
+  account              Account?            @relation(fields: [accountId], references: [id])
+  allocationCategory   AllocationCategory? @relation(fields: [allocationCategoryId], references: [id], onDelete: SetNull)
+  company              Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  ledgers              AllocationLedger[]
+  debtPayment          DebtPayment?
+  debtAsOpening        Debt?               @relation("DebtOpeningTransaction")
 }
 
 model Contact {

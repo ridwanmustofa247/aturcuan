@@ -2,71 +2,13 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { ALLOCATION_KIND } from '@/lib/bootstrap-company';
 
 const accountSelect = { id: true, name: true, color: true, type: true };
-const expenseCategorySelect = { id: true, name: true, color: true, type: true };
 
 const includeRelations = {
   account: { select: accountSelect },
-  expenseLinks: {
-    include: { category: { select: expenseCategorySelect } },
-  },
 };
-
-async function resolveExpenseCategoryIds(
-  companyId: string,
-  expenseCategoryIds: unknown,
-  excludeAllocationId: string
-): Promise<{ ids: string[] } | { error: string }> {
-  if (!Array.isArray(expenseCategoryIds)) {
-    return { error: 'expenseCategoryIds harus berupa array' };
-  }
-
-  const uniqueIds = [...new Set(expenseCategoryIds.filter((id): id is string => typeof id === 'string' && !!id))];
-  if (uniqueIds.length === 0) {
-    return { ids: [] };
-  }
-
-  const categories = await prisma.category.findMany({
-    where: { companyId, id: { in: uniqueIds }, type: 'EXPENSE' },
-    select: { id: true },
-  });
-
-  if (categories.length !== uniqueIds.length) {
-    return { error: 'Satu atau lebih kategori pengeluaran tidak valid' };
-  }
-
-  const conflict = await prisma.allocationExpenseCategory.findFirst({
-    where: {
-      categoryId: { in: uniqueIds },
-      allocationCategoryId: { not: excludeAllocationId },
-    },
-    include: {
-      category: { select: { name: true } },
-      allocationCategory: { select: { name: true } },
-    },
-  });
-
-  if (conflict) {
-    return {
-      error: `Kategori "${conflict.category.name}" sudah tertaut ke pos "${conflict.allocationCategory.name}"`,
-    };
-  }
-
-  return { ids: uniqueIds };
-}
-
-function serialize(category: {
-  expenseLinks?: { category: { id: string; name: string; color: string | null; type: string } }[];
-  [key: string]: unknown;
-}) {
-  const { expenseLinks = [], ...rest } = category;
-  return {
-    ...rest,
-    expenseCategories: expenseLinks.map((l) => l.category),
-    expenseCategoryIds: expenseLinks.map((l) => l.category.id),
-  };
-}
 
 export async function PUT(
   req: Request,
@@ -81,7 +23,7 @@ export async function PUT(
     const { id } = await params;
 
     const body = await req.json();
-    const { name, color, icon, accountId, expenseCategoryIds } = body;
+    const { name, color, icon, accountId } = body;
 
     const existing = await prisma.allocationCategory.findFirst({
       where: { id, companyId },
@@ -91,58 +33,42 @@ export async function PUT(
       return NextResponse.json({ error: 'Pos alokasi tidak ditemukan' }, { status: 404 });
     }
 
-    let linkedAccountId: string | null | undefined = undefined;
+    if (existing.kind === ALLOCATION_KIND.UNALLOCATED) {
+      return NextResponse.json({ error: 'Kantong sistem tidak bisa diubah' }, { status: 400 });
+    }
+
+    if (accountId !== undefined && (accountId === null || accountId === '')) {
+      return NextResponse.json({ error: 'Kantong wajib dikaitkan ke rekening' }, { status: 400 });
+    }
+
+    let linkedAccountId: string | undefined = undefined;
     if (accountId !== undefined) {
-      if (accountId === null || accountId === '') {
-        linkedAccountId = null;
-      } else {
-        const account = await prisma.account.findFirst({
-          where: { id: accountId, companyId },
-        });
-        if (!account) {
-          return NextResponse.json({ error: 'Rekening tidak valid' }, { status: 400 });
-        }
-        linkedAccountId = account.id;
-      }
-    }
-
-    let expenseIds: string[] | undefined;
-    if (expenseCategoryIds !== undefined) {
-      const expenseResult = await resolveExpenseCategoryIds(companyId, expenseCategoryIds, id);
-      if ('error' in expenseResult) {
-        return NextResponse.json({ error: expenseResult.error }, { status: 400 });
-      }
-      expenseIds = expenseResult.ids;
-    }
-
-    const updated = await prisma.$transaction(async (tx) => {
-      if (expenseIds !== undefined) {
-        await tx.allocationExpenseCategory.deleteMany({
-          where: { allocationCategoryId: id },
-        });
-        if (expenseIds.length > 0) {
-          await tx.allocationExpenseCategory.createMany({
-            data: expenseIds.map((categoryId) => ({
-              allocationCategoryId: id,
-              categoryId,
-            })),
-          });
-        }
-      }
-
-      return tx.allocationCategory.update({
-        where: { id },
-        data: {
-          ...(name && { name: name.trim() }),
-          ...(color && { color }),
-          ...(icon && { icon }),
-          ...(linkedAccountId !== undefined ? { accountId: linkedAccountId } : {}),
-        },
-        include: includeRelations,
+      const account = await prisma.account.findFirst({
+        where: { id: accountId, companyId },
       });
+      if (!account) {
+        return NextResponse.json({ error: 'Rekening tidak valid' }, { status: 400 });
+      }
+      linkedAccountId = account.id;
+    }
+
+    const nextAccountId = linkedAccountId ?? existing.accountId;
+    if (!nextAccountId) {
+      return NextResponse.json({ error: 'Kantong wajib dikaitkan ke rekening' }, { status: 400 });
+    }
+
+    const updated = await prisma.allocationCategory.update({
+      where: { id },
+      data: {
+        ...(name && { name: name.trim() }),
+        ...(color && { color }),
+        ...(icon && { icon }),
+        accountId: nextAccountId,
+      },
+      include: includeRelations,
     });
 
-    return NextResponse.json(serialize(updated));
+    return NextResponse.json(updated);
   } catch (error) {
     console.error('API Error:', error);
     return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
@@ -169,10 +95,13 @@ export async function DELETE(
       return NextResponse.json({ error: 'Pos alokasi tidak ditemukan' }, { status: 404 });
     }
 
+    if (existing.kind === ALLOCATION_KIND.UNALLOCATED) {
+      return NextResponse.json({ error: 'Kantong sistem tidak bisa dihapus' }, { status: 400 });
+    }
+
     await prisma.budgetAllocation.deleteMany({
       where: { allocationCategoryId: id, companyId },
     });
-
     await prisma.allocationCategory.delete({ where: { id } });
 
     return NextResponse.json({ message: 'Pos alokasi berhasil dihapus' });

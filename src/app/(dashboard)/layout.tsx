@@ -225,8 +225,30 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
     }
     if (status === 'authenticated' && session?.user && !(session.user as any).companyId) {
       router.replace('/onboarding');
+      return;
     }
-  }, [status, session, router]);
+    if (status === 'authenticated' && session?.user && (session.user as any).companyId) {
+      if (pathname.startsWith('/setup') || pathname.startsWith('/billing') || pathname.startsWith('/settings') || pathname.startsWith('/admin')) {
+        return;
+      }
+      let cancelled = false;
+      (async () => {
+        try {
+          const res = await fetch('/api/setup');
+          if (!res.ok || cancelled) return;
+          const data = await res.json();
+          if (!cancelled && !data.isComplete) {
+            router.replace('/setup');
+          }
+        } catch {
+          /* ignore */
+        }
+      })();
+      return () => {
+        cancelled = true;
+      };
+    }
+  }, [status, session, router, pathname]);
 
   if (status === 'loading') {
     return (

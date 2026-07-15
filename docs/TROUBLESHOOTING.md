@@ -128,9 +128,13 @@ Gate utama di **UI** (`effectivePlan`). API reports belum selalu men-check `expo
 
 ### D2. Kantong alokasi kosong / salah
 
-**Cek:** `allocation-pockets` ledger, kategori expense ter-link ke kantong, backfill.
+**Cek:** tautan `accountId`, `sharePercent` per rekening (harus total 100%), ledger income di `allocation-pockets`.
 
-File: `src/lib/allocation-pockets.ts`, halaman `/budget`.
+File: `src/lib/allocation-pockets.ts`, halaman `/budget`, setup `/setup`.
+
+**Saldo tampilan:** `displayBalance = accountBalance × sharePercent/100`. Saldo awal rekening langsung terlihat setelah kantong dikaitkan — bukan lewat ledger ADJUSTMENT.
+
+**% income** (`BudgetAllocation.percentage`) hanya mempengaruhi meteran “income masuk” dan saran transfer, bukan angka saldo terkait.
 
 ### D3. Pelunasan utang tidak memotong “sisa”
 

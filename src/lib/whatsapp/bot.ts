@@ -173,6 +173,7 @@ async function confirmDraft(
     type: draft.type,
     categoryId: draft.categoryId,
     accountId: draft.accountId,
+    requireExpensePocket: false,
   });
 
   await clearSession(phoneE164);

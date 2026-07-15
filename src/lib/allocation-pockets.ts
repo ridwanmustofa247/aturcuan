@@ -1,6 +1,7 @@
 import { endOfMonth, format, startOfMonth } from 'date-fns';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
+import { ALLOCATION_KIND } from '@/lib/bootstrap-company';
 
 type DbClient = PrismaClient | Prisma.TransactionClient;
 
@@ -12,39 +13,71 @@ export type TxLike = {
   categoryId: string;
   companyId: string;
   description?: string;
+  accountId?: string | null;
+  allocationCategoryId?: string | null;
 };
 
 export type PocketBalance = {
   id: string;
   name: string;
   color: string | null;
+  kind: string;
+  /** @deprecated Use percentage — kept for UI compat (= display weight within account) */
+  sharePercent: number;
   accountId: string | null;
   accountName: string | null;
   accountColor: string | null;
   accountBalance: number | null;
+  /** Derived from linked account using income % within that account group */
+  displayBalance: number;
+  /** Alias of displayBalance */
   balance: number;
   monthIn: number;
   monthOut: number;
   percentage: number;
-  difference: number | null; // accountBalance - pocket balance when linked
-  expenseCategories: { id: string; name: string; color: string | null }[];
+  difference: number | null;
 };
 
 const EPS = 0.01;
+
+/**
+ * Within one rekening, split display by income % of sibling pockets.
+ * 1 pocket → 100% of account. Multiple → weight by percentage (equal if all 0).
+ */
+export function displayWeightWithinAccount(
+  pocketId: string,
+  siblings: { id: string; percentage: number }[]
+): number {
+  if (siblings.length === 0) return 0;
+  if (siblings.length === 1) return siblings[0].id === pocketId ? 1 : 0;
+
+  const totalPct = siblings.reduce((s, p) => s + (p.percentage || 0), 0);
+  const self = siblings.find((p) => p.id === pocketId);
+  if (!self) return 0;
+
+  if (totalPct <= EPS) {
+    return 1 / siblings.length;
+  }
+  return (self.percentage || 0) / totalPct;
+}
 
 async function getBudgetRules(db: DbClient, companyId: string, period: string) {
   const rules = await db.budgetAllocation.findMany({
     where: { companyId, period },
     include: {
       allocationCategory: {
-        select: { id: true, name: true, sortOrder: true },
+        select: { id: true, name: true, sortOrder: true, kind: true },
       },
     },
     orderBy: { allocationCategory: { sortOrder: 'asc' } },
   });
 
   return rules
-    .filter((r) => r.allocationCategory)
+    .filter(
+      (r) =>
+        r.allocationCategory &&
+        r.allocationCategory.kind !== ALLOCATION_KIND.UNALLOCATED
+    )
     .map((r) => ({
       allocationCategoryId: r.allocationCategoryId,
       percentage: r.percentage || 0,
@@ -88,26 +121,131 @@ export async function distributeIncomeToPockets(db: DbClient, tx: TxLike) {
   });
 }
 
-export async function applyExpenseToPocket(db: DbClient, tx: TxLike) {
-  if (tx.amount <= 0) return;
-
-  const link = await db.allocationExpenseCategory.findUnique({
-    where: { categoryId: tx.categoryId },
-    select: { allocationCategoryId: true },
-  });
-
-  if (!link) return;
-
-  await db.allocationLedger.create({
-    data: {
-      date: tx.date,
-      amount: -Math.abs(tx.amount),
-      type: 'EXPENSE',
-      allocationCategoryId: link.allocationCategoryId,
-      transactionId: tx.id,
-      companyId: tx.companyId,
-      note: tx.description ? `Pengeluaran: ${tx.description}` : null,
+async function getPocketsForAccount(db: DbClient, companyId: string, accountId: string) {
+  return db.allocationCategory.findMany({
+    where: {
+      companyId,
+      accountId,
+      kind: { not: ALLOCATION_KIND.UNALLOCATED },
     },
+    select: { id: true, name: true },
+    orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+  });
+}
+
+/** Resolve / validate kantong for pengeluaran. UI path requires explicit pick when multi-pocket. */
+export async function resolveExpenseAllocationCategory(
+  db: DbClient,
+  params: {
+    companyId: string;
+    accountId: string;
+    allocationCategoryId?: string | null;
+    requireForMulti?: boolean;
+  }
+): Promise<{ ok: true; allocationCategoryId: string | null } | { ok: false; error: string }> {
+  const pockets = await getPocketsForAccount(db, params.companyId, params.accountId);
+
+  if (pockets.length === 0) {
+    return { ok: true, allocationCategoryId: null };
+  }
+
+  if (pockets.length === 1) {
+    return { ok: true, allocationCategoryId: pockets[0].id };
+  }
+
+  const chosen = params.allocationCategoryId?.trim() || null;
+  if (!chosen) {
+    if (params.requireForMulti) {
+      return {
+        ok: false,
+        error: 'Pilih kantong sumber dana — rekening ini punya lebih dari satu kantong',
+      };
+    }
+    return { ok: true, allocationCategoryId: null };
+  }
+
+  const match = pockets.find((p) => p.id === chosen);
+  if (!match) {
+    return { ok: false, error: 'Kantong tidak valid untuk rekening ini' };
+  }
+
+  return { ok: true, allocationCategoryId: chosen };
+}
+
+export async function applyExpenseToPocket(db: DbClient, tx: TxLike) {
+  if (tx.amount <= 0 || !tx.accountId) return;
+
+  const amount = Math.abs(tx.amount);
+  const note = tx.description ? `Pengeluaran: ${tx.description}` : null;
+
+  if (tx.allocationCategoryId) {
+    await db.allocationLedger.create({
+      data: {
+        date: tx.date,
+        amount: -amount,
+        type: 'EXPENSE',
+        allocationCategoryId: tx.allocationCategoryId,
+        transactionId: tx.id,
+        companyId: tx.companyId,
+        note,
+      },
+    });
+    return;
+  }
+
+  const pockets = await getPocketsForAccount(db, tx.companyId, tx.accountId);
+  if (pockets.length === 0) return;
+
+  if (pockets.length === 1) {
+    await db.allocationLedger.create({
+      data: {
+        date: tx.date,
+        amount: -amount,
+        type: 'EXPENSE',
+        allocationCategoryId: pockets[0].id,
+        transactionId: tx.id,
+        companyId: tx.companyId,
+        note,
+      },
+    });
+    return;
+  }
+
+  // Non-UI paths (utang, WhatsApp): split by income % when no explicit pocket
+  const period = format(tx.date, 'yyyy-MM');
+  const rules = await getBudgetRules(db, tx.companyId, period);
+  const ruleById = new Map(rules.map((r) => [r.allocationCategoryId, r.percentage || 0]));
+  const weighted = pockets.map((p) => ({
+    id: p.id,
+    percentage: ruleById.get(p.id) || 0,
+  }));
+  const totalPct = weighted.reduce((s, w) => s + w.percentage, 0);
+
+  const entries =
+    totalPct > EPS
+      ? weighted
+          .filter((w) => w.percentage > 0)
+          .map((w) => ({
+            allocationCategoryId: w.id,
+            amount: amount * (w.percentage / totalPct),
+          }))
+      : weighted.map((w) => ({
+          allocationCategoryId: w.id,
+          amount: amount / weighted.length,
+        }));
+
+  await db.allocationLedger.createMany({
+    data: entries
+      .filter((e) => e.amount > EPS)
+      .map(({ allocationCategoryId, amount: share }) => ({
+        date: tx.date,
+        amount: -share,
+        type: 'EXPENSE',
+        allocationCategoryId,
+        transactionId: tx.id,
+        companyId: tx.companyId,
+        note,
+      })),
   });
 }
 
@@ -126,50 +264,65 @@ export async function getPocketBalances(
     period?: string;
     accountBalances?: Map<string, number>;
     flowRange?: { start: Date; end: Date };
+    includeUnallocated?: boolean;
   }
 ): Promise<PocketBalance[]> {
   const period = options?.period || format(new Date(), 'yyyy-MM');
-  const flowStart = options?.flowRange?.start ?? startOfMonth(options?.period ? new Date(`${period}-01T12:00:00`) : new Date());
-  const flowEnd = options?.flowRange?.end ?? endOfMonth(options?.period ? new Date(`${period}-01T12:00:00`) : new Date());
+  const flowStart =
+    options?.flowRange?.start ??
+    startOfMonth(options?.period ? new Date(`${period}-01T12:00:00`) : new Date());
+  const flowEnd =
+    options?.flowRange?.end ??
+    endOfMonth(options?.period ? new Date(`${period}-01T12:00:00`) : new Date());
 
   const categories = await prisma.allocationCategory.findMany({
-    where: { companyId },
+    where: {
+      companyId,
+      ...(options?.includeUnallocated
+        ? {}
+        : { kind: { not: ALLOCATION_KIND.UNALLOCATED } }),
+    },
     include: {
       account: { select: { id: true, name: true, color: true } },
-      expenseLinks: {
-        include: { category: { select: { id: true, name: true, color: true } } },
-      },
       budgets: { where: { period } },
     },
     orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
   });
 
-  const ledgerSums = await prisma.allocationLedger.groupBy({
-    by: ['allocationCategoryId'],
-    where: { companyId },
-    _sum: { amount: true },
-  });
-  const balanceMap = new Map(
-    ledgerSums.map((r) => [r.allocationCategoryId, r._sum.amount || 0])
-  );
-
   const monthRows = await prisma.allocationLedger.findMany({
     where: {
       companyId,
       date: { gte: flowStart, lte: flowEnd },
+      type: { in: ['INCOME_ALLOC', 'EXPENSE'] },
+    },
+    select: { allocationCategoryId: true, amount: true, type: true },
+  });
+
+  const trackedRows = await prisma.allocationLedger.findMany({
+    where: {
+      companyId,
+      type: { in: ['INCOME_ALLOC', 'EXPENSE'] },
     },
     select: { allocationCategoryId: true, amount: true },
   });
 
+  const trackedMap = new Map<string, number>();
+  for (const row of trackedRows) {
+    trackedMap.set(
+      row.allocationCategoryId,
+      (trackedMap.get(row.allocationCategoryId) || 0) + row.amount
+    );
+  }
+
   const monthInMap = new Map<string, number>();
   const monthOutMap = new Map<string, number>();
   for (const row of monthRows) {
-    if (row.amount >= 0) {
+    if (row.type === 'INCOME_ALLOC' && row.amount >= 0) {
       monthInMap.set(
         row.allocationCategoryId,
         (monthInMap.get(row.allocationCategoryId) || 0) + row.amount
       );
-    } else {
+    } else if (row.type === 'EXPENSE' || row.amount < 0) {
       monthOutMap.set(
         row.allocationCategoryId,
         (monthOutMap.get(row.allocationCategoryId) || 0) + Math.abs(row.amount)
@@ -177,41 +330,70 @@ export async function getPocketBalances(
     }
   }
 
+  // Sibling groups by account for display split via income %
+  const byAccount = new Map<string, { id: string; percentage: number }[]>();
+  for (const cat of categories) {
+    const accountId = cat.accountId || cat.account?.id;
+    if (!accountId) continue;
+    const pct = cat.budgets[0]?.percentage ?? 0;
+    const list = byAccount.get(accountId) || [];
+    list.push({ id: cat.id, percentage: pct });
+    byAccount.set(accountId, list);
+  }
+
   return categories.map((cat) => {
     const budget = cat.budgets[0];
-    const balance = balanceMap.get(cat.id) || 0;
+    const percentage = budget?.percentage ?? 0;
     const accountId = cat.accountId || cat.account?.id || null;
     const accountBalance =
-      accountId != null
-        ? (options?.accountBalances?.get(accountId) ?? null)
-        : null;
-    const difference = accountBalance != null ? accountBalance - balance : null;
+      accountId != null ? (options?.accountBalances?.get(accountId) ?? null) : null;
+
+    const siblings = accountId ? byAccount.get(accountId) || [] : [];
+    const weight = displayWeightWithinAccount(cat.id, siblings);
+
+    let displayBalance = 0;
+    if (accountBalance != null) {
+      if (siblings.length <= 1) {
+        displayBalance = accountBalance;
+      } else {
+        const sumTracked = siblings.reduce((s, p) => s + (trackedMap.get(p.id) || 0), 0);
+        const untracked = accountBalance - sumTracked;
+        const tracked = trackedMap.get(cat.id) || 0;
+        displayBalance = tracked + untracked * weight;
+      }
+    }
+
+    const displaySharePct = weight * 100;
 
     return {
       id: cat.id,
       name: cat.name,
       color: cat.color,
+      kind: cat.kind || ALLOCATION_KIND.USER,
+      sharePercent: displaySharePct,
       accountId,
       accountName: cat.account?.name ?? null,
       accountColor: cat.account?.color ?? null,
       accountBalance,
-      balance,
+      displayBalance,
+      balance: displayBalance,
       monthIn: monthInMap.get(cat.id) || 0,
       monthOut: monthOutMap.get(cat.id) || 0,
-      percentage: budget?.percentage ?? 0,
-      difference,
-      expenseCategories: cat.expenseLinks.map((l) => l.category),
+      percentage,
+      difference: accountBalance != null ? accountBalance - displayBalance : null,
     };
   });
 }
 
 /**
- * Replay all transactions into ledgers when company has txs but empty ledger
- * (or force=true to rebuild).
+ * Replay income/expense ledgers from transactions (force rebuild).
+ * Does not create UNALLOCATED pockets.
  */
 export async function backfillLedgers(companyId: string, force = false) {
   const [ledgerCount, txCount] = await Promise.all([
-    prisma.allocationLedger.count({ where: { companyId } }),
+    prisma.allocationLedger.count({
+      where: { companyId, type: { in: ['INCOME_ALLOC', 'EXPENSE'] } },
+    }),
     prisma.transaction.count({ where: { companyId } }),
   ]);
 
@@ -230,11 +412,15 @@ export async function backfillLedgers(companyId: string, force = false) {
       categoryId: true,
       companyId: true,
       description: true,
+      accountId: true,
+      allocationCategoryId: true,
     },
   });
 
   await prisma.$transaction(async (tx) => {
-    await tx.allocationLedger.deleteMany({ where: { companyId } });
+    await tx.allocationLedger.deleteMany({
+      where: { companyId, type: { in: ['INCOME_ALLOC', 'EXPENSE'] } },
+    });
     for (const row of transactions) {
       await syncLedgerForTransaction(tx, row);
     }
@@ -243,15 +429,75 @@ export async function backfillLedgers(companyId: string, force = false) {
   return { skipped: false, ledgerCount: 0, txCount: transactions.length, rebuilt: transactions.length };
 }
 
-/** Ensure ledgers exist for existing data (lazy backfill). */
 export async function ensureLedgersBackfilled(companyId: string) {
   const [ledgerCount, txCount] = await Promise.all([
-    prisma.allocationLedger.count({ where: { companyId } }),
+    prisma.allocationLedger.count({
+      where: { companyId, type: { in: ['INCOME_ALLOC', 'EXPENSE'] } },
+    }),
     prisma.transaction.count({ where: { companyId } }),
   ]);
 
   if (txCount > 0 && ledgerCount === 0) {
     return backfillLedgers(companyId, true);
   }
+
+  // Repair expenses that never wrote a pocket ledger (no kategori link / old logic)
+  await repairMissingExpenseLedgers(companyId);
+
   return { skipped: true, ledgerCount, txCount };
+}
+
+/** Sync EXPENSE transactions that have no allocationLedger row yet. */
+export async function repairMissingExpenseLedgers(companyId: string) {
+  const expenses = await prisma.transaction.findMany({
+    where: { companyId, type: 'EXPENSE' },
+    select: {
+      id: true,
+      date: true,
+      amount: true,
+      type: true,
+      categoryId: true,
+      companyId: true,
+      description: true,
+      accountId: true,
+      allocationCategoryId: true,
+    },
+  });
+  if (expenses.length === 0) return { repaired: 0 };
+
+  const existing = await prisma.allocationLedger.findMany({
+    where: {
+      companyId,
+      type: 'EXPENSE',
+      transactionId: { in: expenses.map((e) => e.id) },
+    },
+    select: { transactionId: true },
+  });
+  const hasLedger = new Set(existing.map((e) => e.transactionId).filter(Boolean) as string[]);
+
+  let repaired = 0;
+  for (const row of expenses) {
+    if (hasLedger.has(row.id)) continue;
+    await syncLedgerForTransaction(prisma, row);
+    repaired += 1;
+  }
+  return { repaired };
+}
+
+/** Setup progress for onboarding gate. */
+export async function getCompanySetupStatus(companyId: string) {
+  const [accountCount, pocketCount] = await Promise.all([
+    prisma.account.count({ where: { companyId } }),
+    prisma.allocationCategory.count({
+      where: { companyId, kind: ALLOCATION_KIND.USER },
+    }),
+  ]);
+
+  return {
+    accountCount,
+    pocketCount,
+    needsAccount: accountCount === 0,
+    needsPocket: accountCount > 0 && pocketCount === 0,
+    isComplete: accountCount > 0 && pocketCount > 0,
+  };
 }

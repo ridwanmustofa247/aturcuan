@@ -15,6 +15,7 @@ import {
   MapPin,
   Phone,
   HandCoins,
+  Lightbulb,
 } from 'lucide-react';
 import {
   LineChart,
@@ -59,7 +60,9 @@ interface DashboardData {
   omzetAllocations: {
     id?: string;
     name: string;
+    kind?: string;
     percentage: number;
+    sharePercent?: number;
     amount: number;
     pocketBalance?: number;
     monthIn?: number;
@@ -69,12 +72,18 @@ interface DashboardData {
     accountName?: string | null;
     accountBalance?: number | null;
     difference?: number | null;
-    expenseCategories?: { id: string; name: string; color: string | null }[];
+    incomeTarget?: number;
+    incomeNet?: number;
+    incomeSelisih?: number;
   }[];
   totalAllocated: number;
   unallocated: number;
   accountBalances: { id: string; name: string; type: string; balance: number; color: string }[];
   totalBalance: number;
+  totalsMismatch?: boolean;
+  allocationBalanceMismatch?: boolean;
+  transferRecommendationCount?: number;
+  showAllocationTransferAlert?: boolean;
   recentTransactions: {
     id: string;
     date: string;
@@ -121,6 +130,10 @@ export default function DashboardPage() {
           totalAllocated: json.totalAllocated || 0,
           unallocated: json.unallocated || 0,
           totalBalance: json.totalBalance || 0,
+          totalsMismatch: json.totalsMismatch || false,
+          allocationBalanceMismatch: json.allocationBalanceMismatch || false,
+          transferRecommendationCount: json.transferRecommendationCount || 0,
+          showAllocationTransferAlert: json.showAllocationTransferAlert || false,
         });
       } else if (res.status === 401) {
         setError('Sesi login berakhir. Silakan masuk kembali.');
@@ -569,7 +582,11 @@ export default function DashboardPage() {
                     className="currency"
                     style={{
                       fontWeight: 700,
-                      color: data.totalAllocated < 0 ? 'var(--rose)' : 'var(--blue)',
+                      color: data.totalsMismatch
+                        ? 'var(--amber, #f59e0b)'
+                        : data.totalAllocated < 0
+                          ? 'var(--rose)'
+                          : 'var(--blue)',
                     }}
                   >
                     {formatCurrency(data.totalAllocated)}
@@ -577,9 +594,82 @@ export default function DashboardPage() {
                 </div>
               </div>
 
+              {data.showAllocationTransferAlert && (
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'flex-start',
+                    gap: '12px',
+                    padding: '14px 16px',
+                    marginBottom: '16px',
+                    background: 'var(--bg-secondary)',
+                    borderRadius: '10px',
+                    borderLeft: '3px solid var(--amber, #f59e0b)',
+                  }}
+                >
+                  <Lightbulb
+                    size={20}
+                    style={{ color: 'var(--amber, #f59e0b)', flexShrink: 0, marginTop: '2px' }}
+                  />
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 600, fontSize: '0.9rem', marginBottom: '4px' }}>
+                      Saldo rekening dan kantong belum seimbang
+                    </div>
+                    <p style={{ margin: '0 0 10px', fontSize: '0.8125rem', color: 'var(--text-secondary)' }}>
+                      {data.totalsMismatch && Math.abs(data.unallocated) < 1 && (
+                        <>
+                          Total rekening ({formatCurrency(data.totalBalance)}) dan total kantong (
+                          {formatCurrency(data.totalAllocated)}) belum sama.{' '}
+                        </>
+                      )}
+                      {(data.transferRecommendationCount || 0) > 0
+                        ? `Ada ${data.transferRecommendationCount} saran transfer untuk menyamakan dana nyata dengan alokasi kantong.`
+                        : 'Periksa rekomendasi transfer di halaman Rekening agar dana mengikuti rencana kantong.'}
+                    </p>
+                    <Link href="/accounts" className="btn btn-secondary btn-sm">
+                      Lihat rekomendasi transfer
+                    </Link>
+                  </div>
+                </div>
+              )}
+
+              {data.unallocated !== 0 && (
+                <div
+                  style={{
+                    padding: '12px',
+                    background: 'var(--bg-secondary)',
+                    borderRadius: '8px',
+                    marginBottom: '16px',
+                    borderLeft: '3px solid #94a3b8',
+                  }}
+                >
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                    Rekening belum tertaut kantong
+                  </div>
+                  <div
+                    className="currency"
+                    style={{
+                      fontWeight: 700,
+                      marginTop: '4px',
+                      color: data.unallocated < 0 ? 'var(--rose)' : 'var(--text-primary)',
+                    }}
+                  >
+                    {formatCurrency(data.unallocated)}
+                  </div>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '4px' }}>
+                    Kaitkan ke kantong di halaman Kantong Alokasi agar saldo tampil di sana
+                  </div>
+                </div>
+              )}
+
               <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '0', marginBottom: '12px' }}>
                 {data.omzetAllocations.map((alloc, i) => {
                   const balance = alloc.pocketBalance ?? alloc.amount;
+                  // Selisih vs % dari income periode (bukan dari total saldo rekening)
+                  const target = alloc.incomeTarget ?? 0;
+                  const selisih = alloc.incomeSelisih ?? 0;
+                  const hasSelisih =
+                    (data.totalIncome || 0) > 0 && Math.abs(selisih) >= 1;
                   return (
                     <div
                       key={alloc.id || i}
@@ -611,44 +701,40 @@ export default function DashboardPage() {
                             </span>
                           </div>
                           <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
-                            Masuk {formatCurrency(alloc.monthIn || 0)} · Keluar{' '}
+                            Income masuk {formatCurrency(alloc.monthIn || 0)} · Keluar{' '}
                             {formatCurrency(alloc.monthOut || 0)}
                           </div>
                           {alloc.accountName ? (
                             <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
                               {alloc.accountName}:{' '}
-                              <span
-                                className="currency"
-                                style={{
-                                  color:
-                                    (alloc.accountBalance ?? 0) < 0 ? 'var(--rose)' : 'var(--text-secondary)',
-                                }}
-                              >
+                              <span className="currency">
                                 {formatCurrency(alloc.accountBalance ?? 0)}
                               </span>
-                              {alloc.difference != null && (
-                                <span
-                                  style={{
-                                    marginLeft: '8px',
-                                    color: alloc.difference >= 0 ? 'var(--emerald)' : 'var(--rose)',
-                                    fontWeight: 600,
-                                  }}
-                                >
-                                  {alloc.difference >= 0 ? '+' : ''}
-                                  {formatCurrency(alloc.difference)}
-                                </span>
-                              )}
                             </div>
                           ) : (
                             <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '2px' }}>
                               Belum dikaitkan ke rekening
                             </div>
                           )}
-                          {alloc.expenseCategories && alloc.expenseCategories.length > 0 ? (
-                            <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
-                              Pengeluaran: {alloc.expenseCategories.map((c) => c.name).join(', ')}
+                          {hasSelisih && (
+                            <div
+                              style={{
+                                fontSize: '0.75rem',
+                                color: 'var(--rose)',
+                                fontWeight: 600,
+                                marginTop: '2px',
+                              }}
+                            >
+                              Selisih vs alokasi income {alloc.percentage || 0}%:{' '}
+                              <span className="currency">
+                                {selisih > 0 ? '+' : ''}
+                                {formatCurrency(selisih)}
+                              </span>
+                              <span style={{ fontWeight: 400, marginLeft: '4px', color: 'var(--text-muted)' }}>
+                                (target income {formatCurrency(target)})
+                              </span>
                             </div>
-                          ) : null}
+                          )}
                         </div>
                       </div>
                       <span
@@ -656,7 +742,7 @@ export default function DashboardPage() {
                         style={{
                           fontWeight: 600,
                           flexShrink: 0,
-                          color: balance < 0 ? 'var(--rose)' : 'var(--blue)',
+                          color: hasSelisih ? 'var(--rose)' : balance < 0 ? 'var(--rose)' : 'var(--blue)',
                         }}
                       >
                         {formatCurrency(balance)}

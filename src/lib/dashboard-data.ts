@@ -3,6 +3,11 @@ import { endOfMonth, format, startOfMonth } from 'date-fns';
 import { computeAccountBalances } from '@/lib/accounts';
 import { ensureLedgersBackfilled, getPocketBalances } from '@/lib/allocation-pockets';
 import {
+  accountIncomeNet,
+  computeAllocationInsights,
+  loadPeriodIncomeAndTransfers,
+} from '@/lib/allocation-insights';
+import {
   type DashboardPeriodInput,
   getCustomMonthlyTrendMonths,
   getDailyTrendDays,
@@ -141,24 +146,96 @@ export async function getCompanyDashboardData(
     flowRange: { start: period.start, end: period.end },
   });
 
-  const omzetAllocations = pockets.map((p) => ({
-    id: p.id,
-    name: p.name,
-    percentage: p.percentage,
-    amount: p.balance,
-    pocketBalance: p.balance,
-    monthIn: p.monthIn,
-    monthOut: p.monthOut,
-    color: p.color,
-    accountId: p.accountId,
-    accountName: p.accountName,
-    accountBalance: p.accountBalance,
-    difference: p.difference,
-    expenseCategories: p.expenseCategories,
-  }));
+  const {
+    incomeByAccount,
+    transferInByAccount,
+    transferOutByAccount,
+    totalIncome: periodLinkedIncome,
+  } = await loadPeriodIncomeAndTransfers(companyId, period.start, period.end);
+
+  const omzetAllocations = pockets.map((p) => {
+    const incomeTarget = periodLinkedIncome * ((p.percentage || 0) / 100);
+    let incomeNet = 0;
+    if (p.accountId) {
+      const net = accountIncomeNet(
+        p.accountId,
+        incomeByAccount,
+        transferInByAccount,
+        transferOutByAccount
+      );
+      const siblings = pockets.filter((x) => x.accountId === p.accountId);
+      const sibPct = siblings.reduce((s, x) => s + (x.percentage || 0), 0);
+      if (siblings.length <= 1 || sibPct <= 1) {
+        incomeNet = net;
+      } else {
+        incomeNet = net * ((p.percentage || 0) / sibPct);
+      }
+    }
+    const incomeSelisih = incomeNet - incomeTarget;
+
+    return {
+      id: p.id,
+      name: p.name,
+      kind: p.kind,
+      percentage: p.percentage,
+      sharePercent: p.sharePercent,
+      amount: p.displayBalance,
+      pocketBalance: p.displayBalance,
+      monthIn: p.monthIn,
+      monthOut: p.monthOut,
+      color: p.color,
+      accountId: p.accountId,
+      accountName: p.accountName,
+      accountBalance: p.accountBalance,
+      difference: p.difference,
+      incomeTarget,
+      incomeNet,
+      incomeSelisih,
+    };
+  });
 
   const totalAllocated = omzetAllocations.reduce((sum, a) => sum + a.pocketBalance, 0);
-  const unallocated = Math.max(0, totalBalance - totalAllocated);
+  const linkedAccountIds = new Set(
+    omzetAllocations.map((a) => a.accountId).filter((id): id is string => !!id)
+  );
+  const unallocated = accountBalances
+    .filter((a) => !linkedAccountIds.has(a.id))
+    .reduce((sum, a) => sum + a.balance, 0);
+
+  const allocationBalanceMismatch = (() => {
+    const pocketSumByAccount = new Map<string, number>();
+    for (const alloc of omzetAllocations) {
+      if (!alloc.accountId) continue;
+      pocketSumByAccount.set(
+        alloc.accountId,
+        (pocketSumByAccount.get(alloc.accountId) || 0) + alloc.pocketBalance
+      );
+    }
+
+    for (const acc of accountBalances) {
+      if (!linkedAccountIds.has(acc.id)) continue;
+      const pocketSum = pocketSumByAccount.get(acc.id) || 0;
+      if (Math.abs(acc.balance - pocketSum) >= 1) {
+        return true;
+      }
+    }
+    return false;
+  })();
+
+  const totalsMismatch = Math.abs(totalBalance - totalAllocated) >= 1;
+
+  let transferRecommendationCount = 0;
+  try {
+    const insights = await computeAllocationInsights(companyId);
+    transferRecommendationCount = insights.recommendations.length;
+  } catch (insightsError) {
+    console.error('Transfer insights query failed:', insightsError);
+  }
+
+  const showAllocationTransferAlert =
+    transferRecommendationCount > 0 ||
+    allocationBalanceMismatch ||
+    (totalsMismatch && Math.abs(unallocated) < 1);
 
   const recentTxs = await prisma.transaction.findMany({
     where: {
@@ -217,6 +294,10 @@ export async function getCompanyDashboardData(
     unallocated,
     accountBalances,
     totalBalance,
+    totalsMismatch,
+    allocationBalanceMismatch,
+    transferRecommendationCount,
+    showAllocationTransferAlert,
     recentTransactions,
     transactionCount,
     canUseDebts,

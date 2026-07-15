@@ -110,7 +110,9 @@ Logic: `src/lib/whatsapp/bot.ts`, create tx: `src/lib/transactions/create.ts`.
 | GET/POST | `/api/allocation-categories` | CRUD kantong (limit plan) |
 | … | `/api/allocation-categories/[id]` | Update/hapus |
 
-Logic ledger: `src/lib/allocation-pockets.ts`.
+Logic: `src/lib/allocation-pockets.ts`.
+
+Kantong USER wajib `accountId`. Satu `%` di budget membagi **income** dan **tampilan saldo** (pecah otomatis jika N kantong share 1 rekening). Multi-rekening: saran transfer dari lokasi income. Setup: `GET /api/setup`.
 
 ---
 

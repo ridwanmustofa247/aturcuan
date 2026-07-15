@@ -96,10 +96,22 @@ Entitas penting:
 | `Category` | Kategori transaksi |
 | `Transaction` | Pemasukan / pengeluaran |
 | `AccountTransfer` | Transfer antar rekening |
-| `AllocationCategory` + `BudgetAllocation` + `AllocationLedger` | Kantong alokasi |
+| `AllocationCategory` + `BudgetAllocation` + `AllocationLedger` | Kantong: `sharePercent` tampilan + ledger income |
 | `Contact` + `Debt` + `DebtPayment` | Utang/piutang |
 | `WhatsAppLink` | Pairing nomor WA → user + company |
 | `WhatsAppSession` | Draft percakapan (konfirmasi / klarifikasi) |
+
+### Rekening vs kantong (model sederhana)
+
+| Konsep | Aturan |
+|--------|--------|
+| Rekening | Uang nyata (`initialBalance` + transaksi ± transfer) |
+| Saldo tampilan kantong | Pecah by `%` income di antara kantong **satu rekening**; 1:1 = 100% rekening |
+| % income | `BudgetAllocation.percentage` — income + bobot tampilan + saran transfer multi-rekening |
+| Tautan | Setiap kantong USER wajib `accountId` |
+| Bootstrap | Rekening & kantong **kosong**; setup di `/setup` |
+
+Kantong `UNALLOCATED` legacy disembunyikan; tidak dipakai untuk saldo awal.
 
 `Member` unique: `[userId, companyId]`.
 
@@ -249,7 +261,7 @@ Billing bersifat **per owner**, bukan per workspace secara terisolasi.
 | `subscription/*` | Plan, trial, enforce, sync entitlement |
 | `billing/midtrans.ts` | Snap + signature webhook |
 | `accounts.ts` | Hitung saldo rekening |
-| `allocation-pockets.ts` | Ledger kantong alokasi |
+| `allocation-pockets.ts` | Tampilan saldo (share × rekening) + ledger income/expense |
 | `debts.ts` | Status/sisa utang-piutang |
 | `dashboard-data.ts` | Agregasi dashboard |
 | `admin.ts` | Super admin check |

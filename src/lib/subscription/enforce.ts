@@ -114,7 +114,9 @@ export async function requireAllocationCategoryLimit(
   companyId: string
 ): Promise<SubscriptionViolation | null> {
   const plan = await getEffectivePlanForCompany(companyId);
-  const count = await prisma.allocationCategory.count({ where: { companyId } });
+  const count = await prisma.allocationCategory.count({
+    where: { companyId, kind: { not: 'UNALLOCATED' } },
+  });
   if (!isWithinLimit(plan, 'maxAllocationCategories', count)) {
     return {
       code: 'ALLOCATION_LIMIT',
@@ -185,7 +187,9 @@ export async function getSubscriptionUsage(companyId: string) {
       prisma.account.count({ where: { companyId } }),
       prisma.member.count({ where: { companyId } }),
       countCustomCategories(companyId),
-      prisma.allocationCategory.count({ where: { companyId } }),
+      prisma.allocationCategory.count({
+        where: { companyId, kind: { not: 'UNALLOCATED' } },
+      }),
     ]);
 
   return {

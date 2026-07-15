@@ -20,14 +20,6 @@ const DEFAULT_INCOME_CATEGORIES = [
   { name: 'Pendapatan Lain', type: 'INCOME', icon: 'Plus', color: '#84cc16' },
 ];
 
-const DEFAULT_ALLOCATION_CATEGORIES = [
-  { name: 'Operasional', color: '#3b82f6', icon: 'Building2', sortOrder: 0 },
-  { name: 'Gaji & SDM', color: '#8b5cf6', icon: 'Users', sortOrder: 1 },
-  { name: 'Bahan Baku', color: '#f59e0b', icon: 'Package', sortOrder: 2 },
-  { name: 'Tabungan', color: '#10b981', icon: 'PiggyBank', sortOrder: 3 },
-  { name: 'Lain-lain', color: '#6b7280', icon: 'MoreHorizontal', sortOrder: 4 },
-];
-
 const DEFAULT_ACCOUNTS = [
   { name: 'Kas', type: 'CASH', initialBalance: 5000000, color: '#10b981' },
   { name: 'Rekening Bank', type: 'BANK', initialBalance: 15000000, color: '#3b82f6' },
@@ -75,14 +67,6 @@ async function main() {
     createdCategories.push(created);
   }
 
-  const createdAllocationCategories = [];
-  for (const cat of DEFAULT_ALLOCATION_CATEGORIES) {
-    const created = await prisma.allocationCategory.create({
-      data: { ...cat, companyId: company.id },
-    });
-    createdAllocationCategories.push(created);
-  }
-
   const createdAccounts = [];
   for (const acc of DEFAULT_ACCOUNTS) {
     const created = await prisma.account.create({
@@ -93,6 +77,31 @@ async function main() {
 
   const kasAccount = createdAccounts.find((a) => a.name === 'Kas');
   const bankAccount = createdAccounts.find((a) => a.name === 'Rekening Bank');
+
+  const allocationDefs = [
+    { name: 'Operasional', color: '#3b82f6', icon: 'Building2', sortOrder: 0, accountId: kasAccount.id, sharePercent: 60 },
+    { name: 'Gaji & SDM', color: '#8b5cf6', icon: 'Users', sortOrder: 1, accountId: kasAccount.id, sharePercent: 40 },
+    { name: 'Bahan Baku', color: '#f59e0b', icon: 'Package', sortOrder: 2, accountId: bankAccount.id, sharePercent: 40 },
+    { name: 'Tabungan', color: '#10b981', icon: 'PiggyBank', sortOrder: 3, accountId: bankAccount.id, sharePercent: 40 },
+    { name: 'Lain-lain', color: '#6b7280', icon: 'MoreHorizontal', sortOrder: 4, accountId: bankAccount.id, sharePercent: 20 },
+  ];
+
+  const createdAllocationCategories = [];
+  for (const cat of allocationDefs) {
+    const created = await prisma.allocationCategory.create({
+      data: {
+        name: cat.name,
+        color: cat.color,
+        icon: cat.icon,
+        sortOrder: cat.sortOrder,
+        kind: 'USER',
+        sharePercent: cat.sharePercent,
+        accountId: cat.accountId,
+        companyId: company.id,
+      },
+    });
+    createdAllocationCategories.push(created);
+  }
 
   const now = new Date();
   const incomeCategories = createdCategories.filter((c) => c.type === 'INCOME');

@@ -1,5 +1,8 @@
 import { prisma } from '@/lib/prisma';
-import { syncLedgerForTransaction } from '@/lib/allocation-pockets';
+import {
+  resolveExpenseAllocationCategory,
+  syncLedgerForTransaction,
+} from '@/lib/allocation-pockets';
 import {
   requireTransactionQuota,
   type SubscriptionViolation,
@@ -14,6 +17,9 @@ export type CreateTransactionInput = {
   type: 'INCOME' | 'EXPENSE' | string;
   categoryId: string;
   accountId: string;
+  allocationCategoryId?: string | null;
+  /** When false, multi-pocket expenses without pick split by % (debt/WhatsApp). Default true for UI. */
+  requireExpensePocket?: boolean;
 };
 
 export type CreateTransactionResult =
@@ -30,6 +36,21 @@ export type CreateTransactionResult =
 
 async function createTransactionRecord(input: CreateTransactionInput) {
   return prisma.$transaction(async (db) => {
+    let resolvedPocketId: string | null = null;
+
+    if (input.type === 'EXPENSE') {
+      const pocketResult = await resolveExpenseAllocationCategory(db, {
+        companyId: input.companyId,
+        accountId: input.accountId,
+        allocationCategoryId: input.allocationCategoryId,
+        requireForMulti: input.requireExpensePocket !== false,
+      });
+      if (!pocketResult.ok) {
+        throw new Error(pocketResult.error);
+      }
+      resolvedPocketId = pocketResult.allocationCategoryId;
+    }
+
     const created = await db.transaction.create({
       data: {
         date: new Date(input.date),
@@ -38,10 +59,15 @@ async function createTransactionRecord(input: CreateTransactionInput) {
         type: input.type,
         categoryId: input.categoryId,
         accountId: input.accountId,
+        allocationCategoryId: input.type === 'EXPENSE' ? resolvedPocketId : null,
         companyId: input.companyId,
         createdById: input.userId,
       },
-      include: { category: true, account: true },
+      include: {
+        category: true,
+        account: true,
+        allocationCategory: { select: { id: true, name: true, color: true } },
+      },
     });
 
     await syncLedgerForTransaction(db, created);
@@ -52,7 +78,18 @@ async function createTransactionRecord(input: CreateTransactionInput) {
 export async function createTransaction(
   input: CreateTransactionInput
 ): Promise<CreateTransactionResult> {
-  const { companyId, userId, date, amount, description, type, categoryId, accountId } = input;
+  const {
+    companyId,
+    userId,
+    date,
+    amount,
+    description,
+    type,
+    categoryId,
+    accountId,
+    allocationCategoryId,
+    requireExpensePocket,
+  } = input;
 
   if (!date || amount == null || !description || !type || !categoryId || !accountId) {
     return { ok: false, error: 'Data tidak lengkap', status: 400 };
@@ -96,9 +133,14 @@ export async function createTransaction(
       type,
       categoryId,
       accountId,
+      allocationCategoryId,
+      requireExpensePocket,
     });
     return { ok: true, transaction };
   } catch (error) {
+    if (error instanceof Error && error.message.includes('kantong')) {
+      return { ok: false, error: error.message, status: 400 };
+    }
     console.error('[createTransaction]', error);
     return { ok: false, error: 'Internal Server Error', status: 500 };
   }

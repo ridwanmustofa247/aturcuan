@@ -37,7 +37,11 @@ export async function GET(req: Request) {
 
     const transactions = await prisma.transaction.findMany({
       where: whereClause,
-      include: { category: true, account: true },
+      include: {
+        category: true,
+        account: true,
+        allocationCategory: { select: { id: true, name: true, color: true } },
+      },
       orderBy: { date: 'desc' },
     });
 
@@ -58,7 +62,7 @@ export async function POST(req: Request) {
     const userId = (session.user as any).id;
 
     const body = await req.json();
-    const { date, amount, description, type, categoryId, accountId } = body;
+    const { date, amount, description, type, categoryId, accountId, allocationCategoryId } = body;
 
     const result = await createTransaction({
       companyId,
@@ -69,6 +73,8 @@ export async function POST(req: Request) {
       type,
       categoryId,
       accountId,
+      allocationCategoryId: allocationCategoryId || null,
+      requireExpensePocket: true,
     });
 
     if (!result.ok) {

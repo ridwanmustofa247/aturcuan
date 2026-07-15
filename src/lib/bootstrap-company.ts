@@ -18,16 +18,11 @@ const DEFAULT_EXPENSE_CATEGORIES = [
   { name: 'Lain-lain', type: 'EXPENSE', icon: 'MoreHorizontal', color: '#6b7280' },
 ];
 
-const DEFAULT_ALLOCATION_CATEGORIES = [
-  { name: 'Operasional', color: '#3b82f6', icon: 'Building2', sortOrder: 0 },
-  { name: 'Gaji & SDM', color: '#8b5cf6', icon: 'Users', sortOrder: 1 },
-  { name: 'Lain-lain', color: '#6b7280', icon: 'MoreHorizontal', sortOrder: 2 },
-];
-
-const DEFAULT_ACCOUNTS = [
-  { name: 'Kas', type: 'CASH', initialBalance: 0, color: '#10b981' },
-  { name: 'Rekening Bank', type: 'BANK', initialBalance: 0, color: '#3b82f6' },
-];
+export const UNALLOCATED_POCKET_NAME = 'Belum Dialokasikan';
+export const ALLOCATION_KIND = {
+  USER: 'USER',
+  UNALLOCATED: 'UNALLOCATED',
+} as const;
 
 const DEFAULT_INCOME_CATEGORIES = [
   { name: 'Penjualan Produk', type: 'INCOME', icon: 'ShoppingBag', color: '#10b981' },
@@ -117,20 +112,6 @@ export async function createCompanyWorkspace(
   await tx.category.createMany({
     data: allCategories.map((cat) => ({
       ...cat,
-      companyId: company.id,
-    })),
-  });
-
-  await tx.allocationCategory.createMany({
-    data: DEFAULT_ALLOCATION_CATEGORIES.map((cat) => ({
-      ...cat,
-      companyId: company.id,
-    })),
-  });
-
-  await tx.account.createMany({
-    data: DEFAULT_ACCOUNTS.map((acc) => ({
-      ...acc,
       companyId: company.id,
     })),
   });

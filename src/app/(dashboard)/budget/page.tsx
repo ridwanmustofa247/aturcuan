@@ -24,26 +24,20 @@ interface AccountOption {
   balance: number;
 }
 
-interface ExpenseCategoryOption {
-  id: string;
-  name: string;
-  color: string;
-  type: string;
-}
-
 interface AllocationCategory {
   id: string;
   name: string;
   color: string;
+  kind?: string;
   accountId?: string | null;
   account?: { id: string; name: string; color: string; type: string } | null;
-  expenseCategories?: ExpenseCategoryOption[];
-  expenseCategoryIds?: string[];
 }
 
 interface PocketInfo {
   id: string;
   balance: number;
+  displayBalance?: number;
+  sharePercent?: number;
   monthIn: number;
   monthOut: number;
   accountBalance: number | null;
@@ -54,7 +48,6 @@ export default function BudgetPage() {
   const [period, setPeriod] = useState(getCurrentPeriod());
   const [categories, setCategories] = useState<AllocationCategory[]>([]);
   const [accounts, setAccounts] = useState<AccountOption[]>([]);
-  const [expenseCategories, setExpenseCategories] = useState<ExpenseCategoryOption[]>([]);
   const [rules, setRules] = useState<Record<string, number>>({});
   const [pockets, setPockets] = useState<Record<string, PocketInfo>>({});
   const [totalIncome, setTotalIncome] = useState(0);
@@ -67,7 +60,6 @@ export default function BudgetPage() {
     name: '',
     color: '#64748b',
     accountId: '',
-    expenseCategoryIds: [] as string[],
   });
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
@@ -88,11 +80,10 @@ export default function BudgetPage() {
   const fetchData = async () => {
     setIsLoading(true);
     try {
-      const [catRes, budgetRes, dashRes, expCatRes] = await Promise.all([
+      const [catRes, budgetRes, dashRes] = await Promise.all([
         fetch('/api/allocation-categories'),
         fetch(`/api/budget?period=${period}`),
         fetch('/api/dashboard'),
-        fetch('/api/categories?type=EXPENSE'),
       ]);
 
       if (catRes.ok) {
@@ -134,10 +125,6 @@ export default function BudgetPage() {
         const dashData = await dashRes.json();
         setTotalIncome(dashData.totalIncome || 0);
       }
-
-      if (expCatRes.ok) {
-        setExpenseCategories(await expCatRes.json());
-      }
     } catch (error) {
       console.error('Error fetching data:', error);
     } finally {
@@ -157,10 +144,15 @@ export default function BudgetPage() {
     setIsSaving(true);
     setFeedback(null);
     try {
-      const payload = Object.entries(rules).map(([allocationCategoryId, percentage]) => ({
-        allocationCategoryId,
-        percentage,
-      }));
+      const payload = Object.entries(rules)
+        .filter(([allocationCategoryId]) => {
+          const cat = categories.find((c) => c.id === allocationCategoryId);
+          return cat?.kind !== 'UNALLOCATED';
+        })
+        .map(([allocationCategoryId, percentage]) => ({
+          allocationCategoryId,
+          percentage,
+        }));
 
       const res = await fetch('/api/budget', {
         method: 'POST',
@@ -183,26 +175,15 @@ export default function BudgetPage() {
     }
   };
 
-  const toggleExpenseCategory = (id: string) => {
-    setCatForm((prev) => {
-      const exists = prev.expenseCategoryIds.includes(id);
-      return {
-        ...prev,
-        expenseCategoryIds: exists
-          ? prev.expenseCategoryIds.filter((x) => x !== id)
-          : [...prev.expenseCategoryIds, id],
-      };
-    });
-  };
-
-  const takenExpenseIds = new Set(
-    categories
-      .filter((c) => c.id !== catForm.id)
-      .flatMap((c) => c.expenseCategoryIds || c.expenseCategories?.map((e) => e.id) || [])
-  );
+  const isSystemPocket = (cat: AllocationCategory) => cat.kind === 'UNALLOCATED';
+  const userCategories = categories.filter((c) => !isSystemPocket(c));
 
   const handleSaveCategory = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!catForm.accountId) {
+      showFeedback('error', 'Kantong wajib dikaitkan ke rekening');
+      return;
+    }
     try {
       const isEdit = !!catForm.id;
       const url = isEdit ? `/api/allocation-categories/${catForm.id}` : '/api/allocation-categories';
@@ -214,14 +195,18 @@ export default function BudgetPage() {
         body: JSON.stringify({
           name: catForm.name,
           color: catForm.color,
-          accountId: catForm.accountId || null,
-          expenseCategoryIds: catForm.expenseCategoryIds,
+          accountId: catForm.accountId,
         }),
       });
 
       if (res.ok) {
         setIsCatModalOpen(false);
-        setCatForm({ id: '', name: '', color: '#64748b', accountId: '', expenseCategoryIds: [] });
+        setCatForm({
+          id: '',
+          name: '',
+          color: '#64748b',
+          accountId: '',
+        });
         showFeedback('success', isEdit ? 'Kantong berhasil diperbarui' : 'Kantong berhasil ditambahkan');
         fetchData();
       } else {
@@ -265,9 +250,12 @@ export default function BudgetPage() {
     }
   };
 
-  const totalPercentage = Object.values(rules).reduce((sum, val) => sum + (val || 0), 0);
+  const totalPercentage = userCategories.reduce(
+    (sum, c) => sum + (rules[c.id] || 0),
+    0
+  );
 
-  const pieChartData = categories
+  const pieChartData = userCategories
     .map((c) => ({
       name: c.name,
       value: rules[c.id] || 0,
@@ -285,7 +273,8 @@ export default function BudgetPage() {
         <div>
           <h1 className="page-title">Kantong Alokasi</h1>
           <p className="page-subtitle">
-            Kantong virtual naik saat pemasukan, turun saat pengeluaran. Rekening = uang nyata.
+            Satu persen untuk income dan pecahan tampilan (jika beberapa kantong di satu rekening).
+            Multi-rekening: sistem menyarankan transfer sesuai lokasi income.
           </p>
         </div>
         <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
@@ -342,9 +331,11 @@ export default function BudgetPage() {
       >
         {totalPercentage === 100 ? <CheckCircle size={20} /> : <AlertTriangle size={20} />}
         <div>
-          <strong>Total kantong persen: {totalPercentage.toFixed(1)}%</strong>
+          <strong>Total % alokasi: {totalPercentage.toFixed(1)}%</strong>
           <p style={{ marginTop: '4px' }}>
-            Setiap pemasukan otomatis dibagi ke kantong sesuai persen. Total tidak boleh &gt; 100%.
+            Persentase membagi income ke kantong. Jika beberapa kantong di satu rekening, saldo
+            terkait ikut pecah menurut %. Multi-rekening: saran transfer mengikuti % setelah income
+            masuk. Total tidak boleh &gt; 100%.
           </p>
         </div>
       </div>
@@ -364,7 +355,12 @@ export default function BudgetPage() {
               <button
                 className="btn btn-secondary btn-sm"
                 onClick={() => {
-                  setCatForm({ id: '', name: '', color: '#64748b', accountId: '', expenseCategoryIds: [] });
+                  setCatForm({
+                    id: '',
+                    name: '',
+                    color: '#64748b',
+                    accountId: accounts[0]?.id || '',
+                  });
                   setIsCatModalOpen(true);
                 }}
               >
@@ -379,13 +375,13 @@ export default function BudgetPage() {
           )}
 
           <div className="budget-grid" style={{ gridTemplateColumns: '1fr' }}>
-            {categories.length === 0 ? (
+            {userCategories.length === 0 ? (
               <div className="empty-state glass-card">
-                <p>Belum ada kantong. Tambahkan kantong sesuai kebutuhan bisnis Anda.</p>
+                <p>Belum ada kantong. Tambahkan kantong dan kaitkan ke rekening.</p>
               </div>
             ) : (
               <SortableList
-                items={categories}
+                items={userCategories}
                 onReorder={handleReorderCategories}
                 disabled={!isReorderMode}
                 style={{ display: 'grid', gap: '12px' }}
@@ -393,7 +389,7 @@ export default function BudgetPage() {
                   const percentage = rules[cat.id] || 0;
                   const pocket = pockets[cat.id];
                   const linkedAccountId = cat.accountId || cat.account?.id || null;
-                  const linkedExpenses = cat.expenseCategories || [];
+                  const displayShare = pocket?.sharePercent ?? (percentage || 100);
 
                   return (
                     <div className="glass-card budget-card">
@@ -409,17 +405,13 @@ export default function BudgetPage() {
                             <div style={{ fontWeight: 500 }}>{cat.name}</div>
                             <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
                               {cat.account?.name
-                                ? `Rekening: ${cat.account.name}`
+                                ? `Rekening: ${cat.account.name} · bagian tampilan ~${displayShare.toFixed(0)}%`
                                 : 'Belum dikaitkan ke rekening'}
-                            </div>
-                            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '2px' }}>
-                              {linkedExpenses.length > 0
-                                ? `Pengeluaran: ${linkedExpenses.map((e) => e.name).join(', ')}`
-                                : 'Belum dikaitkan ke kategori pengeluaran'}
                             </div>
                           </div>
                         </div>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>%</span>
                           <input
                             type="number"
                             className="form-input"
@@ -429,8 +421,8 @@ export default function BudgetPage() {
                             min="0"
                             max="100"
                             step="0.1"
+                            title="% alokasi (income + tampilan)"
                           />
-                          <span style={{ fontWeight: 600 }}>%</span>
                           <button
                             className="btn-ghost"
                             onClick={() => {
@@ -439,10 +431,6 @@ export default function BudgetPage() {
                                 name: cat.name,
                                 color: cat.color,
                                 accountId: linkedAccountId || '',
-                                expenseCategoryIds:
-                                  cat.expenseCategoryIds ||
-                                  cat.expenseCategories?.map((e) => e.id) ||
-                                  [],
                               });
                               setIsCatModalOpen(true);
                             }}
@@ -471,13 +459,13 @@ export default function BudgetPage() {
                         }}
                       >
                         <div>
-                          Saldo kantong:{' '}
+                          Saldo terkait:{' '}
                           <span className="currency" style={{ fontWeight: 700, color: 'var(--blue)' }}>
-                            {formatCurrency(pocket?.balance ?? 0)}
+                            {formatCurrency(pocket?.displayBalance ?? pocket?.balance ?? 0)}
                           </span>
                         </div>
                         <div style={{ color: 'var(--text-secondary)' }}>
-                          Masuk bulan ini:{' '}
+                          Income masuk:{' '}
                           <span className="currency">{formatCurrency(pocket?.monthIn ?? 0)}</span>
                         </div>
                         <div style={{ color: 'var(--text-secondary)' }}>
@@ -485,23 +473,10 @@ export default function BudgetPage() {
                           <span className="currency">{formatCurrency(pocket?.monthOut ?? 0)}</span>
                         </div>
                         {pocket?.accountBalance != null && (
-                          <>
-                            <div>
-                              Saldo rekening:{' '}
-                              <span className="currency">{formatCurrency(pocket.accountBalance)}</span>
-                            </div>
-                            <div
-                              style={{
-                                color: (pocket.difference ?? 0) >= 0 ? 'var(--emerald)' : 'var(--rose)',
-                              }}
-                            >
-                              Selisih rekening−kantong:{' '}
-                              <span className="currency">
-                                {(pocket.difference ?? 0) >= 0 ? '+' : ''}
-                                {formatCurrency(pocket.difference ?? 0)}
-                              </span>
-                            </div>
-                          </>
+                          <div>
+                            Saldo rekening:{' '}
+                            <span className="currency">{formatCurrency(pocket.accountBalance)}</span>
+                          </div>
                         )}
                       </div>
                     </div>
@@ -601,13 +576,14 @@ export default function BudgetPage() {
                   />
                 </div>
                 <div className="form-group">
-                  <label className="form-label">Rekening nyata (Opsional)</label>
+                  <label className="form-label">Rekening (wajib)</label>
                   <select
                     className="form-select"
                     value={catForm.accountId}
                     onChange={(e) => setCatForm({ ...catForm, accountId: e.target.value })}
+                    required
                   >
-                    <option value="">Tidak dikaitkan</option>
+                    <option value="">Pilih rekening</option>
                     {accounts.map((a) => (
                       <option key={a.id} value={a.id}>
                         {a.name} ({formatCurrency(a.balance)})
@@ -615,70 +591,9 @@ export default function BudgetPage() {
                     ))}
                   </select>
                   <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '6px' }}>
-                    Bandingkan saldo kantong virtual dengan saldo rekening fisik.
-                  </p>
-                </div>
-                <div className="form-group">
-                  <label className="form-label">Kategori Pengeluaran (bisa banyak)</label>
-                  {expenseCategories.length === 0 ? (
-                    <p style={{ fontSize: '0.875rem', color: 'var(--text-muted)', margin: 0 }}>
-                      Belum ada kategori pengeluaran.
-                    </p>
-                  ) : (
-                    <div
-                      style={{
-                        maxHeight: '200px',
-                        overflowY: 'auto',
-                        border: '1px solid var(--border)',
-                        borderRadius: '8px',
-                        padding: '8px',
-                        display: 'grid',
-                        gap: '4px',
-                      }}
-                    >
-                      {expenseCategories.map((ec) => {
-                        const taken = takenExpenseIds.has(ec.id);
-                        const checked = catForm.expenseCategoryIds.includes(ec.id);
-                        return (
-                          <label
-                            key={ec.id}
-                            style={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: '10px',
-                              padding: '8px 10px',
-                              borderRadius: '6px',
-                              cursor: taken ? 'not-allowed' : 'pointer',
-                              opacity: taken ? 0.45 : 1,
-                              background: checked ? 'var(--bg-secondary)' : 'transparent',
-                            }}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              disabled={taken}
-                              onChange={() => toggleExpenseCategory(ec.id)}
-                            />
-                            <span
-                              style={{
-                                width: '8px',
-                                height: '8px',
-                                borderRadius: '50%',
-                                background: ec.color || '#64748b',
-                                flexShrink: 0,
-                              }}
-                            />
-                            <span style={{ fontSize: '0.875rem' }}>
-                              {ec.name}
-                              {taken ? ' (sudah di kantong lain)' : ''}
-                            </span>
-                          </label>
-                        );
-                      })}
-                    </div>
-                  )}
-                  <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '6px' }}>
-                    Pengeluaran kategori ini otomatis mengurangi saldo kantong.
+                    Set % di daftar kantong untuk membagi income (dan pecahan tampilan jika banyak
+                    kantong di rekening yang sama). Pengeluaran dari rekening ini otomatis masuk
+                    kantong terkait.
                   </p>
                 </div>
               </div>

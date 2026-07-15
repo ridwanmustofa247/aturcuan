@@ -3,6 +3,7 @@ import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { computeAccountBalances } from '@/lib/accounts';
+import { ALLOCATION_KIND } from '@/lib/bootstrap-company';
 import { ensureLedgersBackfilled, getPocketBalances, backfillLedgers } from '@/lib/allocation-pockets';
 
 export async function GET(req: Request) {
@@ -29,9 +30,6 @@ export async function GET(req: Request) {
           allocationCategory: {
             include: {
               account: { select: { id: true, name: true, color: true, type: true } },
-              expenseLinks: {
-                include: { category: { select: { id: true, name: true, color: true } } },
-              },
             },
           },
         },
@@ -86,8 +84,23 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Data tidak valid' }, { status: 400 });
     }
 
+    const categoryIds = allocations
+      .map((a: { allocationCategoryId?: string }) => a.allocationCategoryId)
+      .filter((id: unknown): id is string => typeof id === 'string' && !!id);
+
+    const categories = await prisma.allocationCategory.findMany({
+      where: { companyId, id: { in: categoryIds } },
+      select: { id: true, kind: true },
+    });
+    const kindById = new Map(categories.map((c) => [c.id, c.kind]));
+
+    const userAllocations = allocations.filter(
+      (alloc: { allocationCategoryId: string }) =>
+        kindById.get(alloc.allocationCategoryId) !== ALLOCATION_KIND.UNALLOCATED
+    );
+
     let totalPercent = 0;
-    for (const alloc of allocations) {
+    for (const alloc of userAllocations) {
       const pct = parseFloat(String(alloc.percentage)) || 0;
       if (pct < 0 || pct > 100) {
         return NextResponse.json({ error: 'Persentase harus antara 0–100' }, { status: 400 });
@@ -103,7 +116,7 @@ export async function POST(req: Request) {
     }
 
     const results = await prisma.$transaction(
-      allocations.map((alloc: { allocationCategoryId: string; percentage?: number }) => {
+      userAllocations.map((alloc: { allocationCategoryId: string; percentage?: number }) => {
         const percentage = parseFloat(String(alloc.percentage)) || 0;
 
         return prisma.budgetAllocation.upsert({

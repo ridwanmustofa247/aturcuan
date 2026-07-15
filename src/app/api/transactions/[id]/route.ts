@@ -2,7 +2,11 @@ import { NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
-import { removeLedgerForTransaction, syncLedgerForTransaction } from '@/lib/allocation-pockets';
+import {
+  removeLedgerForTransaction,
+  resolveExpenseAllocationCategory,
+  syncLedgerForTransaction,
+} from '@/lib/allocation-pockets';
 
 export async function PUT(
   req: Request,
@@ -17,16 +21,8 @@ export async function PUT(
     const { id } = await params;
 
     const body = await req.json();
-    const { date, amount, description, categoryId, accountId, type } = body;
-
-    if (accountId) {
-      const account = await prisma.account.findFirst({
-        where: { id: accountId, companyId },
-      });
-      if (!account) {
-        return NextResponse.json({ error: 'Rekening tidak valid' }, { status: 400 });
-      }
-    }
+    const { date, amount, description, categoryId, accountId, type, allocationCategoryId } =
+      body;
 
     const existing = await prisma.transaction.findFirst({
       where: { id, companyId },
@@ -34,6 +30,37 @@ export async function PUT(
 
     if (!existing) {
       return NextResponse.json({ error: 'Transaksi tidak ditemukan' }, { status: 404 });
+    }
+
+    const nextAccountId = accountId || existing.accountId;
+    const nextType = type || existing.type;
+
+    if (nextAccountId) {
+      const account = await prisma.account.findFirst({
+        where: { id: nextAccountId, companyId },
+      });
+      if (!account) {
+        return NextResponse.json({ error: 'Rekening tidak valid' }, { status: 400 });
+      }
+    }
+
+    let resolvedPocketId: string | null | undefined = undefined;
+    if (nextType === 'EXPENSE' && nextAccountId) {
+      const pocketResult = await resolveExpenseAllocationCategory(prisma, {
+        companyId,
+        accountId: nextAccountId,
+        allocationCategoryId:
+          allocationCategoryId !== undefined
+            ? allocationCategoryId
+            : existing.allocationCategoryId,
+        requireForMulti: true,
+      });
+      if (!pocketResult.ok) {
+        return NextResponse.json({ error: pocketResult.error }, { status: 400 });
+      }
+      resolvedPocketId = pocketResult.allocationCategoryId;
+    } else if (nextType !== 'EXPENSE') {
+      resolvedPocketId = null;
     }
 
     const updated = await prisma.$transaction(async (db) => {
@@ -44,10 +71,17 @@ export async function PUT(
           amount: parseFloat(amount),
           description,
           categoryId,
-          ...(accountId && { accountId }),
-          ...(type && { type }),
+          ...(nextAccountId && { accountId: nextAccountId }),
+          ...(nextType && { type: nextType }),
+          ...(resolvedPocketId !== undefined && {
+            allocationCategoryId: resolvedPocketId,
+          }),
         },
-        include: { category: true, account: true },
+        include: {
+          category: true,
+          account: true,
+          allocationCategory: { select: { id: true, name: true, color: true } },
+        },
       });
 
       await syncLedgerForTransaction(db, row);
