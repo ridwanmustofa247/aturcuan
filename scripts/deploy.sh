@@ -29,7 +29,28 @@ echo "-> git OK ($(git rev-parse --short HEAD))"
 echo "-> npm install"
 npm install
 
-echo "-> prisma db push"
+if [ ! -f .env ]; then
+  echo "ERROR: file .env tidak ada di $APP_DIR"
+  exit 1
+fi
+
+# Ambil DATABASE_URL dari .env tanpa men-source seluruh file
+# (password Neon sering berisi karakter yang merusak `source .env`)
+DATABASE_URL="$(grep -E '^DATABASE_URL=' .env | head -n1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//")"
+export DATABASE_URL
+
+if [ -z "${DATABASE_URL}" ]; then
+  echo "ERROR: DATABASE_URL belum diisi di .env (harus Neon Prod, berisi neon.tech)"
+  exit 1
+fi
+
+if [[ "${DATABASE_URL}" != *"neon.tech"* ]]; then
+  echo "ERROR: DATABASE_URL tidak mengarah ke Neon (harus mengandung neon.tech)."
+  echo "       Cek /var/www/aturcuan/.env — jangan pakai localhost."
+  exit 1
+fi
+
+echo "-> prisma db push (host: $(echo "$DATABASE_URL" | sed -E 's#.*@([^/?]+).*#\1#'))"
 npm run db:push
 
 echo "-> membersihkan build lama"

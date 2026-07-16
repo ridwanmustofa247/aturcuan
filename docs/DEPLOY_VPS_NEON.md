@@ -174,7 +174,38 @@ pm2 logs aturcuan --lines 100
 
 ---
 
-## Yang sering bikin bingung
+### Kalau `db push` masih ke `localhost:5432`
+
+Artinya `DATABASE_URL` tidak terbaca. Cek di VPS:
+
+```bash
+cd /var/www/aturcuan
+pwd
+ls -la .env
+grep DATABASE_URL .env
+```
+
+Pastikan:
+- File-nya benar-benar `.env` (bukan `.env.local` / `.env.example`)
+- Satu baris, **tanpa spasi** di sekitar `=`
+- Tidak ada tanda kutip aneh / baris terpotong
+- URL mengandung `neon.tech` dan `-pooler`
+
+Contoh benar:
+```env
+DATABASE_URL=postgresql://neondb_owner:PASSWORD@ep-xxxx-pooler.ap-southeast-1.aws.neon.tech/neondb?sslmode=require
+```
+
+Lalu:
+```bash
+# pastikan kode terbaru (perbaikan prisma.config) sudah di Git
+git pull
+bash scripts/deploy.sh
+```
+
+Di log harus muncul host `....neon.tech`, bukan `localhost:5432`.
+
+---
 
 | Salah | Benar |
 |------|--------|
