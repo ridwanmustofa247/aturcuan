@@ -3,8 +3,10 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useSession } from 'next-auth/react';
-import { FileText, Download, FileSpreadsheet, TrendingUp, TrendingDown } from 'lucide-react';
-import { formatCurrency, formatPeriod, getCurrentPeriod, getPercentageChange } from '@/lib/utils';
+import { FileText, FileSpreadsheet } from 'lucide-react';
+import { formatCurrency, formatPeriod, getCurrentPeriod } from '@/lib/utils';
+import { canUseFeature } from '@/lib/subscription/plans';
+import type { SubscriptionPlan } from '@/lib/subscription/types';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, Legend } from 'recharts';
 
 interface ReportData {
@@ -18,13 +20,16 @@ interface ReportData {
 
 export default function ReportsPage() {
   const { data: session } = useSession();
-  const effectivePlan = (session?.user as any)?.effectivePlan ?? 'FREE';
-  const canExport = effectivePlan === 'PRO' || effectivePlan === 'BUSINESS';
+  const user = session?.user as { effectivePlan?: SubscriptionPlan; companyName?: string | null } | undefined;
+  const effectivePlan = user?.effectivePlan ?? 'FREE';
+  const canExport = canUseFeature(effectivePlan, 'export_reports');
+  const companyName = user?.companyName;
 
   const [activeTab, setActiveTab] = useState<'income-statement' | 'cash-flow'>('income-statement');
   const [period, setPeriod] = useState(getCurrentPeriod());
   const [data, setData] = useState<ReportData | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [isExporting, setIsExporting] = useState<'pdf' | 'excel' | null>(null);
 
   useEffect(() => {
     fetchData();
@@ -45,20 +50,46 @@ export default function ReportsPage() {
     }
   };
 
-  const handleExportPDF = () => {
+  const handleExportPDF = async () => {
     if (!canExport) {
       alert('Export laporan hanya tersedia di plan Pro ke atas. Upgrade di halaman Langganan.');
       return;
     }
-    alert('Fitur Export PDF akan segera hadir!');
+    if (!data) {
+      alert('Data laporan belum siap. Coba lagi setelah laporan selesai dimuat.');
+      return;
+    }
+    setIsExporting('pdf');
+    try {
+      const { exportReportPdf } = await import('@/lib/reports/export');
+      exportReportPdf({ data, period, type: activeTab, companyName });
+    } catch (error) {
+      console.error('Export PDF failed:', error);
+      alert('Gagal mengekspor PDF. Silakan coba lagi.');
+    } finally {
+      setIsExporting(null);
+    }
   };
 
-  const handleExportExcel = () => {
+  const handleExportExcel = async () => {
     if (!canExport) {
       alert('Export laporan hanya tersedia di plan Pro ke atas. Upgrade di halaman Langganan.');
       return;
     }
-    alert('Fitur Export Excel akan segera hadir!');
+    if (!data) {
+      alert('Data laporan belum siap. Coba lagi setelah laporan selesai dimuat.');
+      return;
+    }
+    setIsExporting('excel');
+    try {
+      const { exportReportExcel } = await import('@/lib/reports/export');
+      exportReportExcel({ data, period, type: activeTab, companyName });
+    } catch (error) {
+      console.error('Export Excel failed:', error);
+      alert('Gagal mengekspor Excel. Silakan coba lagi.');
+    } finally {
+      setIsExporting(null);
+    }
   };
 
   return (
@@ -74,11 +105,20 @@ export default function ReportsPage() {
               Upgrade untuk export
             </Link>
           )}
-          <button className="btn btn-secondary" onClick={handleExportPDF} disabled={!canExport}>
-            <FileText size={18} /> Export PDF
+          <button
+            className="btn btn-secondary"
+            onClick={handleExportPDF}
+            disabled={!canExport || !data || isExporting !== null}
+          >
+            <FileText size={18} /> {isExporting === 'pdf' ? 'Menyiapkan…' : 'Export PDF'}
           </button>
-          <button className="btn btn-primary" onClick={handleExportExcel} style={{ background: 'var(--emerald)' }} disabled={!canExport}>
-            <FileSpreadsheet size={18} /> Export Excel
+          <button
+            className="btn btn-primary"
+            onClick={handleExportExcel}
+            style={{ background: 'var(--emerald)' }}
+            disabled={!canExport || !data || isExporting !== null}
+          >
+            <FileSpreadsheet size={18} /> {isExporting === 'excel' ? 'Menyiapkan…' : 'Export Excel'}
           </button>
         </div>
       </div>
