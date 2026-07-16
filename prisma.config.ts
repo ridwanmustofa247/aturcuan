@@ -1,9 +1,9 @@
+import { config as loadEnv } from 'dotenv';
 import { defineConfig, env } from 'prisma/config';
 
-/**
- * Prisma CLI loads `.env` via `env("DATABASE_URL")`.
- * Do NOT fall back to localhost — that hides missing DATABASE_URL on VPS.
- */
+// Prisma's env() does not auto-load `.env` — load it first.
+loadEnv({ path: '.env' });
+
 export default defineConfig({
   schema: 'prisma/schema.prisma',
   datasource: {
