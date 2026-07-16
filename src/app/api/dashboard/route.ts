@@ -1,19 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
 import { getCompanyDashboardData } from '@/lib/dashboard-data';
 import { parseDashboardPeriodFromSearchParams } from '@/lib/dashboard-period';
 import { requireFeature, subscriptionError } from '@/lib/subscription/enforce';
+import { requireCompanyAccess } from '@/lib/api-auth';
 
 export async function GET(request: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
+    const authResult = await requireCompanyAccess();
+    if (!authResult.ok) return authResult.response;
+    const { companyId } = authResult.auth;
 
-    if (!session?.user || !(session.user as any).companyId) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-
-    const companyId = (session.user as any).companyId;
     const periodInput = parseDashboardPeriodFromSearchParams(request.nextUrl.searchParams);
 
     if (periodInput.preset === 'custom') {

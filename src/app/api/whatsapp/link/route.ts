@@ -1,29 +1,19 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { isWhatsAppConfigured, sendWhatsAppText } from '@/lib/whatsapp/client';
 import { generatePairingCode, normalizePhoneE164 } from '@/lib/whatsapp/types';
-
-async function requireSession() {
-  const session = await getServerSession(authOptions);
-  if (!session?.user || !(session.user as { companyId?: string }).companyId) {
-    return null;
-  }
-  return {
-    userId: (session.user as { id: string }).id,
-    companyId: (session.user as { companyId: string }).companyId,
-  };
-}
+import { requireSensitiveAccessForUser } from '@/lib/two-factor';
+import { requireCompanyAccess } from '@/lib/api-auth';
 
 export async function GET() {
-  const ctx = await requireSession();
-  if (!ctx) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const authResult = await requireCompanyAccess();
+  if (!authResult.ok) return authResult.response;
+  const { companyId, userId } = authResult.auth;
 
   const link = await prisma.whatsAppLink.findFirst({
     where: {
-      userId: ctx.userId,
-      companyId: ctx.companyId,
+      userId,
+      companyId,
       status: { in: ['ACTIVE', 'PENDING'] },
     },
     orderBy: { updatedAt: 'desc' },
@@ -46,8 +36,9 @@ export async function GET() {
 
 /** Start pairing: body { phone: "08..." } */
 export async function POST(req: Request) {
-  const ctx = await requireSession();
-  if (!ctx) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const authResult = await requireCompanyAccess({ write: true });
+  if (!authResult.ok) return authResult.response;
+  const { companyId, userId } = authResult.auth;
 
   const body = await req.json().catch(() => ({}));
   const phoneE164 = normalizePhoneE164(String(body.phone || ''));
@@ -56,7 +47,7 @@ export async function POST(req: Request) {
   }
 
   const existingActive = await prisma.whatsAppLink.findFirst({
-    where: { phoneE164, status: 'ACTIVE', NOT: { userId: ctx.userId, companyId: ctx.companyId } },
+    where: { phoneE164, status: 'ACTIVE', NOT: { userId, companyId } },
   });
   if (existingActive) {
     return NextResponse.json(
@@ -70,7 +61,7 @@ export async function POST(req: Request) {
 
   // Revoke previous pending/active for this user+company
   await prisma.whatsAppLink.updateMany({
-    where: { userId: ctx.userId, companyId: ctx.companyId, status: { in: ['PENDING', 'ACTIVE'] } },
+    where: { userId, companyId, status: { in: ['PENDING', 'ACTIVE'] } },
     data: { status: 'REVOKED', pairingCode: null, pairingExpiresAt: null },
   });
 
@@ -87,8 +78,8 @@ export async function POST(req: Request) {
     link = await prisma.whatsAppLink.update({
       where: { id: revokedSamePhone.id },
       data: {
-        userId: ctx.userId,
-        companyId: ctx.companyId,
+        userId,
+        companyId,
         status: 'PENDING',
         pairingCode,
         pairingExpiresAt,
@@ -99,8 +90,8 @@ export async function POST(req: Request) {
     link = await prisma.whatsAppLink.create({
       data: {
         phoneE164,
-        userId: ctx.userId,
-        companyId: ctx.companyId,
+        userId,
+        companyId,
         status: 'PENDING',
         pairingCode,
         pairingExpiresAt,
@@ -130,11 +121,15 @@ export async function POST(req: Request) {
 
 /** Unlink WhatsApp for current user+company. */
 export async function DELETE() {
-  const ctx = await requireSession();
-  if (!ctx) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const authResult = await requireCompanyAccess({ write: true });
+  if (!authResult.ok) return authResult.response;
+  const { companyId, userId } = authResult.auth;
+
+  const sensitiveBlock = await requireSensitiveAccessForUser(userId);
+  if (sensitiveBlock) return sensitiveBlock;
 
   await prisma.whatsAppLink.updateMany({
-    where: { userId: ctx.userId, companyId: ctx.companyId, status: { in: ['ACTIVE', 'PENDING'] } },
+    where: { userId, companyId, status: { in: ['ACTIVE', 'PENDING'] } },
     data: { status: 'REVOKED', pairingCode: null, pairingExpiresAt: null },
   });
 

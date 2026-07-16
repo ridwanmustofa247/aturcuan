@@ -1,29 +1,32 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { requireSensitiveAccessForUser } from '@/lib/two-factor';
+import { requireCompanyAccess, isAssignableRole } from '@/lib/api-auth';
 
 export async function PUT(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session || !session.user || !(session.user as any).companyId) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-    const companyId = (session.user as any).companyId;
-    if ((session.user as any).role !== 'OWNER' && (session.user as any).role !== 'ADMIN') {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-    }
+    const authResult = await requireCompanyAccess({ write: true, roles: ['OWNER', 'ADMIN'] });
+    if (!authResult.ok) return authResult.response;
+    const { companyId, role } = authResult.auth;
     const { id } = await params;
 
     const body = await req.json();
-    const { role } = body;
+    const { role: nextRole } = body;
+
+    if (typeof nextRole !== 'string' || !isAssignableRole(nextRole)) {
+      return NextResponse.json({ error: 'Role tidak valid' }, { status: 400 });
+    }
+
+    if (nextRole === 'ADMIN' && role !== 'OWNER') {
+      return NextResponse.json({ error: 'Hanya owner yang dapat menetapkan Admin' }, { status: 403 });
+    }
 
     const member = await prisma.member.updateMany({
       where: { id, companyId, role: { not: 'OWNER' } }, // Can't change owner role here
-      data: { role }
+      data: { role: nextRole }
     });
 
     if (member.count === 0) {
@@ -42,14 +45,13 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session || !session.user || !(session.user as any).companyId) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-    const companyId = (session.user as any).companyId;
-    if ((session.user as any).role !== 'OWNER' && (session.user as any).role !== 'ADMIN') {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-    }
+    const authResult = await requireCompanyAccess({ write: true, roles: ['OWNER', 'ADMIN'] });
+    if (!authResult.ok) return authResult.response;
+    const { companyId, userId } = authResult.auth;
+
+    const sensitiveBlock = await requireSensitiveAccessForUser(userId);
+    if (sensitiveBlock) return sensitiveBlock;
+
     const { id } = await params;
 
     const member = await prisma.member.deleteMany({

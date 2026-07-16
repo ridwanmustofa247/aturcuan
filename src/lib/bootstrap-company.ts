@@ -110,6 +110,11 @@ export async function createCompanyWorkspace(
     },
   });
 
+  await tx.user.update({
+    where: { id: userId },
+    data: { activeCompanyId: company.id },
+  });
+
   const allCategories = [
     ...DEFAULT_INCOME_CATEGORIES.map((cat, index) => ({ ...cat, sortOrder: index })),
     ...DEFAULT_EXPENSE_CATEGORIES.map((cat, index) => ({ ...cat, sortOrder: index })),

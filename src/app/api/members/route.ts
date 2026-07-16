@@ -1,6 +1,4 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
@@ -11,8 +9,7 @@ import {
 } from '@/lib/subscription/enforce';
 import { getPlanLimits } from '@/lib/subscription/plans';
 import { sendMail, getAppBaseUrl } from '@/lib/email-verification';
-
-const ALLOWED_ROLES = new Set(['ADMIN', 'STAFF', 'VIEWER']);
+import { requireCompanyAccess, isAssignableRole } from '@/lib/api-auth';
 
 function generateTempPassword() {
   return `Ac${crypto.randomBytes(4).toString('hex')}!`;
@@ -86,11 +83,9 @@ async function sendMemberInviteEmail(options: {
 
 export async function GET() {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session?.user || !(session.user as { companyId?: string }).companyId) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-    const companyId = (session.user as { companyId: string }).companyId;
+    const authResult = await requireCompanyAccess();
+    if (!authResult.ok) return authResult.response;
+    const { companyId } = authResult.auth;
 
     const [members, usage] = await Promise.all([
       prisma.member.findMany({
@@ -124,16 +119,9 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session?.user || !(session.user as { companyId?: string }).companyId) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-
-    const companyId = (session.user as { companyId: string }).companyId;
-    const role = (session.user as { role?: string }).role;
-    if (role !== 'OWNER' && role !== 'ADMIN') {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-    }
+    const authResult = await requireCompanyAccess({ write: true, roles: ['OWNER', 'ADMIN'] });
+    if (!authResult.ok) return authResult.response;
+    const { companyId, role } = authResult.auth;
 
     const body = await req.json();
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
@@ -143,7 +131,7 @@ export async function POST(req: Request) {
     if (!email || !name) {
       return NextResponse.json({ error: 'Nama dan email wajib diisi' }, { status: 400 });
     }
-    if (!ALLOWED_ROLES.has(memberRole)) {
+    if (!isAssignableRole(memberRole)) {
       return NextResponse.json({ error: 'Role tidak valid' }, { status: 400 });
     }
     if (memberRole === 'ADMIN' && role !== 'OWNER') {
@@ -198,7 +186,7 @@ export async function POST(req: Request) {
       include: { user: { select: { id: true, name: true, email: true } } },
     });
 
-    const inviterName = session.user.name || 'Owner';
+    const inviterName = authResult.auth.session.user?.name || 'Owner';
     const mailResult = await sendMemberInviteEmail({
       to: email,
       inviteeName: name,

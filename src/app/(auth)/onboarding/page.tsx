@@ -48,13 +48,8 @@ export default function OnboardingPage() {
         if (cancelled) return;
 
         if (!data.needsOnboarding && data.user) {
-          await update({
-            name: data.user.name,
-            companyId: data.user.companyId,
-            companyName: data.user.companyName,
-            accountType: data.user.accountType,
-            role: data.user.role,
-          });
+          // JWT re-syncs companyId/role/accountType from DB; only name is client-settable.
+          await update({ name: data.user.name });
           router.replace('/dashboard');
           return;
         }
@@ -100,13 +95,8 @@ export default function OnboardingPage() {
         return;
       }
 
-      await update({
-        name: data.user.name,
-        companyId: data.user.companyId,
-        companyName: data.user.companyName,
-        accountType: data.user.accountType,
-        role: data.user.role,
-      });
+      // Onboarding sets activeCompanyId in DB; JWT re-syncs companyId/role/accountType from there.
+      await update({ name: data.user.name });
 
       router.replace('/dashboard');
       router.refresh();

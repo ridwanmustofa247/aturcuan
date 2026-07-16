@@ -16,6 +16,7 @@ import { formatCurrency, getCurrentPeriod } from '@/lib/utils';
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip as RechartsTooltip } from 'recharts';
 import SortableList from '@/components/SortableList';
 import ProductTour from '@/components/ProductTour';
+import { useGuardedFetch } from '@/components/TwoFactorSensitiveProvider';
 
 const UNALLOCATED_COLOR = '#64748b';
 
@@ -101,6 +102,7 @@ interface PocketInfo {
 }
 
 export default function BudgetPage() {
+  const guardedFetch = useGuardedFetch();
   const [period, setPeriod] = useState(getCurrentPeriod());
   const [categories, setCategories] = useState<AllocationCategory[]>([]);
   const [accounts, setAccounts] = useState<AccountOption[]>([]);
@@ -278,7 +280,7 @@ export default function BudgetPage() {
   const handleDeleteCategory = async (id: string) => {
     if (!confirm('Hapus kantong ini? Riwayat ledger kantong juga akan hilang.')) return;
     try {
-      const res = await fetch(`/api/allocation-categories/${id}`, { method: 'DELETE' });
+      const res = await guardedFetch(`/api/allocation-categories/${id}`, { method: 'DELETE' });
       if (res.ok) {
         showFeedback('success', 'Kantong berhasil dihapus');
         fetchData();

@@ -1,27 +1,16 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { mkdir, writeFile, unlink } from 'fs/promises';
 import path from 'path';
 import { requireFeature, subscriptionError } from '@/lib/subscription/enforce';
-
-const ALLOWED_TYPES: Record<string, string> = {
-  'image/jpeg': 'jpg',
-  'image/png': 'png',
-  'image/webp': 'webp',
-  'image/gif': 'gif',
-};
-
-const MAX_SIZE = 2 * 1024 * 1024; // 2MB
+import { requireCompanyAccess } from '@/lib/api-auth';
+import { validateImageUpload } from '@/lib/image-upload';
 
 export async function GET() {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session?.user || !(session.user as any).companyId) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-    const companyId = (session.user as any).companyId;
+    const authResult = await requireCompanyAccess();
+    if (!authResult.ok) return authResult.response;
+    const { companyId } = authResult.auth;
 
     const company = await prisma.company.findUnique({
       where: { id: companyId },
@@ -36,15 +25,9 @@ export async function GET() {
 
 export async function PUT(req: Request) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session?.user || !(session.user as any).companyId) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-    const companyId = (session.user as any).companyId;
-    const role = (session.user as any).role;
-    if (role !== 'OWNER' && role !== 'ADMIN') {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
-    }
+    const authResult = await requireCompanyAccess({ write: true, roles: ['OWNER', 'ADMIN'] });
+    if (!authResult.ok) return authResult.response;
+    const { companyId } = authResult.auth;
 
     const contentType = req.headers.get('content-type') || '';
     let name: string | undefined;
@@ -65,17 +48,11 @@ export async function PUT(req: Request) {
         const brandingViolation = await requireFeature(companyId, 'company_branding');
         if (brandingViolation) return subscriptionError(brandingViolation);
 
-        if (!ALLOWED_TYPES[logoFile.type]) {
-          return NextResponse.json(
-            { error: 'Format logo harus JPG, PNG, WEBP, atau GIF' },
-            { status: 400 }
-          );
-        }
-        if (logoFile.size > MAX_SIZE) {
-          return NextResponse.json({ error: 'Ukuran logo maksimal 2MB' }, { status: 400 });
+        const validated = await validateImageUpload(logoFile);
+        if (!validated.ok) {
+          return NextResponse.json({ error: validated.error }, { status: 400 });
         }
 
-        const ext = ALLOWED_TYPES[logoFile.type];
         const uploadDir = path.join(process.cwd(), 'public', 'uploads', 'logos');
         await mkdir(uploadDir, { recursive: true });
 
@@ -89,9 +66,8 @@ export async function PUT(req: Request) {
           await unlink(oldPath).catch(() => undefined);
         }
 
-        const filename = `${companyId}-${Date.now()}.${ext}`;
-        const buffer = Buffer.from(await logoFile.arrayBuffer());
-        await writeFile(path.join(uploadDir, filename), buffer);
+        const filename = `${companyId}-${Date.now()}.${validated.image.ext}`;
+        await writeFile(path.join(uploadDir, filename), validated.image.buffer);
         logoPath = `/uploads/logos/${filename}`;
       } else if (removeLogo) {
         const existing = await prisma.company.findUnique({

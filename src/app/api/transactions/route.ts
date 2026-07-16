@@ -1,6 +1,4 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { startOfMonth, endOfMonth, parseISO } from 'date-fns';
 import { createTransaction } from '@/lib/transactions/create';
@@ -9,14 +7,13 @@ import {
   whereOperatingTransactionStrict,
 } from '@/lib/transactions/filters';
 import { subscriptionError } from '@/lib/subscription/enforce';
+import { requireCompanyAccess } from '@/lib/api-auth';
 
 export async function GET(req: Request) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session || !session.user || !(session.user as any).companyId) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-    const companyId = (session.user as any).companyId;
+    const authResult = await requireCompanyAccess();
+    if (!authResult.ok) return authResult.response;
+    const { companyId } = authResult.auth;
 
     const { searchParams } = new URL(req.url);
     const type = searchParams.get('type');
@@ -60,12 +57,9 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session || !session.user || !(session.user as any).companyId) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-    const companyId = (session.user as any).companyId;
-    const userId = (session.user as any).id;
+    const authResult = await requireCompanyAccess({ write: true });
+    if (!authResult.ok) return authResult.response;
+    const { companyId, userId } = authResult.auth;
 
     const body = await req.json();
     const { date, amount, description, type, categoryId, accountId, allocationCategoryId } = body;

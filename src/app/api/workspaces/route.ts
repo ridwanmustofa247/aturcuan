@@ -1,9 +1,6 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
 import {
   createAdditionalWorkspace,
-  findUserWithMembership,
   type AccountType,
 } from '@/lib/bootstrap-company';
 import {
@@ -20,23 +17,13 @@ import {
 } from '@/lib/subscription/service';
 import { prisma } from '@/lib/prisma';
 import { siteConfig } from '@/lib/site-config';
-
-async function resolveSessionUserId(email: string) {
-  const dbUser = await findUserWithMembership(email);
-  return dbUser?.id ?? null;
-}
+import { requireSession } from '@/lib/api-auth';
 
 export async function GET() {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session?.user?.email) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-
-    const userId = await resolveSessionUserId(session.user.email);
-    if (!userId) {
-      return NextResponse.json({ error: 'User tidak ditemukan' }, { status: 404 });
-    }
+    const authResult = await requireSession();
+    if (!authResult.ok) return authResult.response;
+    const { userId, session } = authResult.auth;
 
     const currentCompanyId = (session.user as { companyId?: string | null }).companyId ?? null;
 
@@ -107,15 +94,9 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session?.user?.email) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-
-    const userId = await resolveSessionUserId(session.user.email);
-    if (!userId) {
-      return NextResponse.json({ error: 'User tidak ditemukan' }, { status: 404 });
-    }
+    const authResult = await requireSession();
+    if (!authResult.ok) return authResult.response;
+    const { userId } = authResult.auth;
 
     const body = await req.json();
     const name = typeof body.name === 'string' ? body.name.trim() : '';

@@ -3,24 +3,28 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { Building2, User } from 'lucide-react';
 import ThemeToggle from '@/components/ThemeToggle';
 import BrandLogo from '@/components/BrandLogo';
 import GoogleSignInButton from '@/components/GoogleSignInButton';
+import { getPasswordPolicyError, getPasswordStrength, PASSWORD_MIN_LENGTH } from '@/lib/password-policy';
 
-type AccountType = 'INDIVIDUAL' | 'BUSINESS';
+const STRENGTH_META = {
+  weak: { color: 'var(--rose)', width: '33%' },
+  medium: { color: 'var(--amber, #f59e0b)', width: '66%' },
+  strong: { color: 'var(--emerald)', width: '100%' },
+} as const;
 
 export default function RegisterPage() {
   const router = useRouter();
-  const [accountType, setAccountType] = useState<AccountType>('INDIVIDUAL');
   const [formData, setFormData] = useState({
     name: '',
-    companyName: '',
     email: '',
     password: '',
+    confirmPassword: '',
   });
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const passwordStrength = getPasswordStrength(formData.password);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { id, value } = e.target;
@@ -32,6 +36,19 @@ export default function RegisterPage() {
     setIsLoading(true);
     setError('');
 
+    if (formData.password !== formData.confirmPassword) {
+      setError('Konfirmasi password tidak cocok');
+      setIsLoading(false);
+      return;
+    }
+
+    const passwordError = getPasswordPolicyError(formData.password);
+    if (passwordError) {
+      setError(passwordError);
+      setIsLoading(false);
+      return;
+    }
+
     try {
       const res = await fetch('/api/auth/register', {
         method: 'POST',
@@ -39,9 +56,11 @@ export default function RegisterPage() {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          ...formData,
-          accountType,
-          companyName: accountType === 'BUSINESS' ? formData.companyName : undefined,
+          name: formData.name,
+          email: formData.email,
+          password: formData.password,
+          confirmPassword: formData.confirmPassword,
+          accountType: 'INDIVIDUAL',
         }),
       });
 
@@ -91,35 +110,9 @@ export default function RegisterPage() {
 
         <form className="auth-form" onSubmit={handleSubmit}>
           <div className="form-group">
-            <label className="form-label">Tipe akun</label>
-            <div className="account-type-grid">
-              <button
-                type="button"
-                className={`account-type-card ${accountType === 'INDIVIDUAL' ? 'active' : ''}`}
-                onClick={() => setAccountType('INDIVIDUAL')}
-              >
-                <User size={22} />
-                <div>
-                  <strong>Individu</strong>
-                  <span>Keuangan pribadi</span>
-                </div>
-              </button>
-              <button
-                type="button"
-                className={`account-type-card ${accountType === 'BUSINESS' ? 'active' : ''}`}
-                onClick={() => setAccountType('BUSINESS')}
-              >
-                <Building2 size={22} />
-                <div>
-                  <strong>Perusahaan</strong>
-                  <span>UMKM & bisnis</span>
-                </div>
-              </button>
-            </div>
-          </div>
-
-          <div className="form-group">
-            <label className="form-label" htmlFor="name">Nama Lengkap</label>
+            <label className="form-label" htmlFor="name">
+              Nama Lengkap
+            </label>
             <input
               id="name"
               type="text"
@@ -131,24 +124,10 @@ export default function RegisterPage() {
             />
           </div>
 
-          {accountType === 'BUSINESS' && (
-            <div className="form-group">
-              <label className="form-label" htmlFor="companyName">Nama Perusahaan</label>
-              <input
-                id="companyName"
-                type="text"
-                className="form-input"
-                value={formData.companyName}
-                onChange={handleChange}
-                placeholder="PT Usaha Maju Bersama"
-                required
-                minLength={2}
-              />
-            </div>
-          )}
-
           <div className="form-group">
-            <label className="form-label" htmlFor="email">Email</label>
+            <label className="form-label" htmlFor="email">
+              Email
+            </label>
             <input
               id="email"
               type="email"
@@ -161,16 +140,138 @@ export default function RegisterPage() {
           </div>
 
           <div className="form-group">
-            <label className="form-label" htmlFor="password">Password</label>
+            <label className="form-label" htmlFor="password">
+              Password
+            </label>
             <input
               id="password"
               type="password"
               className="form-input"
               value={formData.password}
               onChange={handleChange}
-              placeholder="Minimal 8 karakter"
+              placeholder="Min. 8 karakter"
               minLength={8}
               required
+              autoComplete="new-password"
+            />
+            {passwordStrength && (
+              <div style={{ marginTop: 8 }}>
+                <div
+                  style={{
+                    height: 6,
+                    borderRadius: 999,
+                    background: 'var(--border)',
+                    overflow: 'hidden',
+                  }}
+                  aria-hidden
+                >
+                  <div
+                    style={{
+                      height: '100%',
+                      width: STRENGTH_META[passwordStrength.level].width,
+                      background: STRENGTH_META[passwordStrength.level].color,
+                      borderRadius: 999,
+                      transition: 'width 0.2s ease, background 0.2s ease',
+                    }}
+                  />
+                </div>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    marginTop: 6,
+                    gap: 8,
+                  }}
+                >
+                  <span
+                    style={{
+                      fontSize: '0.75rem',
+                      fontWeight: 600,
+                      color: STRENGTH_META[passwordStrength.level].color,
+                    }}
+                  >
+                    Kekuatan: {passwordStrength.label}
+                  </span>
+                  <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                    Lemah · Medium · Kuat
+                  </span>
+                </div>
+                <ul
+                  style={{
+                    listStyle: 'none',
+                    margin: '10px 0 0',
+                    padding: 0,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 4,
+                  }}
+                >
+                  {(
+                    [
+                      { key: 'minLength', label: `Minimal ${PASSWORD_MIN_LENGTH} karakter`, ok: passwordStrength.checks.minLength },
+                      { key: 'uppercase', label: 'Huruf kapital (A–Z)', ok: passwordStrength.checks.uppercase },
+                      { key: 'number', label: 'Angka (0–9)', ok: passwordStrength.checks.number },
+                      { key: 'special', label: 'Karakter khusus (!@#$%)', ok: passwordStrength.checks.special },
+                    ] as const
+                  ).map((item) => (
+                    <li
+                      key={item.key}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 8,
+                        fontSize: '0.75rem',
+                        color: item.ok ? 'var(--emerald)' : 'var(--text-muted)',
+                        transition: 'color 0.15s ease',
+                      }}
+                    >
+                      <span
+                        aria-hidden
+                        style={{
+                          width: 14,
+                          height: 14,
+                          borderRadius: '50%',
+                          flexShrink: 0,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          fontSize: 10,
+                          fontWeight: 700,
+                          lineHeight: 1,
+                          border: `1.5px solid ${item.ok ? 'var(--emerald)' : 'var(--border)'}`,
+                          background: item.ok ? 'color-mix(in srgb, var(--emerald) 18%, transparent)' : 'transparent',
+                          color: item.ok ? 'var(--emerald)' : 'var(--text-muted)',
+                          transition: 'all 0.15s ease',
+                        }}
+                      >
+                        {item.ok ? '✓' : ''}
+                      </span>
+                      {item.label}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: 6, marginBottom: 0 }}>
+              Lengkapi semua indikator di atas agar password valid.
+            </p>
+          </div>
+
+          <div className="form-group">
+            <label className="form-label" htmlFor="confirmPassword">
+              Konfirmasi Password
+            </label>
+            <input
+              id="confirmPassword"
+              type="password"
+              className="form-input"
+              value={formData.confirmPassword}
+              onChange={handleChange}
+              placeholder="Ulangi password"
+              minLength={8}
+              required
+              autoComplete="new-password"
             />
           </div>
 

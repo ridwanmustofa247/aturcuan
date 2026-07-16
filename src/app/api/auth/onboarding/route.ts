@@ -1,36 +1,20 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
 import {
   completeUserOnboarding,
   findUserWithMembership,
   mapUserToSession,
   type AccountType,
 } from '@/lib/bootstrap-company';
-import { requireCompanyOwnershipLimit, requireFeature, subscriptionError } from '@/lib/subscription/enforce';
-
-async function resolveUserId(session: { user?: { email?: string | null } | null }) {
-  const sessionUser = session.user as { id?: string; email?: string | null } | undefined;
-  if (sessionUser?.email) {
-    const dbUser = await findUserWithMembership(sessionUser.email);
-    if (dbUser) return dbUser.id;
-  }
-  return sessionUser?.id ?? null;
-}
+import { requireCompanyOwnershipLimit, subscriptionError } from '@/lib/subscription/enforce';
+import { requireSession } from '@/lib/api-auth';
 
 export async function GET() {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session?.user?.email) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const authResult = await requireSession();
+    if (!authResult.ok) return authResult.response;
+    const { email } = authResult.auth;
 
-    const userId = await resolveUserId(session);
-    if (!userId) {
-      return NextResponse.json({ error: 'User tidak ditemukan' }, { status: 404 });
-    }
-
-    const user = await findUserWithMembership(session.user!.email!);
+    const user = await findUserWithMembership(email);
     if (!user) {
       return NextResponse.json({ error: 'User tidak ditemukan' }, { status: 404 });
     }
@@ -48,15 +32,9 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session?.user?.email) {
-      return NextResponse.json({ error: 'Sesi tidak valid. Silakan masuk ulang.' }, { status: 401 });
-    }
-
-    const userId = await resolveUserId(session);
-    if (!userId) {
-      return NextResponse.json({ error: 'Akun tidak ditemukan. Silakan masuk ulang.' }, { status: 404 });
-    }
+    const authResult = await requireSession();
+    if (!authResult.ok) return authResult.response;
+    const { userId, email } = authResult.auth;
 
     const body = await req.json();
 
@@ -78,7 +56,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Nama perusahaan wajib diisi' }, { status: 400 });
     }
 
-    const existingUser = await findUserWithMembership(session.user!.email!);
+    const existingUser = await findUserWithMembership(email);
     if (!existingUser?.members.length) {
       const companyLimitViolation = await requireCompanyOwnershipLimit(userId);
       if (companyLimitViolation) return subscriptionError(companyLimitViolation);

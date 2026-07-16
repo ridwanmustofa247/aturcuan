@@ -24,6 +24,8 @@ import UserAccountMenu from '@/components/UserAccountMenu';
 import BrandLogo from '@/components/BrandLogo';
 import MobileDashboardHeader from '@/components/MobileDashboardHeader';
 import TrialBanner from '@/components/TrialBanner';
+import TwoFactorSensitiveProvider from '@/components/TwoFactorSensitiveProvider';
+import DeviceSessionSync from '@/components/DeviceSessionSync';
 
 const SIDEBAR_COLLAPSE_KEY = 'aturcuan-sidebar-collapsed';
 const LEGACY_SIDEBAR_COLLAPSE_KEY = 'laporanku-sidebar-collapsed';
@@ -223,6 +225,14 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
       router.push('/login');
       return;
     }
+    if (status === 'authenticated' && session?.user) {
+      const twoFactorEnabled = Boolean((session.user as any).twoFactorEnabled);
+      const twoFactorVerified = (session.user as any).twoFactorVerified;
+      if (twoFactorEnabled && twoFactorVerified === false) {
+        router.replace('/verify-2fa');
+        return;
+      }
+    }
     if (status === 'authenticated' && session?.user && !(session.user as any).companyId) {
       router.replace('/onboarding');
       return;
@@ -262,6 +272,15 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
     return null;
   }
 
+  if (
+    status === 'authenticated' &&
+    session?.user &&
+    Boolean((session.user as any).twoFactorEnabled) &&
+    (session.user as any).twoFactorVerified === false
+  ) {
+    return null;
+  }
+
   if (status === 'authenticated' && session?.user && !(session.user as any).companyId) {
     return null;
   }
@@ -287,5 +306,10 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
 }
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
-  return <DashboardLayoutInner>{children}</DashboardLayoutInner>;
+  return (
+    <TwoFactorSensitiveProvider>
+      <DeviceSessionSync />
+      <DashboardLayoutInner>{children}</DashboardLayoutInner>
+    </TwoFactorSensitiveProvider>
+  );
 }

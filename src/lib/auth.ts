@@ -10,9 +10,30 @@ import { isEmailVerified } from './email-verification';
 import { getCompanySubscription } from './subscription/service';
 import { resolveEffectivePlan, getTrialDaysRemaining } from './subscription/trial';
 import { PLAN_LABELS } from './subscription/plans';
+import {
+  TWO_FACTOR_REQUIRED,
+  getSensitiveUntilISO,
+  issueTwoFactorCode,
+  verifyTwoFactorCode,
+  grantSensitiveAccess,
+} from './two-factor';
+import { isDeviceSessionActive } from './device-session';
+import { checkRateLimit, RATE_LIMITS } from './rate-limit';
 
 function looksLikeDatabaseId(id: unknown): boolean {
   return typeof id === 'string' && id.length >= 20 && /^c[a-z0-9]+$/i.test(id);
+}
+
+function resolveNextAuthSecret() {
+  const secret = process.env.NEXTAUTH_SECRET?.trim();
+  if (secret) return secret;
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('NEXTAUTH_SECRET harus di-set di production');
+  }
+  console.warn(
+    '[auth] NEXTAUTH_SECRET belum di-set. Menggunakan secret development yang tidak aman.'
+  );
+  return 'aturcuan-dev-only-secret-not-for-production';
 }
 
 async function attachSubscriptionToToken(token: Record<string, unknown>, companyId: string | null) {
@@ -54,8 +75,8 @@ async function syncTokenFromDatabase(token: Record<string, unknown>, email?: str
   if (!dbUser) return token;
 
   const preferredCompanyId =
-    typeof token.companyId === 'string' && token.companyId.length > 0
-      ? token.companyId
+    typeof dbUser.activeCompanyId === 'string' && dbUser.activeCompanyId.length > 0
+      ? dbUser.activeCompanyId
       : null;
   const sessionUser = mapUserToSession(dbUser, preferredCompanyId);
   token.id = sessionUser.id;
@@ -68,6 +89,9 @@ async function syncTokenFromDatabase(token: Record<string, unknown>, email?: str
   token.accountType = sessionUser.accountType;
   token.role = sessionUser.role;
   token.picture = sessionUser.image;
+  token.twoFactorEnabled = Boolean(dbUser.twoFactorEnabled);
+  token.twoFactorVerified = !dbUser.twoFactorEnabled || Boolean(dbUser.twoFactorVerifiedAt);
+  token.sensitiveUntil = dbUser.twoFactorSensitiveUntil?.toISOString() ?? null;
   await attachSubscriptionToToken(token, sessionUser.companyId);
   return token;
 }
@@ -83,11 +107,22 @@ export const authOptions: NextAuthOptions = {
       credentials: {
         email: { label: 'Email', type: 'email' },
         password: { label: 'Password', type: 'password' },
+        otp: { label: 'OTP', type: 'text' },
       },
       async authorize(credentials) {
         if (!credentials?.email || !credentials?.password) {
           throw new Error('Email dan password harus diisi');
         }
+
+        const emailKey = credentials.email.trim().toLowerCase();
+        const loginLimit = checkRateLimit(`email:${emailKey}`, RATE_LIMITS.login);
+        if (!loginLimit.ok) {
+          throw new Error(
+            `Terlalu banyak percobaan login. Coba lagi dalam ${loginLimit.retryAfterSec} detik.`
+          );
+        }
+
+        const otp = typeof credentials.otp === 'string' ? credentials.otp.trim() : '';
 
         const user = await prisma.user.findUnique({
           where: { email: credentials.email },
@@ -117,6 +152,36 @@ export const authOptions: NextAuthOptions = {
           throw new Error('Email atau password salah');
         }
 
+        if (user.twoFactorEnabled) {
+          if (!otp) {
+            const sendLimit = checkRateLimit(`user:${user.id}`, RATE_LIMITS.otpSend);
+            if (!sendLimit.ok) {
+              throw new Error(
+                `Terlalu banyak permintaan kode. Coba lagi dalam ${sendLimit.retryAfterSec} detik.`
+              );
+            }
+            await issueTwoFactorCode(user.id, 'login');
+            throw new Error(TWO_FACTOR_REQUIRED);
+          }
+          const verifyLimit = checkRateLimit(`user:${user.id}`, RATE_LIMITS.otpVerify);
+          if (!verifyLimit.ok) {
+            throw new Error(
+              `Terlalu banyak percobaan kode. Coba lagi dalam ${verifyLimit.retryAfterSec} detik.`
+            );
+          }
+          await verifyTwoFactorCode(user.id, otp);
+          await grantSensitiveAccess(user.id);
+          await prisma.user.update({
+            where: { id: user.id },
+            data: { twoFactorVerifiedAt: new Date() },
+          });
+        } else {
+          await prisma.user.update({
+            where: { id: user.id },
+            data: { twoFactorVerifiedAt: new Date() },
+          });
+        }
+
         await ensureSuperAdminFlag(user.id, user.email);
 
         const refreshed = await prisma.user.findUnique({
@@ -129,7 +194,17 @@ export const authOptions: NextAuthOptions = {
           },
         });
 
-        return mapUserToSession(refreshed || user);
+        const sessionUser = mapUserToSession(
+          refreshed || user,
+          (refreshed || user).activeCompanyId
+        );
+        return {
+          ...sessionUser,
+          twoFactorEnabled: Boolean((refreshed || user).twoFactorEnabled),
+          twoFactorVerified: true,
+          sensitiveUntil:
+            (refreshed || user).twoFactorSensitiveUntil?.toISOString() ?? getSensitiveUntilISO(),
+        };
       },
     }),
   ],
@@ -149,7 +224,22 @@ export const authOptions: NextAuthOptions = {
         await ensureSuperAdminFlag(dbUser.id, dbUser.email);
 
         const refreshed = await findUserWithMembership(user.email);
-        const sessionUser = mapUserToSession(refreshed || dbUser);
+        const source = refreshed || dbUser;
+        const twoFactorEnabled = Boolean(source.twoFactorEnabled);
+
+        if (twoFactorEnabled) {
+          await prisma.user.update({
+            where: { id: source.id },
+            data: { twoFactorVerifiedAt: null },
+          });
+        } else {
+          await prisma.user.update({
+            where: { id: source.id },
+            data: { twoFactorVerifiedAt: new Date() },
+          });
+        }
+
+        const sessionUser = mapUserToSession(source, source.activeCompanyId);
         user.id = sessionUser.id;
         user.name = sessionUser.name;
         user.email = sessionUser.email;
@@ -160,6 +250,11 @@ export const authOptions: NextAuthOptions = {
         (user as any).accountType = sessionUser.accountType;
         (user as any).role = sessionUser.role;
         (user as any).isSuperAdmin = sessionUser.isSuperAdmin;
+        (user as any).twoFactorEnabled = twoFactorEnabled;
+        (user as any).twoFactorVerified = !twoFactorEnabled;
+        (user as any).sensitiveUntil = twoFactorEnabled
+          ? null
+          : source.twoFactorSensitiveUntil?.toISOString() ?? getSensitiveUntilISO();
 
         return true;
       } catch (error) {
@@ -179,45 +274,46 @@ export const authOptions: NextAuthOptions = {
         token.accountType = (user as any).accountType;
         token.role = (user as any).role;
         token.picture = user.image;
+        token.twoFactorEnabled = Boolean((user as any).twoFactorEnabled);
+        token.twoFactorVerified =
+          typeof (user as any).twoFactorVerified === 'boolean'
+            ? (user as any).twoFactorVerified
+            : !token.twoFactorEnabled;
+        token.sensitiveUntil = (user as any).sensitiveUntil ?? null;
         await attachSubscriptionToToken(token, (user as any).companyId ?? null);
       }
 
+      // Client session.update() may only touch non-privileged display/device fields.
+      // Privileged claims always re-sync from the database below.
       if (trigger === 'update' && session) {
         if (typeof session.name === 'string') token.name = session.name;
         if (session.image !== undefined) token.picture = session.image;
-        if ((session as any).companyId !== undefined) token.companyId = (session as any).companyId;
-        if ((session as any).companyName !== undefined) token.companyName = (session as any).companyName;
-        if ((session as any).companyLogo !== undefined) token.companyLogo = (session as any).companyLogo;
-        if ((session as any).accountType !== undefined) token.accountType = (session as any).accountType;
-        if ((session as any).role !== undefined) token.role = (session as any).role;
-        if ((session as any).isSuperAdmin !== undefined) {
-          token.isSuperAdmin = (session as any).isSuperAdmin;
+        if ((session as any).deviceSessionId !== undefined) {
+          token.deviceSessionId = (session as any).deviceSessionId;
+          delete (token as any).error;
         }
-        if ((session as any).plan !== undefined) token.plan = (session as any).plan;
-        if ((session as any).effectivePlan !== undefined) {
-          token.effectivePlan = (session as any).effectivePlan;
+      }
+
+      if (token.deviceSessionId && token.id) {
+        const active = await isDeviceSessionActive(
+          String(token.id),
+          String(token.deviceSessionId)
+        );
+        if (!active) {
+          return { ...token, deviceSessionId: null, error: 'DeviceSessionRevoked' };
         }
-        if ((session as any).planLabel !== undefined) token.planLabel = (session as any).planLabel;
-        if ((session as any).subscriptionStatus !== undefined) {
-          token.subscriptionStatus = (session as any).subscriptionStatus;
+        if ((token as any).error === 'DeviceSessionRevoked') {
+          delete (token as any).error;
         }
-        if ((session as any).trialEndsAt !== undefined) {
-          token.trialEndsAt = (session as any).trialEndsAt;
-        }
-        if ((session as any).trialDaysRemaining !== undefined) {
-          token.trialDaysRemaining = (session as any).trialDaysRemaining;
-        }
-        if ((session as any).companyId) {
-          await attachSubscriptionToToken(token, (session as any).companyId as string);
-        }
-        return token;
       }
 
       if (
+        trigger === 'update' ||
         user?.email ||
         !token.companyId ||
         !looksLikeDatabaseId(token.id) ||
-        token.companyLogo === undefined
+        token.companyLogo === undefined ||
+        token.twoFactorVerified === undefined
       ) {
         await syncTokenFromDatabase(token, (token.email as string) || user?.email);
       }
@@ -225,6 +321,9 @@ export const authOptions: NextAuthOptions = {
       return token;
     },
     async session({ session, token }) {
+      if ((token as any).error === 'DeviceSessionRevoked') {
+        (session as any).error = 'DeviceSessionRevoked';
+      }
       if (session.user) {
         (session.user as any).id = token.id;
         (session.user as any).companyId = token.companyId;
@@ -239,6 +338,11 @@ export const authOptions: NextAuthOptions = {
         (session.user as any).subscriptionStatus = token.subscriptionStatus;
         (session.user as any).trialEndsAt = token.trialEndsAt;
         (session.user as any).trialDaysRemaining = token.trialDaysRemaining;
+        (session.user as any).twoFactorEnabled = Boolean(token.twoFactorEnabled);
+        (session.user as any).twoFactorVerified =
+          token.twoFactorVerified === undefined ? true : Boolean(token.twoFactorVerified);
+        (session.user as any).sensitiveUntil = (token.sensitiveUntil as string | null) ?? null;
+        (session.user as any).deviceSessionId = (token.deviceSessionId as string | null) ?? null;
         session.user.name = (token.name as string) || session.user.name;
         session.user.email = (token.email as string) || session.user.email;
         session.user.image = (token.picture as string | null | undefined) ?? null;
@@ -254,7 +358,7 @@ export const authOptions: NextAuthOptions = {
     strategy: 'jwt',
     maxAge: 30 * 24 * 60 * 60,
   },
-  secret: process.env.NEXTAUTH_SECRET || 'aturcuan-secret-key-change-in-production',
+  secret: resolveNextAuthSecret(),
 };
 
 export async function getUserSession(req?: any) {

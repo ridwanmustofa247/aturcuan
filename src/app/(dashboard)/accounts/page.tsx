@@ -18,6 +18,7 @@ import { formatCurrency, formatDate, getAccountTypeLabel } from '@/lib/utils';
 import CurrencyInput from '@/components/CurrencyInput';
 import SortableList from '@/components/SortableList';
 import ProductTour from '@/components/ProductTour';
+import { useGuardedFetch } from '@/components/TwoFactorSensitiveProvider';
 
 interface Account {
   id: string;
@@ -88,6 +89,7 @@ function AccountTypeIcon({ type }: { type: string }) {
 }
 
 export default function AccountsPage() {
+  const guardedFetch = useGuardedFetch();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [transfers, setTransfers] = useState<Transfer[]>([]);
   const [insights, setInsights] = useState<AllocationInsights | null>(null);
@@ -186,7 +188,7 @@ export default function AccountsPage() {
   const handleDeleteAccount = async (id: string) => {
     if (!confirm('Hapus rekening ini?')) return;
     try {
-      const res = await fetch(`/api/accounts/${id}`, { method: 'DELETE' });
+      const res = await guardedFetch(`/api/accounts/${id}`, { method: 'DELETE' });
       if (res.ok) {
         fetchData();
       } else {
@@ -229,7 +231,7 @@ export default function AccountsPage() {
   const handleDeleteTransfer = async (id: string) => {
     if (!confirm('Hapus transfer ini? Saldo rekening akan disesuaikan.')) return;
     try {
-      const res = await fetch(`/api/transfers/${id}`, { method: 'DELETE' });
+      const res = await guardedFetch(`/api/transfers/${id}`, { method: 'DELETE' });
       if (res.ok) fetchData();
     } catch (error) {
       console.error('Error deleting transfer:', error);

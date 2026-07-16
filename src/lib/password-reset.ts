@@ -11,24 +11,54 @@ export function generatePasswordResetCode() {
   return String(crypto.randomInt(100000, 1000000));
 }
 
-export async function sendPasswordResetEmail(email: string, name: string, code: string) {
-  const subject = 'Kode reset password AturCuan';
+type PasswordCodePurpose = 'reset' | 'change' | 'set';
+
+export async function sendPasswordResetEmail(
+  email: string,
+  name: string,
+  code: string,
+  purpose: PasswordCodePurpose = 'reset'
+) {
+  const labels =
+    purpose === 'set'
+      ? {
+          subject: 'Kode buat password AturCuan',
+          intro: 'Kami menerima permintaan membuat password untuk akun AturCuan Anda.',
+          ignore: 'Jika Anda tidak meminta membuat password, abaikan email ini.',
+          textVerb: 'buat',
+        }
+      : purpose === 'change'
+        ? {
+            subject: 'Kode ganti password AturCuan',
+            intro: 'Kami menerima permintaan ganti password untuk akun AturCuan Anda.',
+            ignore: 'Jika Anda tidak meminta ganti password, abaikan email ini.',
+            textVerb: 'ganti',
+          }
+        : {
+            subject: 'Kode reset password AturCuan',
+            intro: 'Kami menerima permintaan reset password untuk akun AturCuan Anda.',
+            ignore: 'Jika Anda tidak meminta reset password, abaikan email ini.',
+            textVerb: 'reset',
+          };
+
   const html = `
     <div style="font-family: Arial, sans-serif; line-height: 1.6; color: #111827;">
       <h2 style="margin-bottom: 8px;">Halo ${name},</h2>
-      <p>Kami menerima permintaan reset password untuk akun AturCuan Anda.</p>
+      <p>${labels.intro}</p>
       <p>Gunakan kode verifikasi berikut:</p>
       <p style="font-size: 32px; font-weight: 700; letter-spacing: 8px; margin: 24px 0; color: #10b981;">${code}</p>
       <p style="font-size: 14px; color: #6b7280;">Kode berlaku ${RESET_CODE_EXPIRY_MINUTES} menit.</p>
-      <p style="font-size: 14px; color: #6b7280;">Jika Anda tidak meminta reset password, abaikan email ini.</p>
+      <p style="font-size: 14px; color: #6b7280;">${labels.ignore}</p>
     </div>
   `;
-  const text = `Halo ${name},\n\nKode reset password AturCuan Anda: ${code}\n\nKode berlaku ${RESET_CODE_EXPIRY_MINUTES} menit.`;
+  const text = `Halo ${name},\n\nKode ${labels.textVerb} password AturCuan Anda: ${code}\n\nKode berlaku ${RESET_CODE_EXPIRY_MINUTES} menit.`;
 
-  const mailResult = await sendMail({ to: email, subject, html, text });
+  const mailResult = await sendMail({ to: email, subject: labels.subject, html, text });
   if (!mailResult.sent) {
-    console.warn('[email] SMTP belum dikonfigurasi. Kode reset password:', code);
-    return { sent: false, devCode: code };
+    console.warn(
+      `[email] SMTP belum dikonfigurasi. Kode ${labels.textVerb} password tidak dikirim (OTP tidak di-log).`
+    );
+    return { sent: false };
   }
 
   return { sent: true };
@@ -45,8 +75,38 @@ export async function requestPasswordReset(email: string) {
     };
   }
 
-  if (!user.password) {
-    throw new Error('Akun ini terdaftar dengan Google. Silakan masuk menggunakan Google.');
+  const code = generatePasswordResetCode();
+  const passwordResetExpires = addMinutes(new Date(), RESET_CODE_EXPIRY_MINUTES);
+
+  await prisma.user.update({
+    where: { id: user.id },
+    data: {
+      passwordResetCode: code,
+      passwordResetExpires,
+    },
+  });
+
+  const result = await sendPasswordResetEmail(
+    user.email,
+    user.name,
+    code,
+    user.password ? 'reset' : 'set'
+  );
+
+  return {
+    message: result.sent
+      ? 'Kode verifikasi telah dikirim ke email Anda'
+      : 'SMTP belum dikonfigurasi. Lihat kode di log server untuk development.',
+    email: user.email,
+    emailSent: result.sent,
+  };
+}
+
+export async function requestPasswordChangeForUser(userId: string) {
+  const user = await prisma.user.findUnique({ where: { id: userId } });
+
+  if (!user) {
+    throw new Error('User tidak ditemukan');
   }
 
   const code = generatePasswordResetCode();
@@ -60,14 +120,20 @@ export async function requestPasswordReset(email: string) {
     },
   });
 
-  const result = await sendPasswordResetEmail(user.email, user.name, code);
+  const result = await sendPasswordResetEmail(
+    user.email,
+    user.name,
+    code,
+    user.password ? 'change' : 'set'
+  );
 
   return {
     message: result.sent
-      ? 'Kode verifikasi telah dikirim ke email Anda'
+      ? `Kode verifikasi telah dikirim ke ${user.email}`
       : 'SMTP belum dikonfigurasi. Lihat kode di log server untuk development.',
     email: user.email,
     emailSent: result.sent,
+    hasPassword: Boolean(user.password),
   };
 }
 
@@ -80,7 +146,7 @@ export async function verifyPasswordResetCode(email: string, code: string) {
   }
 
   const user = await prisma.user.findUnique({ where: { email: normalizedEmail } });
-  if (!user || !user.password) {
+  if (!user) {
     throw new Error('Kode verifikasi tidak valid');
   }
 
@@ -112,7 +178,7 @@ export async function resetPasswordWithCode(
   }
 
   const user = await prisma.user.findUnique({ where: { email: normalizedEmail } });
-  if (!user || !user.password) {
+  if (!user) {
     throw new Error('Kode verifikasi tidak valid');
   }
 
@@ -125,6 +191,7 @@ export async function resetPasswordWithCode(
   }
 
   const hashedPassword = await bcrypt.hash(newPassword, 10);
+  const wasSettingPassword = !user.password;
 
   await prisma.user.update({
     where: { id: user.id },
@@ -136,5 +203,9 @@ export async function resetPasswordWithCode(
     },
   });
 
-  return { message: 'Password berhasil diubah. Silakan masuk.' };
+  return {
+    message: wasSettingPassword
+      ? 'Password berhasil dibuat. Silakan masuk.'
+      : 'Password berhasil diubah. Silakan masuk.',
+  };
 }

@@ -2,14 +2,34 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Building2, Tag, Users, Plus, Edit2, Trash2, X, Save, Mail, Upload, ImageIcon, CheckCircle, AlertTriangle, Palette, MessageCircle } from 'lucide-react';
-import { useSession } from 'next-auth/react';
+import { Building2, Tag, Users, Plus, Edit2, Trash2, X, Save, Mail, Upload, ImageIcon, CheckCircle, AlertTriangle, Palette, MessageCircle, User, KeyRound, ShieldCheck, Shield, Monitor, LogOut } from 'lucide-react';
+import { signOut, useSession } from 'next-auth/react';
 import SortableList from '@/components/SortableList';
 import ThemeSelect from '@/components/ThemeSelect';
 import UpgradePrompt from '@/components/UpgradePrompt';
 import ProductTour from '@/components/ProductTour';
+import { getInitials } from '@/lib/utils';
+import { useGuardedFetch } from '@/components/TwoFactorSensitiveProvider';
+
+type SettingsTab = 'profil' | 'perusahaan' | 'keamanan' | 'kategori' | 'anggota' | 'whatsapp';
+
+function parseSettingsTab(value: string | null): SettingsTab | null {
+  if (value === 'akun') return 'profil';
+  if (
+    value === 'profil' ||
+    value === 'perusahaan' ||
+    value === 'keamanan' ||
+    value === 'kategori' ||
+    value === 'anggota' ||
+    value === 'whatsapp'
+  ) {
+    return value;
+  }
+  return null;
+}
 
 export default function SettingsPage() {
+  const guardedFetch = useGuardedFetch();
   const { data: session, update } = useSession();
   const searchParams = useSearchParams();
   const [accountType, setAccountType] = useState<string | null>(
@@ -17,12 +37,52 @@ export default function SettingsPage() {
   );
   const resolvedAccountType = accountType ?? (session?.user as { accountType?: string } | undefined)?.accountType ?? 'BUSINESS';
   const isBusinessAccount = resolvedAccountType === 'BUSINESS';
-  const [activeTab, setActiveTab] = useState<'perusahaan' | 'kategori' | 'anggota' | 'whatsapp'>(() =>
-    searchParams.get('tab') === 'kategori' ? 'kategori' : 'perusahaan'
-  );
+  const [activeTab, setActiveTab] = useState<SettingsTab>(() => {
+    const fromQuery = parseSettingsTab(searchParams.get('tab'));
+    if (fromQuery === 'kategori') return 'kategori';
+    if (fromQuery === 'profil') return 'profil';
+    if (fromQuery === 'keamanan') return 'keamanan';
+    if (fromQuery === 'anggota') return 'anggota';
+    if (fromQuery === 'whatsapp') return 'whatsapp';
+    if (fromQuery === 'perusahaan') return 'perusahaan';
+    return 'profil';
+  });
   const [isLoading, setIsLoading] = useState(true);
 
   // Data
+  const [profileName, setProfileName] = useState('');
+  const [profileEmail, setProfileEmail] = useState('');
+  const [profileGender, setProfileGender] = useState('');
+  const [profilePhone, setProfilePhone] = useState('');
+  const [profileAvatar, setProfileAvatar] = useState<string | null>(null);
+  const [hasPassword, setHasPassword] = useState(true);
+  const [twoFactorEnabled, setTwoFactorEnabled] = useState(false);
+  const [twoFactorStep, setTwoFactorStep] = useState<'idle' | 'code'>('idle');
+  const [twoFactorAction, setTwoFactorAction] = useState<'enable' | 'disable'>('enable');
+  const [twoFactorCode, setTwoFactorCode] = useState('');
+  const [isSavingTwoFactor, setIsSavingTwoFactor] = useState(false);
+  const [avatarFile, setAvatarFile] = useState<File | null>(null);
+  const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
+  const [removeAvatar, setRemoveAvatar] = useState(false);
+  const [isSavingProfile, setIsSavingProfile] = useState(false);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
+
+  const [passwordStep, setPasswordStep] = useState<'request' | 'code' | 'password'>('request');
+  const [passwordCode, setPasswordCode] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [isSavingPassword, setIsSavingPassword] = useState(false);
+
+  type DeviceItem = {
+    id: string;
+    deviceLabel: string;
+    lastActiveAt: string;
+    createdAt: string;
+    isCurrent: boolean;
+  };
+  const [devices, setDevices] = useState<DeviceItem[]>([]);
+  const [revokingDeviceId, setRevokingDeviceId] = useState<string | null>(null);
+
   const [company, setCompany] = useState({ name: '', address: '', phone: '', logo: '' as string | null });
   const [logoFile, setLogoFile] = useState<File | null>(null);
   const [logoPreview, setLogoPreview] = useState<string | null>(null);
@@ -39,18 +99,6 @@ export default function SettingsPage() {
     canInvite: boolean;
   } | null>(null);
   const [inviteBusy, setInviteBusy] = useState(false);
-
-  const [waPhone, setWaPhone] = useState('');
-  const [waBusy, setWaBusy] = useState(false);
-  const [waConfigured, setWaConfigured] = useState(false);
-  const [waLink, setWaLink] = useState<{
-    id: string;
-    phoneE164: string | null;
-    status: string;
-    pairingCode: string | null;
-    pairingExpiresAt: string | null;
-    verifiedAt: string | null;
-  } | null>(null);
 
   // Modals state
   const [isCatModalOpen, setIsCatModalOpen] = useState(false);
@@ -70,9 +118,6 @@ export default function SettingsPage() {
         const data = await res.json();
         const type = data.accountType || (session?.user as { accountType?: string } | undefined)?.accountType || 'BUSINESS';
         setAccountType(type);
-        if (type === 'INDIVIDUAL') {
-          setActiveTab((tab) => (tab === 'perusahaan' ? 'kategori' : tab));
-        }
       } catch {
         /* ignore */
       }
@@ -81,7 +126,12 @@ export default function SettingsPage() {
   }, [session]);
 
   useEffect(() => {
-    if (searchParams.get('tab') === 'kategori' || searchParams.get('tour') === '1') {
+    const fromQuery = parseSettingsTab(searchParams.get('tab'));
+    if (fromQuery) {
+      setActiveTab(fromQuery);
+      return;
+    }
+    if (searchParams.get('tour') === '1') {
       setActiveTab('kategori');
     }
   }, [searchParams]);
@@ -101,10 +151,96 @@ export default function SettingsPage() {
     setFeedback({ type, message });
   };
 
+  const formatDeviceActivity = (iso: string) => {
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return '—';
+    const diffMs = Date.now() - date.getTime();
+    const mins = Math.floor(diffMs / 60000);
+    if (mins < 1) return 'Baru saja';
+    if (mins < 60) return `${mins} menit lalu`;
+    const hours = Math.floor(mins / 60);
+    if (hours < 24) return `${hours} jam lalu`;
+    const days = Math.floor(hours / 24);
+    if (days < 7) return `${days} hari lalu`;
+    return date.toLocaleString('id-ID', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  };
+
+  const fetchDevices = async () => {
+    try {
+      const currentId =
+        (session?.user as { deviceSessionId?: string | null } | undefined)?.deviceSessionId || undefined;
+      const regRes = await fetch('/api/profile/devices', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ deviceSessionId: currentId }),
+      });
+      if (regRes.ok) {
+        const regData = await regRes.json().catch(() => ({}));
+        if (regData.deviceSessionId && regData.deviceSessionId !== currentId) {
+          await update({ deviceSessionId: regData.deviceSessionId });
+        }
+      }
+    } catch {
+      /* continue to list */
+    }
+
+    const res = await fetch('/api/profile/devices');
+    if (!res.ok) {
+      setDevices([]);
+      return;
+    }
+    const data = await res.json();
+    setDevices(Array.isArray(data.devices) ? data.devices : []);
+  };
+
+  const fetchProfileData = async () => {
+    const res = await fetch('/api/profile');
+    if (res.ok) {
+      const data = await res.json();
+      setProfileName(data.name || '');
+      setProfileEmail(data.email || '');
+      setProfileGender(data.gender || '');
+      setProfilePhone(data.phone || '');
+      setProfileAvatar(data.avatar || null);
+      setAvatarPreview(data.avatar || null);
+      setHasPassword(data.hasPassword !== false);
+      setTwoFactorEnabled(Boolean(data.twoFactorEnabled));
+    } else {
+      setProfileName(session?.user?.name || '');
+      setProfileEmail(session?.user?.email || '');
+      setProfileGender('');
+      setProfilePhone('');
+      setProfileAvatar(session?.user?.image || null);
+      setAvatarPreview(session?.user?.image || null);
+      setHasPassword(true);
+      setTwoFactorEnabled(Boolean((session?.user as { twoFactorEnabled?: boolean } | undefined)?.twoFactorEnabled));
+    }
+    setAvatarFile(null);
+    setRemoveAvatar(false);
+    setPasswordStep('request');
+    setPasswordCode('');
+    setNewPassword('');
+    setConfirmPassword('');
+    setTwoFactorStep('idle');
+    setTwoFactorCode('');
+    if (avatarInputRef.current) avatarInputRef.current.value = '';
+  };
+
   const fetchData = async () => {
     setIsLoading(true);
     try {
-      if (activeTab === 'perusahaan') {
+      if (activeTab === 'profil') {
+        await fetchProfileData();
+      } else if (activeTab === 'keamanan') {
+        await fetchProfileData();
+        await fetchDevices();
+      } else if (activeTab === 'perusahaan') {
         const res = await fetch('/api/company');
         if (res.ok) {
           const data = await res.json();
@@ -134,13 +270,7 @@ export default function SettingsPage() {
           );
         }
       } else if (activeTab === 'whatsapp') {
-        const res = await fetch('/api/whatsapp/link');
-        if (res.ok) {
-          const data = await res.json();
-          setWaConfigured(Boolean(data.configured));
-          setWaLink(data.link || null);
-          if (data.link?.phoneE164) setWaPhone(data.link.phoneE164);
-        }
+        // Coming soon — skip API
       }
     } catch (error) {
       console.error('Error fetching data:', error);
@@ -174,6 +304,232 @@ export default function SettingsPage() {
     if (logoInputRef.current) logoInputRef.current.value = '';
   };
 
+  const handleAvatarChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+      showFeedback('error', 'File harus berupa gambar');
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      showFeedback('error', 'Ukuran foto maksimal 2MB');
+      return;
+    }
+
+    setAvatarFile(file);
+    setRemoveAvatar(false);
+    setAvatarPreview(URL.createObjectURL(file));
+  };
+
+  const handleRemoveAvatar = () => {
+    setAvatarFile(null);
+    setAvatarPreview(null);
+    setRemoveAvatar(true);
+    if (avatarInputRef.current) avatarInputRef.current.value = '';
+  };
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSavingProfile(true);
+    setFeedback(null);
+    try {
+      const formData = new FormData();
+      formData.append('name', profileName);
+      formData.append('gender', profileGender);
+      formData.append('phone', profilePhone);
+      if (avatarFile) formData.append('avatar', avatarFile);
+      if (removeAvatar) formData.append('removeAvatar', 'true');
+
+      const res = await fetch('/api/profile', {
+        method: 'PUT',
+        body: formData,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showFeedback('error', data.error || 'Gagal menyimpan profil');
+        return;
+      }
+      await update({ name: data.name, image: data.avatar || null });
+      setProfileName(data.name || '');
+      setProfileGender(data.gender || '');
+      setProfilePhone(data.phone || '');
+      setProfileAvatar(data.avatar || null);
+      setAvatarPreview(data.avatar || null);
+      setAvatarFile(null);
+      setRemoveAvatar(false);
+      if (avatarInputRef.current) avatarInputRef.current.value = '';
+      showFeedback('success', 'Profil berhasil disimpan');
+    } catch {
+      showFeedback('error', 'Gagal menyimpan profil');
+    } finally {
+      setIsSavingProfile(false);
+    }
+  };
+
+  const handleSendPasswordCode = async () => {
+    setIsSavingPassword(true);
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/profile/password', { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showFeedback('error', data.error || 'Gagal mengirim kode verifikasi');
+        return;
+      }
+      setPasswordCode('');
+      setPasswordStep('code');
+      showFeedback('success', data.message || 'Kode verifikasi telah dikirim ke email Anda');
+    } catch {
+      showFeedback('error', 'Gagal mengirim kode verifikasi');
+    } finally {
+      setIsSavingPassword(false);
+    }
+  };
+
+  const handleVerifyPasswordCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSavingPassword(true);
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/profile/password', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'verify', code: passwordCode }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showFeedback('error', data.error || 'Kode verifikasi tidak valid');
+        return;
+      }
+      setPasswordStep('password');
+      showFeedback('success', 'Kode benar. Silakan buat password baru.');
+    } catch {
+      showFeedback('error', 'Gagal memverifikasi kode');
+    } finally {
+      setIsSavingPassword(false);
+    }
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSavingPassword(true);
+    setFeedback(null);
+
+    if (newPassword !== confirmPassword) {
+      showFeedback('error', 'Konfirmasi password tidak cocok');
+      setIsSavingPassword(false);
+      return;
+    }
+
+    try {
+      const res = await fetch('/api/profile/password', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: passwordCode, newPassword }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showFeedback('error', data.error || 'Gagal mengganti password');
+        return;
+      }
+      setPasswordStep('request');
+      setPasswordCode('');
+      setNewPassword('');
+      setConfirmPassword('');
+      setHasPassword(true);
+      showFeedback('success', data.message || 'Password berhasil diganti');
+    } catch {
+      showFeedback('error', 'Gagal mengganti password');
+    } finally {
+      setIsSavingPassword(false);
+    }
+  };
+
+  const handleStartTwoFactor = async (action: 'enable' | 'disable') => {
+    setIsSavingTwoFactor(true);
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/profile/two-factor', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showFeedback('error', data.error || 'Gagal mengirim kode verifikasi');
+        return;
+      }
+      setTwoFactorAction(action);
+      setTwoFactorStep('code');
+      setTwoFactorCode('');
+      showFeedback('success', data.message || 'Kode verifikasi telah dikirim ke email Anda');
+    } catch {
+      showFeedback('error', 'Gagal mengirim kode verifikasi');
+    } finally {
+      setIsSavingTwoFactor(false);
+    }
+  };
+
+  const handleConfirmTwoFactor = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSavingTwoFactor(true);
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/profile/two-factor', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: twoFactorAction, code: twoFactorCode }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showFeedback('error', data.error || 'Gagal mengubah setelan 2FA');
+        return;
+      }
+      setTwoFactorEnabled(Boolean(data.twoFactorEnabled));
+      setTwoFactorStep('idle');
+      setTwoFactorCode('');
+      // JWT re-syncs twoFactorEnabled/verified from DB; client cannot set these directly.
+      await update({});
+      showFeedback('success', data.message || 'Setelan 2FA berhasil diperbarui');
+    } catch {
+      showFeedback('error', 'Gagal mengubah setelan 2FA');
+    } finally {
+      setIsSavingTwoFactor(false);
+    }
+  };
+
+  const handleRevokeDevice = async (deviceId: string, isCurrent: boolean) => {
+    const label = isCurrent ? 'perangkat ini' : 'perangkat tersebut';
+    if (!window.confirm(`Keluarkan sesi dari ${label}? ${isCurrent ? 'Anda akan keluar dari akun.' : ''}`)) {
+      return;
+    }
+    setRevokingDeviceId(deviceId);
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/profile/devices', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ deviceSessionId: deviceId }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showFeedback('error', data.error || 'Gagal mengeluarkan perangkat');
+        return;
+      }
+      if (data.revokedCurrent) {
+        await signOut({ callbackUrl: '/login' });
+        return;
+      }
+      setDevices((prev) => prev.filter((d) => d.id !== deviceId));
+      showFeedback('success', data.message || 'Perangkat berhasil dikeluarkan');
+    } catch {
+      showFeedback('error', 'Gagal mengeluarkan perangkat');
+    } finally {
+      setRevokingDeviceId(null);
+    }
+  };
+
   const handleSaveCompany = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSavingCompany(true);
@@ -201,10 +557,8 @@ export default function SettingsPage() {
         setLogoPreview(updated.logo || null);
         setLogoFile(null);
         setRemoveLogo(false);
-        await update({
-          companyName: updated.name,
-          companyLogo: updated.logo || null,
-        });
+        // JWT re-syncs companyName/logo from DB (client cannot set privileged claims).
+        await update({});
         showFeedback('success', 'Profil perusahaan berhasil disimpan');
       } else {
         const data = await res.json().catch(() => null);
@@ -246,7 +600,7 @@ export default function SettingsPage() {
   const handleDeleteCategory = async (id: string) => {
     if (confirm('Yakin hapus kategori ini?')) {
       try {
-        const res = await fetch(`/api/categories/${id}`, { method: 'DELETE' });
+        const res = await guardedFetch(`/api/categories/${id}`, { method: 'DELETE' });
         if (res.ok) {
           showFeedback('success', 'Kategori berhasil dihapus');
           fetchData();
@@ -322,7 +676,7 @@ export default function SettingsPage() {
   const handleRemoveMember = async (id: string) => {
     if (confirm('Yakin hapus anggota ini?')) {
       try {
-        const res = await fetch(`/api/members/${id}`, { method: 'DELETE' });
+        const res = await guardedFetch(`/api/members/${id}`, { method: 'DELETE' });
         if (res.ok) {
           showFeedback('success', 'Anggota berhasil dihapus');
           fetchData();
@@ -353,118 +707,533 @@ export default function SettingsPage() {
     }
   };
 
-  const handleLinkWhatsApp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setWaBusy(true);
-    try {
-      const res = await fetch('/api/whatsapp/link', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone: waPhone }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.ok) {
-        setWaLink(data.link || null);
-        showFeedback(
-          'success',
-          data.hint ||
-            `Kirim ke bot: hubungkan ${data.link?.pairingCode || ''}`
-        );
-      } else {
-        showFeedback('error', data.error || 'Gagal membuat kode pairing');
-      }
-    } catch {
-      showFeedback('error', 'Gagal menghubungkan WhatsApp');
-    } finally {
-      setWaBusy(false);
-    }
-  };
-
-  const handleUnlinkWhatsApp = async () => {
-    if (!confirm('Putuskan koneksi WhatsApp untuk workspace ini?')) return;
-    setWaBusy(true);
-    try {
-      const res = await fetch('/api/whatsapp/link', { method: 'DELETE' });
-      if (res.ok) {
-        setWaLink(null);
-        showFeedback('success', 'WhatsApp diputuskan');
-      } else {
-        showFeedback('error', 'Gagal memutuskan WhatsApp');
-      }
-    } catch {
-      showFeedback('error', 'Gagal memutuskan WhatsApp');
-    } finally {
-      setWaBusy(false);
-    }
-  };
-
   return (
     <div className="settings-page">
       <div className="page-header">
         <div>
           <h1 className="page-title">Pengaturan</h1>
-          <p className="page-subtitle">
-            {isBusinessAccount
-              ? 'Kelola profil perusahaan, kategori, anggota, dan WhatsApp'
-              : 'Kelola kategori, anggota, dan WhatsApp'}
-          </p>
+          <p className="page-subtitle">Kelola profil, keamanan, kategori, anggota, dan WhatsApp</p>
         </div>
         <div className="settings-theme-control">
           <span className="settings-theme-label">
-            <Palette size={15} />
-            Tema
+            <Palette size={15} /> Tema
           </span>
           <ThemeSelect inline />
         </div>
       </div>
 
-      <div className="tabs" style={{ marginBottom: '20px' }}>
-        {isBusinessAccount && (
-          <button className={`tab ${activeTab === 'perusahaan' ? 'active' : ''}`} onClick={() => setActiveTab('perusahaan')}>
-            <Building2 size={16} style={{ display: 'inline', marginRight: '6px', verticalAlign: 'middle' }} /> Perusahaan
-          </button>
-        )}
-        <button
-          className={`tab ${activeTab === 'kategori' ? 'active' : ''}`}
-          data-tour="settings-tab-kategori"
-          onClick={() => setActiveTab('kategori')}
-        >
-          <Tag size={16} style={{ display: 'inline', marginRight: '6px', verticalAlign: 'middle' }} /> Kategori
-        </button>
-        <button className={`tab ${activeTab === 'anggota' ? 'active' : ''}`} onClick={() => setActiveTab('anggota')}>
-          <Users size={16} style={{ display: 'inline', marginRight: '6px', verticalAlign: 'middle' }} /> Anggota
-        </button>
-        <button className={`tab ${activeTab === 'whatsapp' ? 'active' : ''}`} onClick={() => setActiveTab('whatsapp')}>
-          <MessageCircle size={16} style={{ display: 'inline', marginRight: '6px', verticalAlign: 'middle' }} /> WhatsApp
-        </button>
-      </div>
-
-      <ProductTour phase="CATEGORIES" />
-
-      {feedback && (
-        <div
-          className={`alert ${feedback.type === 'success' ? 'alert-success' : 'alert-danger'}`}
-          style={{ marginBottom: '16px', display: 'flex', alignItems: 'center', gap: 10 }}
-        >
-          {feedback.type === 'success' ? <CheckCircle size={18} /> : <AlertTriangle size={18} />}
-          <span style={{ flex: 1 }}>{feedback.message}</span>
+      <div className="settings-layout">
+        <aside className="settings-nav" aria-label="Menu pengaturan">
+          <div className="settings-nav-label">Menu</div>
           <button
             type="button"
-            className="btn-ghost"
-            style={{ padding: '2px' }}
-            onClick={() => setFeedback(null)}
-            aria-label="Tutup"
+            className={`settings-nav-item ${activeTab === 'profil' ? 'active' : ''}`}
+            onClick={() => setActiveTab('profil')}
           >
-            <X size={16} />
+            <User size={16} /> Profil
           </button>
-        </div>
-      )}
+          <button
+            type="button"
+            className={`settings-nav-item ${activeTab === 'perusahaan' ? 'active' : ''}`}
+            onClick={() => setActiveTab('perusahaan')}
+          >
+            <Building2 size={16} /> Profil Perusahaan
+          </button>
+          <button
+            type="button"
+            className={`settings-nav-item ${activeTab === 'keamanan' ? 'active' : ''}`}
+            onClick={() => setActiveTab('keamanan')}
+          >
+            <Shield size={16} /> Keamanan
+          </button>
+          <button
+            type="button"
+            className={`settings-nav-item ${activeTab === 'kategori' ? 'active' : ''}`}
+            data-tour="settings-tab-kategori"
+            onClick={() => setActiveTab('kategori')}
+          >
+            <Tag size={16} /> Kategori
+          </button>
+          <button
+            type="button"
+            className={`settings-nav-item ${activeTab === 'anggota' ? 'active' : ''}`}
+            onClick={() => setActiveTab('anggota')}
+          >
+            <Users size={16} /> Anggota
+          </button>
+          <button
+            type="button"
+            className={`settings-nav-item ${activeTab === 'whatsapp' ? 'active' : ''}`}
+            onClick={() => setActiveTab('whatsapp')}
+          >
+            <MessageCircle size={16} /> WhatsApp
+          </button>
+        </aside>
 
-      {isLoading ? (
-        <div className="glass-card-static settings-panel" style={{ textAlign: 'center' }}>
-          Memuat...
+        <div className="settings-main">
+          <div className="settings-main-heading">
+            <h2 className="settings-main-title">
+              {activeTab === 'profil'
+                ? 'Profil'
+                : activeTab === 'perusahaan'
+                  ? 'Profil Perusahaan'
+                  : activeTab === 'keamanan'
+                    ? 'Keamanan'
+                    : activeTab === 'kategori'
+                      ? 'Kategori'
+                      : activeTab === 'anggota'
+                        ? 'Anggota'
+                        : 'WhatsApp'}
+            </h2>
+            <p className="settings-main-desc">
+              {activeTab === 'profil'
+                ? 'Foto, nama, gender, dan nomor HP Anda'
+                : activeTab === 'perusahaan'
+                  ? 'Informasi dan logo perusahaan'
+                  : activeTab === 'keamanan'
+                    ? 'Password dan autentikasi 2 langkah'
+                    : activeTab === 'kategori'
+                      ? 'Kelola kategori pemasukan dan pengeluaran'
+                      : activeTab === 'anggota'
+                        ? 'Undang dan kelola anggota workspace'
+                        : 'Segera hadir'}
+            </p>
+          </div>
+
+          <ProductTour phase="CATEGORIES" />
+
+          {feedback && (
+            <div
+              className={`alert ${feedback.type === 'success' ? 'alert-success' : 'alert-danger'}`}
+              style={{ display: 'flex', alignItems: 'center', gap: 10 }}
+            >
+              {feedback.type === 'success' ? <CheckCircle size={18} /> : <AlertTriangle size={18} />}
+              <span style={{ flex: 1 }}>{feedback.message}</span>
+              <button
+                type="button"
+                className="btn-ghost"
+                style={{ padding: '2px' }}
+                onClick={() => setFeedback(null)}
+                aria-label="Tutup"
+              >
+                <X size={16} />
+              </button>
+            </div>
+          )}
+
+          {isLoading ? (
+            <div className="glass-card-static settings-panel" style={{ textAlign: 'center' }}>
+              Memuat...
+            </div>
+          ) : activeTab === 'profil' ? (
+        <div className="glass-card-static settings-panel">
+          <h2 className="settings-panel-title">Profil</h2>
+          <form onSubmit={handleSaveProfile} className="auth-form">
+            <div className="form-group">
+              <label className="form-label">Foto profil</label>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
+                <div
+                  style={{
+                    width: 72,
+                    height: 72,
+                    borderRadius: '50%',
+                    background: 'var(--surface)',
+                    border: '1px solid var(--border)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    overflow: 'hidden',
+                    color: 'var(--text-secondary)',
+                    flexShrink: 0,
+                  }}
+                >
+                  {avatarPreview ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={avatarPreview}
+                      alt="Preview foto profil"
+                      style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                    />
+                  ) : (
+                    <div
+                      className="sidebar-user-avatar"
+                      style={{ width: 72, height: 72, fontSize: '1.25rem' }}
+                    >
+                      {getInitials(profileName || 'User')}
+                    </div>
+                  )}
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                  <input
+                    ref={avatarInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/gif"
+                    onChange={handleAvatarChange}
+                    style={{ display: 'none' }}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => avatarInputRef.current?.click()}
+                  >
+                    <Upload size={16} /> {avatarPreview ? 'Ganti foto' : 'Upload foto'}
+                  </button>
+                  {(avatarPreview || profileAvatar) && (
+                    <button
+                      type="button"
+                      className="btn-ghost"
+                      style={{ color: 'var(--rose)', justifyContent: 'flex-start' }}
+                      onClick={handleRemoveAvatar}
+                    >
+                      Hapus foto
+                    </button>
+                  )}
+                  <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', margin: 0 }}>
+                    JPG, PNG, WEBP, atau GIF. Maks. 2MB.
+                  </p>
+                </div>
+              </div>
+            </div>
+            <div className="form-group">
+              <label className="form-label" htmlFor="settings-profile-name">
+                Nama
+              </label>
+              <input
+                id="settings-profile-name"
+                className="form-input"
+                value={profileName}
+                onChange={(e) => setProfileName(e.target.value)}
+                required
+                minLength={2}
+              />
+            </div>
+            <div className="form-group">
+              <label className="form-label" htmlFor="settings-profile-gender">
+                Gender
+              </label>
+              <select
+                id="settings-profile-gender"
+                className="form-select"
+                value={profileGender}
+                onChange={(e) => setProfileGender(e.target.value)}
+              >
+                <option value="">Pilih gender</option>
+                <option value="MALE">Laki-laki</option>
+                <option value="FEMALE">Perempuan</option>
+              </select>
+            </div>
+            <div className="form-group">
+              <label className="form-label" htmlFor="settings-profile-phone">
+                No. HP
+              </label>
+              <input
+                id="settings-profile-phone"
+                type="tel"
+                className="form-input"
+                value={profilePhone}
+                onChange={(e) => setProfilePhone(e.target.value)}
+              />
+            </div>
+            <button type="submit" className="btn btn-primary" style={{ marginTop: 16 }} disabled={isSavingProfile}>
+              <Save size={18} /> {isSavingProfile ? 'Menyimpan...' : 'Simpan Profil'}
+            </button>
+          </form>
         </div>
-      ) : activeTab === 'perusahaan' && isBusinessAccount ? (
+      ) : activeTab === 'keamanan' ? (
+        <>
+        <div className="two-col-grid">
+          <div className="glass-card-static settings-panel">
+            <h2 className="settings-panel-title">
+              <KeyRound size={18} style={{ display: 'inline', marginRight: 8, verticalAlign: 'middle' }} />
+              {hasPassword ? 'Ganti Password' : 'Buat Password'}
+            </h2>
+            <p style={{ margin: '0 0 16px', fontSize: '0.875rem', color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+              {passwordStep === 'request'
+                ? hasPassword
+                  ? 'Kami akan mengirim kode verifikasi ke email akun Anda.'
+                  : 'Akun Anda masuk lewat Google. Buat password agar bisa juga login dengan email.'
+                : passwordStep === 'code'
+                  ? `Masukkan kode 6 digit yang dikirim ke ${profileEmail || 'email Anda'}.`
+                  : hasPassword
+                    ? 'Buat password baru untuk akun Anda.'
+                    : 'Buat password untuk akun Anda.'}
+            </p>
+
+            {passwordStep === 'request' && (
+              <div className="auth-form">
+                <div className="form-group">
+                  <label className="form-label">Email</label>
+                  <input className="form-input" type="email" value={profileEmail} disabled />
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  style={{ marginTop: 8 }}
+                  disabled={isSavingPassword || !profileEmail}
+                  onClick={handleSendPasswordCode}
+                >
+                  <Mail size={18} />
+                  {isSavingPassword ? 'Mengirim...' : 'Kirim Kode Verifikasi'}
+                </button>
+              </div>
+            )}
+
+            {passwordStep === 'code' && (
+              <form onSubmit={handleVerifyPasswordCode} className="auth-form">
+                <div className="form-group">
+                  <label className="form-label" htmlFor="settings-pw-code">
+                    Kode verifikasi (6 digit)
+                  </label>
+                  <input
+                    id="settings-pw-code"
+                    type="text"
+                    className="form-input"
+                    value={passwordCode}
+                    onChange={(e) => setPasswordCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="123456"
+                    inputMode="numeric"
+                    pattern="[0-9]{6}"
+                    required
+                    autoFocus
+                  />
+                </div>
+                <button type="submit" className="btn btn-primary" style={{ marginTop: 8 }} disabled={isSavingPassword}>
+                  <ShieldCheck size={18} />
+                  {isSavingPassword ? 'Memverifikasi...' : 'Verifikasi Kode'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  style={{ marginTop: 8 }}
+                  disabled={isSavingPassword}
+                  onClick={handleSendPasswordCode}
+                >
+                  <Mail size={18} /> Kirim ulang kode
+                </button>
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  style={{ marginTop: 8, justifyContent: 'flex-start' }}
+                  disabled={isSavingPassword}
+                  onClick={() => {
+                    setPasswordStep('request');
+                    setPasswordCode('');
+                  }}
+                >
+                  Batalkan
+                </button>
+              </form>
+            )}
+
+            {passwordStep === 'password' && (
+              <form onSubmit={handleChangePassword} className="auth-form">
+                <div className="form-group">
+                  <label className="form-label" htmlFor="settings-pw-new">
+                    {hasPassword ? 'Password baru' : 'Password'}
+                  </label>
+                  <input
+                    id="settings-pw-new"
+                    type="password"
+                    className="form-input"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    required
+                    minLength={8}
+                    autoComplete="new-password"
+                    autoFocus
+                  />
+                </div>
+                <div className="form-group">
+                  <label className="form-label" htmlFor="settings-pw-confirm">
+                    {hasPassword ? 'Konfirmasi password baru' : 'Konfirmasi password'}
+                  </label>
+                  <input
+                    id="settings-pw-confirm"
+                    type="password"
+                    className="form-input"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    required
+                    minLength={8}
+                    autoComplete="new-password"
+                  />
+                </div>
+                <button type="submit" className="btn btn-primary" style={{ marginTop: 16 }} disabled={isSavingPassword}>
+                  <KeyRound size={18} />{' '}
+                  {isSavingPassword
+                    ? 'Menyimpan...'
+                    : hasPassword
+                      ? 'Simpan Password Baru'
+                      : 'Buat Password'}
+                </button>
+              </form>
+            )}
+          </div>
+
+          <div className="glass-card-static settings-panel">
+            <h2 className="settings-panel-title">
+              <Shield size={18} style={{ display: 'inline', marginRight: 8, verticalAlign: 'middle' }} />
+              Autentikasi 2 Langkah
+            </h2>
+            <p style={{ margin: '0 0 16px', fontSize: '0.875rem', color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+              Setelah aktif, setiap login dan aksi hapus data penting akan meminta kode dari email Anda.
+            </p>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 16,
+                flexWrap: 'wrap',
+                padding: '12px 14px',
+                borderRadius: 12,
+                background: 'var(--surface)',
+                border: '1px solid var(--border)',
+                marginBottom: twoFactorStep === 'code' ? 16 : 0,
+              }}
+            >
+              <div>
+                <div style={{ fontWeight: 600 }}>
+                  Status: {twoFactorEnabled ? 'Aktif' : 'Nonaktif'}
+                </div>
+                <div style={{ fontSize: '0.8125rem', color: 'var(--text-muted)', marginTop: 4 }}>
+                  Kode dikirim ke {profileEmail || 'email akun'}
+                </div>
+              </div>
+              {twoFactorStep === 'idle' && (
+                <button
+                  type="button"
+                  className={`btn btn-sm ${twoFactorEnabled ? 'btn-secondary' : 'btn-primary'}`}
+                  disabled={isSavingTwoFactor || !profileEmail}
+                  onClick={() => handleStartTwoFactor(twoFactorEnabled ? 'disable' : 'enable')}
+                >
+                  {isSavingTwoFactor
+                    ? 'Mengirim...'
+                    : twoFactorEnabled
+                      ? 'Nonaktifkan 2FA'
+                      : 'Aktifkan 2FA'}
+                </button>
+              )}
+            </div>
+
+            {twoFactorStep === 'code' && (
+              <form onSubmit={handleConfirmTwoFactor} className="auth-form">
+                <div className="form-group">
+                  <label className="form-label" htmlFor="settings-2fa-code">
+                    Kode verifikasi (6 digit)
+                  </label>
+                  <input
+                    id="settings-2fa-code"
+                    type="text"
+                    className="form-input"
+                    value={twoFactorCode}
+                    onChange={(e) => setTwoFactorCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="123456"
+                    inputMode="numeric"
+                    pattern="[0-9]{6}"
+                    required
+                    autoFocus
+                  />
+                </div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button
+                    type="submit"
+                    className="btn btn-primary"
+                    disabled={isSavingTwoFactor || twoFactorCode.length !== 6}
+                  >
+                    <ShieldCheck size={18} />
+                    {isSavingTwoFactor
+                      ? 'Memverifikasi...'
+                      : twoFactorAction === 'enable'
+                        ? 'Konfirmasi Aktifkan'
+                        : 'Konfirmasi Nonaktifkan'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    disabled={isSavingTwoFactor}
+                    onClick={() => handleStartTwoFactor(twoFactorAction)}
+                  >
+                    <Mail size={18} /> Kirim ulang
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    disabled={isSavingTwoFactor}
+                    onClick={() => {
+                      setTwoFactorStep('idle');
+                      setTwoFactorCode('');
+                    }}
+                  >
+                    Batal
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+
+        <div className="glass-card-static settings-panel" style={{ marginTop: 20 }}>
+          <h2 className="settings-panel-title">
+            <Monitor size={18} style={{ display: 'inline', marginRight: 8, verticalAlign: 'middle' }} />
+            Perangkat
+          </h2>
+          <p style={{ margin: '0 0 16px', fontSize: '0.875rem', color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+            Daftar perangkat yang sedang masuk ke akun Anda. Keluarkan sesi jika ada perangkat yang tidak Anda kenali.
+          </p>
+
+          {devices.length === 0 ? (
+            <div style={{ fontSize: '0.875rem', color: 'var(--text-muted)', padding: '8px 0' }}>
+              Belum ada perangkat terdaftar. Perangkat ini akan muncul otomatis setelah Anda aktif di aplikasi.
+            </div>
+          ) : (
+            <div className="settings-cat-list">
+              {devices.map((device) => (
+                <div key={device.id} className="settings-cat-row">
+                  <div className="settings-cat-row-main" style={{ minWidth: 0 }}>
+                    <Monitor size={18} style={{ flexShrink: 0, color: 'var(--text-secondary)' }} />
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <span className="settings-cat-name">{device.deviceLabel}</span>
+                        {device.isCurrent && (
+                          <span
+                            style={{
+                              fontSize: '0.6875rem',
+                              fontWeight: 600,
+                              padding: '2px 8px',
+                              borderRadius: 999,
+                              background: 'color-mix(in srgb, var(--primary) 14%, transparent)',
+                              color: 'var(--primary)',
+                            }}
+                          >
+                            Perangkat ini
+                          </span>
+                        )}
+                      </div>
+                      <div style={{ fontSize: '0.8125rem', color: 'var(--text-muted)', marginTop: 2 }}>
+                        Aktif {formatDeviceActivity(device.lastActiveAt)}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="settings-cat-actions">
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-secondary"
+                      disabled={revokingDeviceId === device.id}
+                      onClick={() => handleRevokeDevice(device.id, device.isCurrent)}
+                      title={device.isCurrent ? 'Keluarkan dan keluar' : 'Keluarkan perangkat'}
+                    >
+                      <LogOut size={14} />
+                      {revokingDeviceId === device.id ? '...' : 'Keluarkan'}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+        </>
+      ) : activeTab === 'perusahaan' ? (
         <div className="glass-card-static settings-panel">
           <h2 className="settings-panel-title">Profil Perusahaan</h2>
           <form onSubmit={handleSaveCompany} className="auth-form">
@@ -539,8 +1308,8 @@ export default function SettingsPage() {
           </form>
         </div>
       ) : activeTab === 'kategori' ? (
-        <div className="two-col-grid" data-tour="settings-cats">
-          <div className="glass-card-static settings-panel">
+        <div className="settings-cats-grid" data-tour="settings-cats">
+          <div className="glass-card-static settings-panel settings-cat-panel">
             <div className="settings-panel-header">
               <h3>Kategori Pemasukan</h3>
               {isOwnerOrAdmin && (
@@ -552,48 +1321,38 @@ export default function SettingsPage() {
                 </button>
               )}
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              <SortableList
-                items={categories.filter((c) => c.type === 'INCOME')}
-                onReorder={(next) => handleReorderCategories('INCOME', next)}
-                disabled={!isOwnerOrAdmin}
-                style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}
-                renderItem={(cat) => (
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      padding: '12px',
-                      background: 'var(--surface)',
-                      borderRadius: '8px',
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                      <div style={{ width: '12px', height: '12px', borderRadius: '50%', background: cat.color }} />
-                      <span>{cat.name}</span>
-                    </div>
-                    {isOwnerOrAdmin && (
-                      <div style={{ display: 'flex', gap: '4px' }}>
-                        <button className="btn-ghost" onClick={() => { setCatForm(cat); setIsCatModalOpen(true); }}>
-                          <Edit2 size={14} />
-                        </button>
-                        <button
-                          className="btn-ghost"
-                          style={{ color: 'var(--rose)' }}
-                          onClick={() => handleDeleteCategory(cat.id)}
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      </div>
-                    )}
+            <SortableList
+              items={categories.filter((c) => c.type === 'INCOME')}
+              onReorder={(next) => handleReorderCategories('INCOME', next)}
+              disabled={!isOwnerOrAdmin}
+              className="settings-cat-list"
+              renderItem={(cat) => (
+                <div className="settings-cat-row">
+                  <div className="settings-cat-row-main">
+                    <span className="settings-cat-dot" style={{ background: cat.color }} />
+                    <span className="settings-cat-name">{cat.name}</span>
                   </div>
-                )}
-              />
-            </div>
+                  {isOwnerOrAdmin && (
+                    <div className="settings-cat-actions">
+                      <button className="btn-ghost" onClick={() => { setCatForm(cat); setIsCatModalOpen(true); }} aria-label="Edit kategori">
+                        <Edit2 size={14} />
+                      </button>
+                      <button
+                        className="btn-ghost"
+                        style={{ color: 'var(--rose)' }}
+                        onClick={() => handleDeleteCategory(cat.id)}
+                        aria-label="Hapus kategori"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            />
           </div>
 
-          <div className="glass-card-static settings-panel">
+          <div className="glass-card-static settings-panel settings-cat-panel">
             <div className="settings-panel-header">
               <h3>Kategori Pengeluaran</h3>
               {isOwnerOrAdmin && (
@@ -605,45 +1364,35 @@ export default function SettingsPage() {
                 </button>
               )}
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              <SortableList
-                items={categories.filter((c) => c.type === 'EXPENSE')}
-                onReorder={(next) => handleReorderCategories('EXPENSE', next)}
-                disabled={!isOwnerOrAdmin}
-                style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}
-                renderItem={(cat) => (
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      padding: '12px',
-                      background: 'var(--surface)',
-                      borderRadius: '8px',
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                      <div style={{ width: '12px', height: '12px', borderRadius: '50%', background: cat.color }} />
-                      <span>{cat.name}</span>
-                    </div>
-                    {isOwnerOrAdmin && (
-                      <div style={{ display: 'flex', gap: '4px' }}>
-                        <button className="btn-ghost" onClick={() => { setCatForm(cat); setIsCatModalOpen(true); }}>
-                          <Edit2 size={14} />
-                        </button>
-                        <button
-                          className="btn-ghost"
-                          style={{ color: 'var(--rose)' }}
-                          onClick={() => handleDeleteCategory(cat.id)}
-                        >
-                          <Trash2 size={14} />
-                        </button>
-                      </div>
-                    )}
+            <SortableList
+              items={categories.filter((c) => c.type === 'EXPENSE')}
+              onReorder={(next) => handleReorderCategories('EXPENSE', next)}
+              disabled={!isOwnerOrAdmin}
+              className="settings-cat-list"
+              renderItem={(cat) => (
+                <div className="settings-cat-row">
+                  <div className="settings-cat-row-main">
+                    <span className="settings-cat-dot" style={{ background: cat.color }} />
+                    <span className="settings-cat-name">{cat.name}</span>
                   </div>
-                )}
-              />
-            </div>
+                  {isOwnerOrAdmin && (
+                    <div className="settings-cat-actions">
+                      <button className="btn-ghost" onClick={() => { setCatForm(cat); setIsCatModalOpen(true); }} aria-label="Edit kategori">
+                        <Edit2 size={14} />
+                      </button>
+                      <button
+                        className="btn-ghost"
+                        style={{ color: 'var(--rose)' }}
+                        onClick={() => handleDeleteCategory(cat.id)}
+                        aria-label="Hapus kategori"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            />
           </div>
         </div>
       ) : activeTab === 'anggota' ? (
@@ -772,97 +1521,37 @@ export default function SettingsPage() {
         </div>
       ) : (
         <div className="glass-card-static settings-panel">
-          <div className="settings-panel-header">
-            <div>
-              <h3>WhatsApp Bot</h3>
-              <p className="settings-panel-desc">
-                Catat pemasukan &amp; pengeluaran lewat chat AI. Laporan di dashboard tetap dari transaksi yang sama.
-              </p>
+          <div
+            className="empty-state"
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: '64px 28px',
+              minHeight: 260,
+            }}
+          >
+            <div className="empty-state-icon" style={{ marginBottom: 20 }}>
+              <MessageCircle size={28} />
             </div>
+            <p
+              style={{
+                margin: 0,
+                maxWidth: 340,
+                lineHeight: 1.6,
+                textAlign: 'center',
+                fontSize: '0.9375rem',
+                color: 'var(--text-secondary)',
+              }}
+            >
+              Integrasi bot WhatsApp sedang disiapkan. Nanti Anda bisa mencatat transaksi langsung dari chat.
+            </p>
           </div>
-
-          {!waConfigured && (
-            <div className="alert alert-danger" style={{ marginBottom: 16 }}>
-              Server belum siap kirim WhatsApp. Isi <code>WHATSAPP_TOKEN</code> dan{' '}
-              <code>WHATSAPP_PHONE_NUMBER_ID</code> di <code>.env</code>, lalu restart{' '}
-              <code>npm run dev</code>.
-            </div>
-          )}
-
-          {waLink?.status === 'ACTIVE' ? (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-              <div
-                style={{
-                  padding: 16,
-                  borderRadius: 12,
-                  border: '1px solid var(--border)',
-                  background: 'var(--surface)',
-                }}
-              >
-                <p style={{ margin: 0, fontWeight: 600 }}>Terhubung</p>
-                <p style={{ margin: '6px 0 0', color: 'var(--text-secondary)' }}>
-                  +{waLink.phoneE164}
-                  {waLink.verifiedAt
-                    ? ` · sejak ${new Date(waLink.verifiedAt).toLocaleString('id-ID')}`
-                    : ''}
-                </p>
-              </div>
-              <p style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', margin: 0, lineHeight: 1.5 }}>
-                Contoh chat: <em>beli bensin 75rb</em>, <em>jual kopi 50 ribu</em>, atau <em>ringkas</em>.
-                Bot akan minta konfirmasi YA sebelum menyimpan.
-              </p>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                style={{ alignSelf: 'flex-start', color: 'var(--rose)' }}
-                disabled={waBusy}
-                onClick={handleUnlinkWhatsApp}
-              >
-                Putuskan WhatsApp
-              </button>
-            </div>
-          ) : (
-            <form onSubmit={handleLinkWhatsApp} className="auth-form" style={{ maxWidth: 420 }}>
-              <div className="form-group">
-                <label className="form-label">Nomor WhatsApp Anda</label>
-                <input
-                  type="tel"
-                  className="form-input"
-                  value={waPhone}
-                  onChange={(e) => setWaPhone(e.target.value)}
-                  placeholder="0812xxxxxxx atau 62812xxxxxxx"
-                  required
-                />
-              </div>
-              {waLink?.status === 'PENDING' && waLink.pairingCode && (
-                <div
-                  style={{
-                    padding: 14,
-                    borderRadius: 12,
-                    border: '1px dashed var(--border)',
-                    background: 'var(--surface)',
-                    marginBottom: 16,
-                  }}
-                >
-                  <p style={{ margin: 0, fontWeight: 600 }}>Kode pairing: {waLink.pairingCode}</p>
-                  <p style={{ margin: '8px 0 0', fontSize: '0.875rem', color: 'var(--text-secondary)', lineHeight: 1.45 }}>
-                    Dari nomor di atas, kirim ke bot AturCuan:
-                    <br />
-                    <strong>hubungkan {waLink.pairingCode}</strong>
-                    {waLink.pairingExpiresAt
-                      ? ` (berlaku sampai ${new Date(waLink.pairingExpiresAt).toLocaleTimeString('id-ID')})`
-                      : ''}
-                  </p>
-                </div>
-              )}
-              <button type="submit" className="btn btn-primary" disabled={waBusy}>
-                <MessageCircle size={18} />
-                {waBusy ? 'Memproses...' : waLink?.status === 'PENDING' ? 'Buat Kode Baru' : 'Hubungkan WhatsApp'}
-              </button>
-            </form>
-          )}
         </div>
       )}
+        </div>
+      </div>
 
       {/* Category Modal */}
       {isCatModalOpen && (

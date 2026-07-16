@@ -1,22 +1,15 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { getCompanySubscription } from '@/lib/subscription/service';
 import { buildTrialEndDate, canStartTrial } from '@/lib/subscription/trial';
+import { requireCompanyAccess } from '@/lib/api-auth';
 
 export async function POST() {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session?.user || !(session.user as any).companyId) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
+    const authResult = await requireCompanyAccess({ write: true, roles: ['OWNER'] });
+    if (!authResult.ok) return authResult.response;
+    const { companyId } = authResult.auth;
 
-    if ((session.user as any).role !== 'OWNER') {
-      return NextResponse.json({ error: 'Hanya owner yang dapat memulai trial' }, { status: 403 });
-    }
-
-    const companyId = (session.user as any).companyId;
     const sub = await getCompanySubscription(companyId);
 
     if (!canStartTrial(sub)) {

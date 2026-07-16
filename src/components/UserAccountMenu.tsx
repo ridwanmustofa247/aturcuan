@@ -6,13 +6,11 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   User,
-  KeyRound,
   Settings,
   LogOut,
   ChevronUp,
   ChevronDown,
   X,
-  Upload,
   Palette,
   Shield,
   Building2,
@@ -24,7 +22,7 @@ import {
 import { getInitials } from '@/lib/utils';
 import ThemeSelect from '@/components/ThemeSelect';
 
-type ModalKind = 'profile' | 'password' | 'workspace' | 'workspace-upgrade' | 'workspace-limit' | null;
+type ModalKind = 'workspace' | 'workspace-upgrade' | 'workspace-limit' | null;
 type AccountType = 'INDIVIDUAL' | 'BUSINESS';
 
 type WorkspaceItem = {
@@ -96,17 +94,7 @@ export default function UserAccountMenu({
   const [modal, setModal] = useState<ModalKind>(null);
   const [sidebarName, setSidebarName] = useState('');
   const [sidebarImage, setSidebarImage] = useState<string | null>(null);
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
-  const [avatar, setAvatar] = useState<string | null>(null);
-  const [avatarFile, setAvatarFile] = useState<File | null>(null);
-  const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
-  const [removeAvatar, setRemoveAvatar] = useState(false);
-  const [currentPassword, setCurrentPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
   const [saving, setSaving] = useState(false);
   const [workspacesData, setWorkspacesData] = useState<WorkspacesResponse | null>(null);
   const [workspacesLoading, setWorkspacesLoading] = useState(false);
@@ -115,7 +103,6 @@ export default function UserAccountMenu({
   const [workspaceAccountType, setWorkspaceAccountType] = useState<AccountType>('INDIVIDUAL');
   const [workspaceDropdownOpen, setWorkspaceDropdownOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
-  const avatarInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setSidebarName(session?.user?.name || '');
@@ -172,8 +159,9 @@ export default function UserAccountMenu({
     };
   }, [menuOpen, currentCompanyId]);
 
-  const applyWorkspaceSession = async (payload: Record<string, unknown>) => {
-    await update(payload);
+  const applyWorkspaceSession = async () => {
+    // JWT re-syncs companyId/role from DB (activeCompanyId); client cannot set privileged claims.
+    await update({});
     router.refresh();
     window.location.assign('/dashboard');
   };
@@ -196,7 +184,7 @@ export default function UserAccountMenu({
         return;
       }
       setMenuOpen(false);
-      await applyWorkspaceSession(data.session);
+      await applyWorkspaceSession();
     } catch {
       setError('Gagal beralih workspace');
     } finally {
@@ -204,135 +192,12 @@ export default function UserAccountMenu({
     }
   };
 
-  const openModal = async (kind: ModalKind) => {
+  const openModal = (kind: ModalKind) => {
     setMenuOpen(false);
     setError('');
-    setSuccess('');
-    setCurrentPassword('');
-    setNewPassword('');
-    setConfirmPassword('');
     setWorkspaceName('');
     setWorkspaceAccountType('INDIVIDUAL');
-
-    if (kind === 'profile') {
-      setName(session?.user?.name || '');
-      setEmail(session?.user?.email || '');
-      setAvatar(session?.user?.image || null);
-      setAvatarFile(null);
-      setAvatarPreview(session?.user?.image || null);
-      setRemoveAvatar(false);
-      if (avatarInputRef.current) avatarInputRef.current.value = '';
-      try {
-        const res = await fetch('/api/profile');
-        if (res.ok) {
-          const data = await res.json();
-          setName(data.name || '');
-          setEmail(data.email || '');
-          setAvatar(data.avatar || null);
-          setAvatarPreview(data.avatar || null);
-        }
-      } catch {
-        /* use session fallback */
-      }
-    }
-
     setModal(kind);
-  };
-
-  const handleAvatarChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    if (!file.type.startsWith('image/')) {
-      setError('File harus berupa gambar');
-      return;
-    }
-    if (file.size > 2 * 1024 * 1024) {
-      setError('Ukuran foto maksimal 2MB');
-      return;
-    }
-
-    setError('');
-    setAvatarFile(file);
-    setRemoveAvatar(false);
-    setAvatarPreview(URL.createObjectURL(file));
-  };
-
-  const handleRemoveAvatar = () => {
-    setAvatarFile(null);
-    setAvatarPreview(null);
-    setRemoveAvatar(true);
-    if (avatarInputRef.current) avatarInputRef.current.value = '';
-  };
-
-  const handleSaveProfile = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSaving(true);
-    setError('');
-    setSuccess('');
-    try {
-      const formData = new FormData();
-      formData.append('name', name);
-      if (avatarFile) formData.append('avatar', avatarFile);
-      if (removeAvatar) formData.append('removeAvatar', 'true');
-
-      const res = await fetch('/api/profile', {
-        method: 'PUT',
-        body: formData,
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data.error || 'Gagal menyimpan profil');
-        return;
-      }
-      await update({ name: data.name, image: data.avatar || null });
-      setSidebarName(data.name);
-      setSidebarImage(data.avatar || null);
-      setAvatar(data.avatar || null);
-      setAvatarPreview(data.avatar || null);
-      setAvatarFile(null);
-      setRemoveAvatar(false);
-      if (avatarInputRef.current) avatarInputRef.current.value = '';
-      setSuccess('Profil berhasil disimpan');
-    } catch {
-      setError('Gagal menyimpan profil');
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleChangePassword = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSaving(true);
-    setError('');
-    setSuccess('');
-
-    if (newPassword !== confirmPassword) {
-      setError('Konfirmasi password tidak cocok');
-      setSaving(false);
-      return;
-    }
-
-    try {
-      const res = await fetch('/api/profile/password', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ currentPassword, newPassword }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data.error || 'Gagal mengganti password');
-        return;
-      }
-      setSuccess('Password berhasil diganti');
-      setCurrentPassword('');
-      setNewPassword('');
-      setConfirmPassword('');
-    } catch {
-      setError('Gagal mengganti password');
-    } finally {
-      setSaving(false);
-    }
   };
 
   const handleCreateWorkspace = async (e: React.FormEvent) => {
@@ -354,7 +219,7 @@ export default function UserAccountMenu({
         return;
       }
       setModal(null);
-      await applyWorkspaceSession(data.session);
+      await applyWorkspaceSession();
     } catch {
       setError('Gagal membuat workspace');
     } finally {
@@ -494,26 +359,8 @@ export default function UserAccountMenu({
 
             <div className="sidebar-user-menu-divider" />
 
-            <button
-              type="button"
-              className="sidebar-user-menu-item"
-              role="menuitem"
-              onClick={() => openModal('profile')}
-            >
-              <User size={16} />
-              <span>Profil saya</span>
-            </button>
-            <button
-              type="button"
-              className="sidebar-user-menu-item"
-              role="menuitem"
-              onClick={() => openModal('password')}
-            >
-              <KeyRound size={16} />
-              <span>Ganti password</span>
-            </button>
             <Link
-              href="/settings"
+              href="/settings?tab=profil"
               className="sidebar-user-menu-item"
               role="menuitem"
               onClick={() => {
@@ -773,186 +620,6 @@ export default function UserAccountMenu({
                 </button>
                 <button type="submit" className="btn btn-primary" disabled={saving}>
                   {saving ? 'Membuat...' : 'Buat workspace'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {modal === 'profile' && (
-        <div className="modal-overlay" onClick={() => setModal(null)}>
-          <div className="modal-content" style={{ maxWidth: 420 }} onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h2>Profil saya</h2>
-              <button type="button" className="btn-ghost" onClick={() => setModal(null)} aria-label="Tutup">
-                <X size={20} />
-              </button>
-            </div>
-            <form onSubmit={handleSaveProfile}>
-              <div className="modal-body">
-                {error && <div className="alert alert-danger">{error}</div>}
-                {success && <div className="alert alert-success">{success}</div>}
-                <div className="form-group">
-                  <label className="form-label">Foto profil</label>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
-                    <div
-                      style={{
-                        width: 72,
-                        height: 72,
-                        borderRadius: '50%',
-                        background: 'var(--surface)',
-                        border: '1px solid var(--border)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        overflow: 'hidden',
-                        color: 'var(--text-secondary)',
-                        flexShrink: 0,
-                      }}
-                    >
-                      {avatarPreview ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={avatarPreview}
-                          alt="Preview foto profil"
-                          style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-                        />
-                      ) : (
-                        <UserAvatar name={name || 'User'} image={null} size={72} />
-                      )}
-                    </div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                      <input
-                        ref={avatarInputRef}
-                        type="file"
-                        accept="image/png,image/jpeg,image/webp,image/gif"
-                        onChange={handleAvatarChange}
-                        style={{ display: 'none' }}
-                      />
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={() => avatarInputRef.current?.click()}
-                      >
-                        <Upload size={16} /> {avatarPreview ? 'Ganti foto' : 'Upload foto'}
-                      </button>
-                      {(avatarPreview || avatar) && (
-                        <button
-                          type="button"
-                          className="btn-ghost"
-                          style={{ color: 'var(--rose)', justifyContent: 'flex-start' }}
-                          onClick={handleRemoveAvatar}
-                        >
-                          Hapus foto
-                        </button>
-                      )}
-                      <p style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', margin: 0 }}>
-                        JPG, PNG, WEBP, atau GIF. Maks. 2MB.
-                      </p>
-                    </div>
-                  </div>
-                </div>
-                <div className="form-group">
-                  <label className="form-label" htmlFor="profile-name">
-                    Nama
-                  </label>
-                  <input
-                    id="profile-name"
-                    className="form-input"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    required
-                    minLength={2}
-                  />
-                </div>
-                <div className="form-group">
-                  <label className="form-label" htmlFor="profile-email">
-                    Email
-                  </label>
-                  <input id="profile-email" className="form-input" value={email} disabled />
-                  <p style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', marginTop: 6 }}>
-                    Email tidak dapat diubah.
-                  </p>
-                </div>
-              </div>
-              <div className="modal-footer">
-                <button type="button" className="btn btn-secondary" onClick={() => setModal(null)}>
-                  Batal
-                </button>
-                <button type="submit" className="btn btn-primary" disabled={saving}>
-                  {saving ? 'Menyimpan...' : 'Simpan'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {modal === 'password' && (
-        <div className="modal-overlay" onClick={() => setModal(null)}>
-          <div className="modal-content" style={{ maxWidth: 420 }} onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h2>Ganti password</h2>
-              <button type="button" className="btn-ghost" onClick={() => setModal(null)} aria-label="Tutup">
-                <X size={20} />
-              </button>
-            </div>
-            <form onSubmit={handleChangePassword}>
-              <div className="modal-body">
-                {error && <div className="alert alert-danger">{error}</div>}
-                {success && <div className="alert alert-success">{success}</div>}
-                <div className="form-group">
-                  <label className="form-label" htmlFor="pw-current">
-                    Password lama
-                  </label>
-                  <input
-                    id="pw-current"
-                    type="password"
-                    className="form-input"
-                    value={currentPassword}
-                    onChange={(e) => setCurrentPassword(e.target.value)}
-                    required
-                    autoComplete="current-password"
-                  />
-                </div>
-                <div className="form-group">
-                  <label className="form-label" htmlFor="pw-new">
-                    Password baru
-                  </label>
-                  <input
-                    id="pw-new"
-                    type="password"
-                    className="form-input"
-                    value={newPassword}
-                    onChange={(e) => setNewPassword(e.target.value)}
-                    required
-                    minLength={8}
-                    autoComplete="new-password"
-                  />
-                </div>
-                <div className="form-group">
-                  <label className="form-label" htmlFor="pw-confirm">
-                    Konfirmasi password baru
-                  </label>
-                  <input
-                    id="pw-confirm"
-                    type="password"
-                    className="form-input"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    required
-                    minLength={8}
-                    autoComplete="new-password"
-                  />
-                </div>
-              </div>
-              <div className="modal-footer">
-                <button type="button" className="btn btn-secondary" onClick={() => setModal(null)}>
-                  Batal
-                </button>
-                <button type="submit" className="btn btn-primary" disabled={saving}>
-                  {saving ? 'Menyimpan...' : 'Ganti password'}
                 </button>
               </div>
             </form>

@@ -88,6 +88,14 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       router.replace('/login');
       return;
     }
+    if (status === 'authenticated' && session?.user) {
+      const twoFactorEnabled = Boolean((session.user as any).twoFactorEnabled);
+      const twoFactorVerified = (session.user as any).twoFactorVerified;
+      if (twoFactorEnabled && twoFactorVerified === false) {
+        router.replace('/verify-2fa');
+        return;
+      }
+    }
     if (status === 'authenticated' && !(session?.user as any)?.isSuperAdmin) {
       router.replace('/dashboard');
     }
@@ -99,6 +107,15 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         <BrandLogo size={40} style={{ animation: 'pulse 1.5s infinite' }} />
       </div>
     );
+  }
+
+  if (
+    status === 'authenticated' &&
+    session?.user &&
+    Boolean((session.user as any).twoFactorEnabled) &&
+    (session.user as any).twoFactorVerified === false
+  ) {
+    return null;
   }
 
   if (status === 'unauthenticated' || !(session?.user as any)?.isSuperAdmin) {

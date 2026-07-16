@@ -1,15 +1,12 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { requireCompanyAccess } from '@/lib/api-auth';
 
 export async function GET() {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session?.user || !(session.user as any).companyId) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-    const companyId = (session.user as any).companyId;
+    const authResult = await requireCompanyAccess();
+    if (!authResult.ok) return authResult.response;
+    const { companyId } = authResult.auth;
 
     const transfers = await prisma.accountTransfer.findMany({
       where: { companyId },
@@ -30,12 +27,9 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session?.user || !(session.user as any).companyId) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-    const companyId = (session.user as any).companyId;
-    const userId = (session.user as any).id;
+    const authResult = await requireCompanyAccess({ write: true });
+    if (!authResult.ok) return authResult.response;
+    const { companyId, userId } = authResult.auth;
 
     const body = await req.json();
     const { date, amount, description, fromAccountId, toAccountId } = body;

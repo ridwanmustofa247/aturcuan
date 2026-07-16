@@ -12,15 +12,39 @@ model User {
   password             String?
   name                 String
   avatar               String?
+  gender               String?
+  phone                String?
   isSuperAdmin         Boolean        @default(false)
+  /// Last workspace the user switched to; JWT company claims sync from this (membership-validated).
+  activeCompanyId      String?
   emailVerified        DateTime?
   emailVerifyToken     String?        @unique
   emailVerifyExpires   DateTime?
   passwordResetCode    String?
   passwordResetExpires DateTime?
+  twoFactorEnabled     Boolean        @default(false)
+  twoFactorCode        String?
+  twoFactorExpires     DateTime?
+  twoFactorSensitiveUntil DateTime?
+  /// Set after successful login/Google OTP; cleared on Google sign-in when 2FA is on.
+  twoFactorVerifiedAt  DateTime?
   createdAt            DateTime       @default(now())
   members              Member[]
   whatsappLinks        WhatsAppLink[]
+  deviceSessions       DeviceSession[]
+}
+
+model DeviceSession {
+  id          String    @id @default(cuid())
+  userId      String
+  deviceLabel String
+  userAgent   String?
+  lastActiveAt DateTime @default(now())
+  createdAt   DateTime  @default(now())
+  revokedAt   DateTime?
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }
 
 model Company {

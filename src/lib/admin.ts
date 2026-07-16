@@ -34,10 +34,14 @@ export async function requireSuperAdmin() {
 
   const dbUser = await prisma.user.findFirst({
     where: userId ? { id: userId } : { email: email || undefined },
-    select: { id: true, isSuperAdmin: true },
+    select: { id: true, isSuperAdmin: true, twoFactorEnabled: true, twoFactorVerifiedAt: true },
   });
 
   if (!dbUser?.isSuperAdmin) {
+    return { error: 'Forbidden', status: 403 as const, session: null, userId: null };
+  }
+
+  if (dbUser.twoFactorEnabled && !dbUser.twoFactorVerifiedAt) {
     return { error: 'Forbidden', status: 403 as const, session: null, userId: null };
   }
 

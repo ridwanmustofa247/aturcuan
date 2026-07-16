@@ -1,56 +1,92 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-// @ts-ignore
-import bcrypt from 'bcryptjs';
-import { authOptions } from '@/lib/auth';
+import {
+  requestPasswordChangeForUser,
+  resetPasswordWithCode,
+  verifyPasswordResetCode,
+} from '@/lib/password-reset';
 import { prisma } from '@/lib/prisma';
+import { requireSession } from '@/lib/api-auth';
+import { enforceRateLimits, getClientIp, RATE_LIMITS } from '@/lib/rate-limit';
 
-export async function PUT(req: NextRequest) {
+async function getSessionUserId() {
+  const authResult = await requireSession();
+  if (!authResult.ok) return null;
+  return authResult.auth.userId;
+}
+
+export async function POST(req: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session?.user || !(session.user as any).id) {
+    const userId = await getSessionUserId();
+    if (!userId) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
+    const ip = getClientIp(req);
+    const limited = enforceRateLimits(
+      [`ip:${ip}`, `user:${userId}`],
+      RATE_LIMITS.otpSend
+    );
+    if (limited) return limited;
+
+    const result = await requestPasswordChangeForUser(userId);
+    return NextResponse.json(result);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Gagal mengirim kode verifikasi';
+    console.error('POST /api/profile/password', error);
+    return NextResponse.json({ error: message }, { status: 400 });
+  }
+}
+
+export async function PUT(req: NextRequest) {
+  try {
+    const userId = await getSessionUserId();
+    if (!userId) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const ip = getClientIp(req);
+    const limited = enforceRateLimits(
+      [`ip:${ip}`, `user:${userId}`],
+      RATE_LIMITS.otpVerify
+    );
+    if (limited) return limited;
+
     const body = await req.json();
-    const currentPassword = typeof body.currentPassword === 'string' ? body.currentPassword : '';
+    const action = typeof body.action === 'string' ? body.action : 'change';
+    const code = typeof body.code === 'string' ? body.code.trim() : '';
     const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
 
-    if (!currentPassword || !newPassword) {
-      return NextResponse.json({ error: 'Password lama dan baru wajib diisi' }, { status: 400 });
-    }
-
-    if (newPassword.length < 8) {
-      return NextResponse.json({ error: 'Password baru minimal 8 karakter' }, { status: 400 });
-    }
-
     const user = await prisma.user.findUnique({
-      where: { id: (session.user as any).id },
-      select: { id: true, password: true },
+      where: { id: userId },
+      select: { email: true, password: true },
     });
 
     if (!user) {
       return NextResponse.json({ error: 'User tidak ditemukan' }, { status: 404 });
     }
 
-    if (!user.password) {
-      return NextResponse.json({ error: 'Akun ini tidak memiliki password' }, { status: 400 });
+    if (action === 'verify') {
+      if (!code) {
+        return NextResponse.json({ error: 'Kode verifikasi wajib diisi' }, { status: 400 });
+      }
+      const result = await verifyPasswordResetCode(user.email, code);
+      return NextResponse.json(result);
     }
 
-    const isValid = await bcrypt.compare(currentPassword, user.password);
-    if (!isValid) {
-      return NextResponse.json({ error: 'Password lama salah' }, { status: 400 });
+    if (!code || !newPassword) {
+      return NextResponse.json({ error: 'Kode verifikasi dan password baru wajib diisi' }, { status: 400 });
     }
 
-    const hashedPassword = await bcrypt.hash(newPassword, 10);
-    await prisma.user.update({
-      where: { id: user.id },
-      data: { password: hashedPassword },
+    const hadPassword = Boolean(user.password);
+    await resetPasswordWithCode(user.email, code, newPassword);
+    return NextResponse.json({
+      success: true,
+      hasPassword: true,
+      message: hadPassword ? 'Password berhasil diganti' : 'Password berhasil dibuat',
     });
-
-    return NextResponse.json({ success: true });
   } catch (error) {
+    const message = error instanceof Error ? error.message : 'Gagal mengganti password';
     console.error('PUT /api/profile/password', error);
-    return NextResponse.json({ error: 'Gagal mengganti password' }, { status: 500 });
+    return NextResponse.json({ error: message }, { status: 400 });
   }
 }

@@ -1,18 +1,16 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import { requireSensitiveAccessForUser } from '@/lib/two-factor';
+import { requireCompanyAccess } from '@/lib/api-auth';
 
 export async function PUT(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session?.user || !(session.user as any).companyId) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-    const companyId = (session.user as any).companyId;
+    const authResult = await requireCompanyAccess({ write: true });
+    if (!authResult.ok) return authResult.response;
+    const { companyId } = authResult.auth;
     const { id } = await params;
 
     const existing = await prisma.account.findFirst({ where: { id, companyId } });
@@ -45,11 +43,13 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session?.user || !(session.user as any).companyId) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-    const companyId = (session.user as any).companyId;
+    const authResult = await requireCompanyAccess({ write: true });
+    if (!authResult.ok) return authResult.response;
+    const { companyId, userId } = authResult.auth;
+
+    const sensitiveBlock = await requireSensitiveAccessForUser(userId);
+    if (sensitiveBlock) return sensitiveBlock;
+
     const { id } = await params;
 
     const existing = await prisma.account.findFirst({ where: { id, companyId } });

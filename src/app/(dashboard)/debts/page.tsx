@@ -17,6 +17,7 @@ import {
 import { formatCurrency, formatDate } from '@/lib/utils';
 import CurrencyInput from '@/components/CurrencyInput';
 import UpgradePrompt from '@/components/UpgradePrompt';
+import { useGuardedFetch } from '@/components/TwoFactorSensitiveProvider';
 import {
   buildFlatSchedule,
   formatInterestRate,
@@ -155,6 +156,7 @@ function statusBadge(status: Debt['status']) {
 }
 
 export default function DebtsPage() {
+  const guardedFetch = useGuardedFetch();
   const { data: session, status } = useSession();
   const effectivePlan = (session?.user as { effectivePlan?: string } | undefined)?.effectivePlan ?? 'FREE';
   const canUseDebts = effectivePlan === 'PRO' || effectivePlan === 'BUSINESS';
@@ -343,7 +345,7 @@ export default function DebtsPage() {
 
   const deleteDebt = async (id: string) => {
     if (!confirm('Hapus utang/piutang ini beserta catatan pembayarannya?')) return;
-    const res = await fetch(`/api/debts/${id}`, { method: 'DELETE' });
+    const res = await guardedFetch(`/api/debts/${id}`, { method: 'DELETE' });
     if (res.ok) {
       if (detailDebt?.id === id) setDetailDebt(null);
       await fetchDebts();
@@ -441,7 +443,7 @@ export default function DebtsPage() {
   const deletePayment = async (paymentId: string) => {
     if (!detailDebt) return;
     if (!confirm('Hapus pembayaran ini? Transaksi kas terkait juga akan dihapus.')) return;
-    const res = await fetch(
+    const res = await guardedFetch(
       `/api/debts/${detailDebt.id}/payments?paymentId=${paymentId}`,
       { method: 'DELETE' }
     );

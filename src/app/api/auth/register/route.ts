@@ -5,44 +5,40 @@ import {
   assignEmailVerificationToken,
   sendVerificationEmail,
 } from '@/lib/email-verification';
+import { getPasswordPolicyError } from '@/lib/password-policy';
+import { enforceRateLimits, getClientIp, RATE_LIMITS } from '@/lib/rate-limit';
 // @ts-ignore
 import bcrypt from 'bcryptjs';
 
 export async function POST(req: Request) {
   try {
+    const ip = getClientIp(req);
+    const limited = enforceRateLimits([`ip:${ip}`], RATE_LIMITS.register);
+    if (limited) return limited;
+
     const body = await req.json();
     const name = typeof body.name === 'string' ? body.name.trim() : '';
-    const companyName = typeof body.companyName === 'string' ? body.companyName.trim() : '';
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
     const password = typeof body.password === 'string' ? body.password : '';
-    const accountType = body.accountType as AccountType;
+    const confirmPassword =
+      typeof body.confirmPassword === 'string' ? body.confirmPassword : '';
+    const accountType: AccountType = 'INDIVIDUAL';
 
-    if (!name || !email || !password) {
+    if (!name || !email || !password || !confirmPassword) {
       return NextResponse.json({ error: 'Semua field wajib diisi' }, { status: 400 });
     }
 
-    if (accountType !== 'INDIVIDUAL' && accountType !== 'BUSINESS') {
-      return NextResponse.json({ error: 'Pilih tipe akun individu atau perusahaan' }, { status: 400 });
+    if (password !== confirmPassword) {
+      return NextResponse.json({ error: 'Konfirmasi password tidak cocok' }, { status: 400 });
     }
 
-    if (accountType === 'BUSINESS' && (!companyName || companyName.length < 2)) {
-      return NextResponse.json({ error: 'Nama perusahaan wajib diisi' }, { status: 400 });
+    const passwordError = getPasswordPolicyError(password);
+    if (passwordError) {
+      return NextResponse.json({ error: passwordError }, { status: 400 });
     }
 
-    if (accountType === 'BUSINESS') {
-      return NextResponse.json(
-        {
-          error: 'Tipe akun bisnis hanya tersedia di plan Pro. Daftar sebagai individu dulu, lalu upgrade.',
-          code: 'FEATURE_LOCKED',
-          upgradePlan: 'PRO',
-        },
-        { status: 403 }
-      );
-    }
-
-    if (password.length < 8) {
-      return NextResponse.json({ error: 'Password minimal 8 karakter' }, { status: 400 });
-    }
+    const emailLimited = enforceRateLimits([`email:${email}`], RATE_LIMITS.register);
+    if (emailLimited) return emailLimited;
 
     const existingUser = await prisma.user.findUnique({ where: { email } });
 
@@ -65,7 +61,7 @@ export async function POST(req: Request) {
     const user = await bootstrapNewAccount({
       name,
       email,
-      companyName,
+      companyName: '',
       accountType,
       password: hashedPassword,
     });

@@ -1,19 +1,17 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { requireFeature, subscriptionError } from '@/lib/subscription/enforce';
+import { requireSensitiveAccessForUser } from '@/lib/two-factor';
+import { requireCompanyAccess } from '@/lib/api-auth';
 
 export async function PUT(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session?.user || !(session.user as { companyId?: string }).companyId) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-    const companyId = (session.user as { companyId: string }).companyId;
+    const authResult = await requireCompanyAccess({ write: true });
+    if (!authResult.ok) return authResult.response;
+    const { companyId } = authResult.auth;
 
     const featureViolation = await requireFeature(companyId, 'debts');
     if (featureViolation) return subscriptionError(featureViolation);
@@ -55,11 +53,12 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session?.user || !(session.user as { companyId?: string }).companyId) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-    const companyId = (session.user as { companyId: string }).companyId;
+    const authResult = await requireCompanyAccess({ write: true });
+    if (!authResult.ok) return authResult.response;
+    const { companyId, userId } = authResult.auth;
+
+    const sensitiveBlock = await requireSensitiveAccessForUser(userId);
+    if (sensitiveBlock) return sensitiveBlock;
 
     const featureViolation = await requireFeature(companyId, 'debts');
     if (featureViolation) return subscriptionError(featureViolation);

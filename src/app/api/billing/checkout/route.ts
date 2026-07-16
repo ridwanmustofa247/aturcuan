@@ -1,6 +1,4 @@
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import {
   buildOrderId,
@@ -9,17 +7,13 @@ import {
   isMidtransConfigured,
 } from '@/lib/billing/midtrans';
 import type { SubscriptionPlan } from '@/lib/subscription/types';
+import { requireCompanyAccess } from '@/lib/api-auth';
 
 export async function POST(req: Request) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session?.user || !(session.user as any).companyId) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-
-    if ((session.user as any).role !== 'OWNER') {
-      return NextResponse.json({ error: 'Hanya owner yang dapat melakukan upgrade' }, { status: 403 });
-    }
+    const authResult = await requireCompanyAccess({ write: true, roles: ['OWNER'] });
+    if (!authResult.ok) return authResult.response;
+    const { companyId, session } = authResult.auth;
 
     if (!isMidtransConfigured()) {
       return NextResponse.json(
@@ -34,7 +28,6 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Plan tidak valid' }, { status: 400 });
     }
 
-    const companyId = (session.user as any).companyId;
     const company = await prisma.company.findUnique({ where: { id: companyId } });
     if (!company) {
       return NextResponse.json({ error: 'Company tidak ditemukan' }, { status: 404 });
@@ -46,8 +39,8 @@ export async function POST(req: Request) {
       plan,
       companyId,
       companyName: company.name,
-      customerEmail: session.user.email || '',
-      customerName: session.user.name || 'Customer',
+      customerEmail: session.user?.email || '',
+      customerName: session.user?.name || 'Customer',
     });
 
     return NextResponse.json({

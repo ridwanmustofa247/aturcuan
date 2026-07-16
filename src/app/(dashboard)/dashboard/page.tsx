@@ -251,9 +251,6 @@ export default function DashboardPage() {
               <DashboardPeriodFilter value={period} onChange={handlePeriodChange} />
             </div>
           )}
-          <Link href="/settings" className="btn btn-secondary btn-sm">
-            Edit Profil
-          </Link>
         </div>
       </div>
 
@@ -338,6 +335,9 @@ export default function DashboardPage() {
                 )}
               </div>
             </div>
+            <Link href="/settings?tab=profil" className="btn btn-secondary btn-sm" style={{ marginLeft: 'auto' }}>
+              Edit Profil
+            </Link>
           </div>
         </div>
       )}

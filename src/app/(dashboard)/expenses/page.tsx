@@ -5,6 +5,7 @@ import { Plus, Search, Edit2, Trash2, X, TrendingDown } from 'lucide-react';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import CurrencyInput from '@/components/CurrencyInput';
 import ProductTour from '@/components/ProductTour';
+import { useGuardedFetch } from '@/components/TwoFactorSensitiveProvider';
 
 interface Category {
   id: string;
@@ -47,6 +48,7 @@ const emptyForm = (accountId = '', allocationCategoryId = '') => ({
 });
 
 export default function ExpensesPage() {
+  const guardedFetch = useGuardedFetch();
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [accounts, setAccounts] = useState<Account[]>([]);
@@ -154,7 +156,7 @@ export default function ExpensesPage() {
   const handleDelete = async (id: string) => {
     if (confirm('Apakah Anda yakin ingin menghapus transaksi ini?')) {
       try {
-        const res = await fetch(`/api/transactions/${id}`, { method: 'DELETE' });
+        const res = await guardedFetch(`/api/transactions/${id}`, { method: 'DELETE' });
         if (res.ok) fetchData();
       } catch (error) {
         console.error('Error deleting transaction:', error);
