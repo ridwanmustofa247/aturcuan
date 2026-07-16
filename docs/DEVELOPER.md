@@ -6,6 +6,7 @@ Dokumen terkait:
 
 - [API.md](./API.md) — peta endpoint
 - [TROUBLESHOOTING.md](./TROUBLESHOOTING.md) — playbook bug
+- [MIGRATE_POSTGRES.md](./MIGRATE_POSTGRES.md) — cutover SQLite → Neon
 
 ---
 
@@ -31,14 +32,14 @@ Nama package: `umkm-finance`. Brand UI: **AturCuan**.
 | Framework | Next.js 16.2 (App Router) | `package.json`, `next.config.ts` |
 | UI | React 19, `globals.css` | `src/app/globals.css` |
 | Auth | NextAuth v4 (JWT) | `src/lib/auth.ts` |
-| DB | Prisma 7 + SQLite | `prisma/schema.prisma`, `prisma/dev.db` |
+| DB | Prisma 7 + PostgreSQL (Neon) | `prisma/schema.prisma`, `DATABASE_URL` |
 | Email | Nodemailer | `src/lib/email-verification.ts` |
 | Pembayaran | Midtrans Snap | `src/lib/billing/midtrans.ts` |
 | Charts / export | recharts, jspdf, xlsx | halaman reports / dashboard |
 
 **Catatan Next.js:** lihat `AGENTS.md`. Jangan asumsi API Next lama; cek `node_modules/next/dist/docs/` bila ragu.
 
-**Database path:** hardcoded `file:./prisma/dev.db` di `prisma.config.ts` / `src/lib/prisma.ts` (bukan `DATABASE_URL` dari env).
+**Database:** `DATABASE_URL` (PostgreSQL) di `.env` / hosting env. Runtime lewat `@prisma/adapter-pg` di `src/lib/prisma.ts`. Migrasi dari SQLite: `npm run db:migrate:sqlite`.
 
 ---
 
@@ -49,9 +50,9 @@ umkm-finance/
 ├── prisma/
 │   ├── schema.prisma
 │   ├── seed.js                 # demo user (belum ada npm script seed)
-│   └── dev.db                  # SQLite runtime
+│   └── backups/                # backup SQLite (gitignored)
 ├── public/uploads/logos/       # upload logo perusahaan
-├── scripts/                    # helper ops (jika ada)
+├── scripts/                    # migrate-sqlite-to-postgres.js + helper ops
 ├── docs/                       # dokumentasi (folder ini)
 ├── src/
 │   ├── app/
@@ -254,7 +255,7 @@ Billing bersifat **per owner**, bukan per workspace secara terisolasi.
 | File | Tanggung jawab |
 |------|----------------|
 | `auth.ts` | NextAuth + hydrate session |
-| `prisma.ts` | Client SQLite + adapter |
+| `prisma.ts` | Client PostgreSQL + `@prisma/adapter-pg` |
 | `bootstrap-company.ts` | Buat workspace, kategori default, Google user |
 | `email-verification.ts` | SMTP, From/Gmail fix, verifikasi email |
 | `password-reset.ts` | Kode reset password |
@@ -325,6 +326,6 @@ Seed demo (`prisma/seed.js`, user contoh `demo@aturcuan.com`) **belum** terhubun
 2. Cek **session**: `companyId`, `role`, `effectivePlan` (bisa berbeda dari badge plan tersimpan).
 3. Cek **enforce** di API (`FEATURE_LOCKED`, `*_LIMIT`).
 4. Cek **SMTP / Midtrans env** untuk alur email & bayar.
-5. Cek **SQLite** (`prisma/dev.db`) belum corrupt / schema mismatch → `db:push` + restart.
+5. Cek **PostgreSQL** (`DATABASE_URL`) / schema mismatch → `db:push` + restart.
 
 Lanjut ke playbook detail: [TROUBLESHOOTING.md](./TROUBLESHOOTING.md).

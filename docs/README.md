@@ -7,6 +7,8 @@ Indeks dokumentasi teknis untuk maintenance dan debugging.
 | [DEVELOPER.md](./DEVELOPER.md) | Memahami arsitektur, auth, plan, domain, env |
 | [API.md](./API.md) | Mencari endpoint & kontrak singkat |
 | [TROUBLESHOOTING.md](./TROUBLESHOOTING.md) | Bug production / lokal — mulai di sini |
+| [MIGRATE_POSTGRES.md](./MIGRATE_POSTGRES.md) | Cutover SQLite → Neon PostgreSQL |
+| [DEPLOY_VPS_NEON.md](./DEPLOY_VPS_NEON.md) | Panduan deploy VPS + Neon (pemula) |
 
 Alur disarankan saat bug masuk:
 

@@ -1,4 +1,8 @@
-﻿const Database = require('better-sqlite3');
+﻿/**
+ * LEGACY — SQLite-only debug helper.
+ * App runtime now uses PostgreSQL via DATABASE_URL.
+ */
+const Database = require('better-sqlite3');
 const fs = require('fs');
 const db = new Database('./prisma/dev.db');
 for (const t of ['AllocationCategory','BudgetAllocation','Account','Transaction','AccountTransfer']) {

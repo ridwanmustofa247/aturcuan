@@ -256,7 +256,7 @@ Developer perlu tahu limitasi saat ini:
 
 1. **VIEWER** belum di-enforce ketat di semua mutation API.
 2. **Export laporan** terutama gate UI, bukan selalu server.
-3. **SQLite file lokal** — belum multi-instance cloud DB.
+3. **Rate limit in-memory** — belum shared across multi-instance.
 4. **Seed** demo tidak terhubung npm script.
 5. **NextAuth secret fallback** berbahaya jika `NEXTAUTH_SECRET` kosong di production.
 6. Email via **Gmail pribadi** rentan spam — bukan setup production ideal.

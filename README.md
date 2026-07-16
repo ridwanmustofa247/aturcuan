@@ -5,7 +5,7 @@ Aplikasi keuangan UMKM berbasis web: pencatatan kas, rekening, kantong alokasi, 
 ## Stack singkat
 
 - **Next.js 16** (App Router) + **React 19** + TypeScript
-- **Prisma 7** + **SQLite** (`prisma/dev.db`)
+- **Prisma 7** + **PostgreSQL** (Neon recommended via `DATABASE_URL`)
 - **NextAuth v4** (Credentials + Google)
 - **Midtrans Snap** (billing)
 - **Nodemailer** (SMTP email)
@@ -16,7 +16,7 @@ Aplikasi keuangan UMKM berbasis web: pencatatan kas, rekening, kantong alokasi, 
 
 ```bash
 cp .env.example .env
-# isi minimal: NEXTAUTH_SECRET, NEXTAUTH_URL=http://localhost:3000
+# isi minimal: DATABASE_URL, NEXTAUTH_SECRET, NEXTAUTH_URL=http://localhost:3000
 
 npm install
 npm run db:push
@@ -27,6 +27,14 @@ Buka [http://localhost:3000](http://localhost:3000).
 
 Opsional agar fitur lengkap jalan: Google OAuth, SMTP, Midtrans (lihat `.env.example`).
 
+### Migrasi data dari SQLite (cutover)
+
+1. Backup file SQLite production (`prisma/dev.db`) ke `prisma/backups/`.
+2. Buat database Neon dan set `DATABASE_URL` (pakai pooled URL + `sslmode=require`).
+3. `npm run db:push`
+4. `npm run db:migrate:sqlite -- --sqlite path/ke/dev.db`
+5. Deploy app dengan `DATABASE_URL` di hosting; jangan tulis lagi ke SQLite.
+
 ## Skrip
 
 | Perintah | Fungsi |
@@ -34,7 +42,10 @@ Opsional agar fitur lengkap jalan: Google OAuth, SMTP, Midtrans (lihat `.env.exa
 | `npm run dev` | Dev server |
 | `npm run build` / `start` | Production build & serve |
 | `npm run lint` | ESLint |
-| `npm run db:push` | Sync schema Prisma → SQLite |
+| `npm run db:push` | Sync schema Prisma → PostgreSQL |
+| `npm run db:migrate:sqlite` | Copy data SQLite → PostgreSQL |
+| `npm run db:cutover:checklist` | Cetak checklist cutover Neon |
+| `npm run db:verify:migrate` | Uji migrasi ke Postgres lokal (embedded) |
 | `npm install` | Install + `prisma generate` (postinstall) |
 
 ## Dokumentasi developer
@@ -46,6 +57,8 @@ Saat ada bug atau onboarding engineer baru, mulai dari sini:
 | [docs/DEVELOPER.md](./docs/DEVELOPER.md) | Arsitektur, domain, auth, plan, env, alur fitur |
 | [docs/API.md](./docs/API.md) | Peta endpoint API |
 | [docs/TROUBLESHOOTING.md](./docs/TROUBLESHOOTING.md) | Playbook bug (gejala → cek → perbaikan) |
+| [docs/MIGRATE_POSTGRES.md](./docs/MIGRATE_POSTGRES.md) | Cutover SQLite → Neon |
+| [docs/DEPLOY_VPS_NEON.md](./docs/DEPLOY_VPS_NEON.md) | Deploy VPS + Neon (langkah pemula) |
 
 ## Struktur singkat
 

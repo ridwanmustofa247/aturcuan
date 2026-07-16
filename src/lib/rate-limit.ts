@@ -35,7 +35,7 @@ export type RateLimitResult = {
 };
 
 /**
- * Fixed-window style limiter (in-memory). Suitable for single-node / SQLite deploys.
+ * Fixed-window style limiter (in-memory). Suitable for single-node deploys.
  * Keys should include IP and/or email/userId.
  */
 export function checkRateLimit(key: string, config: RateLimitConfig): RateLimitResult {
