@@ -34,7 +34,7 @@ function getPrismaClient() {
 
   const client = createPrismaClient();
   // Always reuse one client (dev + prod). With the Proxy below, skipping the
-  // cache in production recreated a pool on every prisma.* access — very slow on Neon.
+  // cache in production recreated a pool on every prisma.* access — very slow on remote Postgres.
   globalForPrisma.prisma = client;
   globalForPrisma.prismaSchemaVersion = PRISMA_SCHEMA_VERSION;
   return client;

@@ -5,7 +5,7 @@ Aplikasi keuangan UMKM berbasis web: pencatatan kas, rekening, kantong alokasi, 
 ## Stack singkat
 
 - **Next.js 16** (App Router) + **React 19** + TypeScript
-- **Prisma 7** + **PostgreSQL** (Neon recommended via `DATABASE_URL`)
+- **Prisma 7** + **PostgreSQL** (Supabase / Neon via `DATABASE_URL`)
 - **NextAuth v4** (Credentials + Google)
 - **Midtrans Snap** (billing)
 - **Nodemailer** (SMTP email)
@@ -30,10 +30,12 @@ Opsional agar fitur lengkap jalan: Google OAuth, SMTP, Midtrans (lihat `.env.exa
 ### Migrasi data dari SQLite (cutover)
 
 1. Backup file SQLite production (`prisma/dev.db`) ke `prisma/backups/`.
-2. Buat database Neon dan set `DATABASE_URL` (pakai pooled URL + `sslmode=require`).
+2. Buat database Supabase (atau Neon) dan set `DATABASE_URL` (`sslmode=require`; Supabase: session pooler port 5432).
 3. `npm run db:push`
 4. `npm run db:migrate:sqlite -- --sqlite path/ke/dev.db`
 5. Deploy app dengan `DATABASE_URL` di hosting; jangan tulis lagi ke SQLite.
+
+Pindah Neon → Supabase: lihat [docs/MIGRATE_SUPABASE.md](./docs/MIGRATE_SUPABASE.md).
 
 ## Skrip
 
@@ -44,7 +46,7 @@ Opsional agar fitur lengkap jalan: Google OAuth, SMTP, Midtrans (lihat `.env.exa
 | `npm run lint` | ESLint |
 | `npm run db:push` | Sync schema Prisma → PostgreSQL |
 | `npm run db:migrate:sqlite` | Copy data SQLite → PostgreSQL |
-| `npm run db:cutover:checklist` | Cetak checklist cutover Neon |
+| `npm run db:cutover:checklist` | Cetak checklist cutover Postgres |
 | `npm run db:verify:migrate` | Uji migrasi ke Postgres lokal (embedded) |
 | `npm install` | Install + `prisma generate` (postinstall) |
 
@@ -57,8 +59,9 @@ Saat ada bug atau onboarding engineer baru, mulai dari sini:
 | [docs/DEVELOPER.md](./docs/DEVELOPER.md) | Arsitektur, domain, auth, plan, env, alur fitur |
 | [docs/API.md](./docs/API.md) | Peta endpoint API |
 | [docs/TROUBLESHOOTING.md](./docs/TROUBLESHOOTING.md) | Playbook bug (gejala → cek → perbaikan) |
-| [docs/MIGRATE_POSTGRES.md](./docs/MIGRATE_POSTGRES.md) | Cutover SQLite → Neon |
-| [docs/DEPLOY_VPS_NEON.md](./docs/DEPLOY_VPS_NEON.md) | Deploy VPS + Neon (langkah pemula) |
+| [docs/MIGRATE_POSTGRES.md](./docs/MIGRATE_POSTGRES.md) | Cutover SQLite → Postgres |
+| [docs/MIGRATE_SUPABASE.md](./docs/MIGRATE_SUPABASE.md) | Cutover Neon → Supabase |
+| [docs/DEPLOY_VPS_NEON.md](./docs/DEPLOY_VPS_NEON.md) | Deploy VPS + Postgres (langkah pemula) |
 
 ## Struktur singkat
 

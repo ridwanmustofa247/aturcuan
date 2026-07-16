@@ -6,7 +6,8 @@ Dokumen terkait:
 
 - [API.md](./API.md) — peta endpoint
 - [TROUBLESHOOTING.md](./TROUBLESHOOTING.md) — playbook bug
-- [MIGRATE_POSTGRES.md](./MIGRATE_POSTGRES.md) — cutover SQLite → Neon
+- [MIGRATE_POSTGRES.md](./MIGRATE_POSTGRES.md) — cutover SQLite → Postgres
+- [MIGRATE_SUPABASE.md](./MIGRATE_SUPABASE.md) — cutover Neon → Supabase
 
 ---
 
@@ -32,7 +33,7 @@ Nama package: `umkm-finance`. Brand UI: **AturCuan**.
 | Framework | Next.js 16.2 (App Router) | `package.json`, `next.config.ts` |
 | UI | React 19, `globals.css` | `src/app/globals.css` |
 | Auth | NextAuth v4 (JWT) | `src/lib/auth.ts` |
-| DB | Prisma 7 + PostgreSQL (Neon) | `prisma/schema.prisma`, `DATABASE_URL` |
+| DB | Prisma 7 + PostgreSQL (Supabase/Neon) | `prisma/schema.prisma`, `DATABASE_URL` |
 | Email | Nodemailer | `src/lib/email-verification.ts` |
 | Pembayaran | Midtrans Snap | `src/lib/billing/midtrans.ts` |
 | Charts / export | recharts, jspdf, xlsx | halaman reports / dashboard |

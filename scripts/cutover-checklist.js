@@ -1,7 +1,8 @@
 /**
  * Cutover checklist helper (read-only guidance + local backup reminder).
  *
- * Does not deploy. Prints the steps to finish Neon cutover safely.
+ * Does not deploy. Prints the steps to finish Postgres cutover safely
+ * (Supabase or Neon).
  */
 const fs = require('fs');
 const path = require('path');
@@ -27,16 +28,20 @@ if (fs.existsSync(backupDir)) {
 
 if (process.env.DATABASE_URL) {
   console.log('[ok] DATABASE_URL is set in this shell');
+  const host = String(process.env.DATABASE_URL).replace(/^.*@([^/?]+).*$/, '$1');
+  console.log(`[ok] Host: ${host}`);
 } else {
-  console.log('[!] DATABASE_URL not set — create Neon DB and add to .env + hosting');
+  console.log('[!] DATABASE_URL not set — create Supabase/Neon DB and add to .env + hosting');
 }
 
 console.log(`
-Next steps:
+Next steps (Neon → Supabase): lihat docs/MIGRATE_SUPABASE.md
+
+Atau cutover dari SQLite:
   1. Copy production prisma/dev.db → prisma/backups/dev.db.prod-YYYYMMDD
-  2. Create Neon project → paste pooled DATABASE_URL into .env
+  2. Create Supabase (or Neon) project → paste DATABASE_URL into .env
   3. npm run db:push
   4. npm run db:migrate:sqlite -- --sqlite prisma/backups/dev.db.prod-YYYYMMDD
   5. Set DATABASE_URL on hosting, deploy, smoke-test login + dashboard
-  6. Keep SQLite backup for several days; stop writing to old SQLite
+  6. Keep old DB backup for several days
 `);

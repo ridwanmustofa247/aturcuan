@@ -1,11 +1,13 @@
-# Panduan Deploy AturCuan (VPS + Neon) — untuk pemula
+# Panduan Deploy AturCuan (VPS + Postgres) — untuk pemula
 
-Panduan ini khusus cutover dari SQLite ke PostgreSQL (Neon), lalu update website di VPS.
+Panduan ini khusus cutover dari SQLite ke PostgreSQL, lalu update website di VPS.
+
+> Sudah di Neon dan ingin pindah ke **Supabase**? Ikuti [MIGRATE_SUPABASE.md](./MIGRATE_SUPABASE.md) (lebih pendek). Dokumen ini tetap relevan untuk langkah VPS (ganti `DATABASE_URL` + deploy).
 
 Asumsi setup kamu (sesuai repo):
 - App di VPS: `/var/www/aturcuan`
 - Restart pakai: `pm2` + `scripts/deploy.sh`
-- Neon lokal (testing) dan Neon Prod **berbeda**
+- Database lokal (testing) dan Prod **berbeda** (Supabase atau Neon)
 
 ---
 

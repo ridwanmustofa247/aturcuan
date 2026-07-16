@@ -8,6 +8,7 @@
  *
  * Safe to re-run: uses createMany({ skipDuplicates: true }).
  */
+require('dotenv').config();
 const fs = require('fs');
 const path = require('path');
 const Database = require('better-sqlite3');

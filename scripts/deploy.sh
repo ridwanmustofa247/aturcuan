@@ -37,12 +37,21 @@ export DATABASE_URL
 
 if [ -z "${DATABASE_URL}" ]; then
   echo "ERROR: DATABASE_URL belum diisi di .env"
-  echo "       Tambahkan baris: DATABASE_URL=postgresql://...@...neon.tech/...?sslmode=require"
+  echo "       Tambahkan baris: DATABASE_URL=postgresql://...@.../?sslmode=require"
+  echo "       (Supabase / Neon / managed Postgres remote)"
   exit 1
 fi
 
-if [[ "${DATABASE_URL}" != *"neon.tech"* ]]; then
-  echo "ERROR: DATABASE_URL tidak mengarah ke Neon (harus mengandung neon.tech)."
+case "${DATABASE_URL}" in
+  postgresql://*|postgres://*) ;;
+  *)
+    echo "ERROR: DATABASE_URL harus diawali postgresql:// atau postgres://"
+    exit 1
+    ;;
+esac
+
+if [[ "${DATABASE_URL}" == *"localhost"* || "${DATABASE_URL}" == *"127.0.0.1"* ]]; then
+  echo "ERROR: DATABASE_URL mengarah ke localhost — production harus remote (Supabase/Neon)."
   exit 1
 fi
 
