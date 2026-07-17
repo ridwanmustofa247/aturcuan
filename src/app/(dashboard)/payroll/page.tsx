@@ -22,7 +22,6 @@ import CurrencyInput from '@/components/CurrencyInput';
 import UpgradePrompt from '@/components/UpgradePrompt';
 import { useGuardedFetch } from '@/components/TwoFactorSensitiveProvider';
 import {
-  attendanceStatusLabel,
   payRateTypeLabel,
   type AttendanceStatus,
   type PayRateType,
