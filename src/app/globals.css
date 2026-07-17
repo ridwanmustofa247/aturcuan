@@ -4950,5 +4950,248 @@ select option:checked {
   }
 }
 
+/* ===== PAYROLL ATTENDANCE (mobile) ===== */
+.att-toolbar {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-bottom: 16px;
+  justify-content: space-between;
+}
+
+.att-legend--text {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.att-legend--chips {
+  display: none;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.att-legend-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.att-legend-chip strong {
+  font-weight: 700;
+}
+
+.att-legend-chip--sunday {
+  background: rgba(244, 63, 94, 0.14);
+  color: var(--rose);
+}
+
+.att-mobile {
+  display: none;
+}
+
+.att-day-cell {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.att-day-cell--sunday {
+  border-radius: 10px;
+  background: rgba(244, 63, 94, 0.06);
+  padding: 4px 2px;
+}
+
+.att-day-cell__label {
+  font-size: 0.65rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  line-height: 1.1;
+  text-align: center;
+}
+
+.att-day-cell__label--sunday {
+  color: var(--rose);
+}
+
+.att-day-cell__sun {
+  display: block;
+  font-size: 0.55rem;
+  opacity: 0.85;
+  font-weight: 700;
+}
+
+.att-day-cell__btn {
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  font-weight: 700;
+  font-size: 0.75rem;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  padding: 0;
+}
+
+.att-day-cell__hours {
+  width: 42px;
+  margin-top: 0;
+  padding: 2px 4px;
+  font-size: 0.65rem;
+  text-align: center;
+}
+
+.att-status-menu {
+  position: fixed;
+  min-width: 132px;
+  z-index: 1000;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+  padding: 4px;
+  text-align: left;
+}
+
+.att-status-menu__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 12px;
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 0.85rem;
+}
+
+.att-status-menu__short {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 0.7rem;
+  flex-shrink: 0;
+}
+
+@media (max-width: 768px) {
+  .att-legend--text {
+    display: none;
+  }
+
+  .att-legend--chips {
+    display: flex;
+    width: 100%;
+  }
+
+  .att-mobile {
+    display: block;
+  }
+
+  .att-mobile-markall {
+    margin-bottom: 12px;
+  }
+
+  .att-mobile-markall__label {
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+    margin-bottom: 8px;
+  }
+
+  .att-mobile-markall__strip {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
+  }
+
+  .att-mobile-markall__day {
+    flex: 0 0 auto;
+    min-width: 36px;
+    height: 36px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+    font-size: 0.75rem;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .att-mobile-markall__day.is-sunday {
+    background: rgba(244, 63, 94, 0.12);
+    color: var(--rose);
+    border-color: rgba(244, 63, 94, 0.35);
+  }
+
+  .att-mobile-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .att-mobile-card {
+    padding: 12px;
+  }
+
+  .att-mobile-card__head {
+    margin-bottom: 12px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .att-mobile-card__name {
+    font-weight: 700;
+    font-size: 0.95rem;
+    color: var(--text-primary);
+  }
+
+  .att-mobile-card__meta {
+    font-size: 0.75rem;
+    color: var(--text-muted);
+    margin-top: 2px;
+  }
+
+  .att-mobile-grid {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .att-day-cell {
+    width: 100%;
+  }
+
+  .att-day-cell__btn {
+    width: 100% !important;
+    min-height: 44px;
+    height: 44px !important;
+    font-size: 0.8rem;
+  }
+
+  .att-day-cell__hours {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .att-status-menu__item {
+    padding: 12px 14px;
+    font-size: 0.9rem;
+  }
+}
+
 
 

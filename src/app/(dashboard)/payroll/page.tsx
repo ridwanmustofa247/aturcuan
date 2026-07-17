@@ -1,6 +1,15 @@
 'use client';
 
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type RefObject,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { useSession } from 'next-auth/react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
@@ -33,6 +42,21 @@ import {
 } from '@/lib/payroll-ui';
 import { isSundayDate } from '@/lib/payroll';
 
+const MOBILE_ATT_MQ = '(max-width: 768px)';
+
+function subscribeMobileAtt(onChange: () => void) {
+  const mq = window.matchMedia(MOBILE_ATT_MQ);
+  mq.addEventListener('change', onChange);
+  return () => mq.removeEventListener('change', onChange);
+}
+
+function getMobileAttSnapshot() {
+  return window.matchMedia(MOBILE_ATT_MQ).matches;
+}
+
+function getMobileAttServerSnapshot() {
+  return false;
+}
 type PayrollTab = 'karyawan' | 'absensi' | 'gajian' | 'pengaturan';
 
 interface PayslipSettings {
@@ -176,6 +200,141 @@ function statusColor(status: string) {
   }
 }
 
+type AttMenuPos = { top: number; left: number; placement: 'below' | 'above' };
+
+function AttendanceDayCell({
+  emp,
+  date,
+  record,
+  isOpen,
+  menuPos,
+  triggerRef,
+  menuRef,
+  onToggleOpen,
+  onCloseMenu,
+  onSelectStatus,
+  onHoursChange,
+  size = 'sm',
+  showDayLabel = false,
+}: {
+  emp: Employee;
+  date: string;
+  record?: AttendanceRecord;
+  isOpen: boolean;
+  menuPos: AttMenuPos | null;
+  triggerRef: RefObject<HTMLButtonElement | null>;
+  menuRef: RefObject<HTMLDivElement | null>;
+  onToggleOpen: (rect: DOMRect) => void;
+  onCloseMenu: () => void;
+  onSelectStatus: (emp: Employee, date: string, status: AttendanceStatus | '') => void | Promise<void>;
+  onHoursChange: (emp: Employee, date: string, hours: number) => void | Promise<void>;
+  size?: 'sm' | 'md';
+  showDayLabel?: boolean;
+}) {
+  const st = (record?.status as AttendanceStatus | '') || '';
+  const colors = statusColor(st);
+  const sunday = isSundayDate(date);
+  const btnSize = size === 'md' ? 44 : 34;
+
+  return (
+    <div className={`att-day-cell${sunday ? ' att-day-cell--sunday' : ''}`}>
+      {showDayLabel ? (
+        <span className={`att-day-cell__label${sunday ? ' att-day-cell__label--sunday' : ''}`}>
+          {date.slice(8)}
+          {sunday ? <span className="att-day-cell__sun">Mg</span> : null}
+        </span>
+      ) : null}
+      <button
+        type="button"
+        ref={isOpen ? triggerRef : undefined}
+        aria-haspopup="listbox"
+        aria-expanded={isOpen}
+        aria-label={`Absensi ${emp.name} ${date}`}
+        title={st ? ATTENDANCE_OPTIONS.find((o) => o.value === st)?.label : 'Pilih status'}
+        className="att-day-cell__btn"
+        onClick={(e) => {
+          if (isOpen) {
+            onCloseMenu();
+            return;
+          }
+          onToggleOpen(e.currentTarget.getBoundingClientRect());
+        }}
+        style={{
+          width: btnSize,
+          height: btnSize,
+          background: st ? colors.bg : 'transparent',
+          color: st ? colors.color : 'var(--text-muted)',
+        }}
+      >
+        {attendanceShort(st)}
+      </button>
+      {isOpen &&
+        menuPos &&
+        createPortal(
+          <div
+            ref={menuRef}
+            role="listbox"
+            className="att-status-menu"
+            style={{
+              top: menuPos.top,
+              left: menuPos.left,
+              transform:
+                menuPos.placement === 'below' ? 'translateX(-50%)' : 'translate(-50%, -100%)',
+            }}
+          >
+            {ATTENDANCE_OPTIONS.map((opt) => {
+              const optColors = statusColor(opt.value);
+              const selected = st === opt.value;
+              return (
+                <button
+                  key={opt.value || 'empty'}
+                  type="button"
+                  role="option"
+                  aria-selected={selected}
+                  className="att-status-menu__item"
+                  onClick={async () => {
+                    onCloseMenu();
+                    await onSelectStatus(emp, date, opt.value);
+                  }}
+                  style={{
+                    background: selected ? optColors.bg : 'transparent',
+                    color: selected ? optColors.color : 'var(--text-primary)',
+                    fontWeight: selected ? 700 : 500,
+                  }}
+                >
+                  <span
+                    className="att-status-menu__short"
+                    style={{
+                      background: optColors.bg,
+                      color: optColors.color,
+                      border: opt.value ? 'none' : '1px dashed var(--border)',
+                    }}
+                  >
+                    {opt.short}
+                  </span>
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>,
+          document.body
+        )}
+      {emp.payRateType === 'HOURLY' && (st === 'PRESENT' || st === 'LATE') ? (
+        <input
+          type="number"
+          min={0}
+          max={24}
+          step={0.5}
+          className="form-input att-day-cell__hours"
+          value={record?.hoursWorked ?? emp.defaultHoursPerDay}
+          onChange={(e) => onHoursChange(emp, date, Number(e.target.value) || 0)}
+          title="Jam kerja"
+        />
+      ) : null}
+    </div>
+  );
+}
+
 function runStatusBadge(status: string) {
   const map: Record<string, { label: string; bg: string; color: string }> = {
     DRAFT: { label: 'Draft', bg: 'rgba(59,130,246,0.12)', color: 'var(--blue)' },
@@ -231,11 +390,12 @@ function PayrollPageInner() {
   const [records, setRecords] = useState<AttendanceRecord[]>([]);
   const [attLoading, setAttLoading] = useState(false);
   const [openAttCell, setOpenAttCell] = useState<string | null>(null);
-  const [attMenuPos, setAttMenuPos] = useState<{
-    top: number;
-    left: number;
-    placement: 'below' | 'above';
-  } | null>(null);
+  const [attMenuPos, setAttMenuPos] = useState<AttMenuPos | null>(null);
+  const isMobileAtt = useSyncExternalStore(
+    subscribeMobileAtt,
+    getMobileAttSnapshot,
+    getMobileAttServerSnapshot
+  );
   const attTriggerRef = useRef<HTMLButtonElement | null>(null);
   const attMenuRef = useRef<HTMLDivElement | null>(null);
 
@@ -378,6 +538,10 @@ function PayrollPageInner() {
   }, [fetchEmployees, fetchRuns, fetchMeta, fetchAttendance, fetchPayslipSettings, attPeriod]);
 
   useEffect(() => {
+    setOpenAttCell(null);
+  }, [isMobileAtt]);
+
+  useEffect(() => {
     if (sessionStatus === 'loading') return;
     if (!canUsePayroll) {
       setIsLoading(false);
@@ -415,6 +579,21 @@ function PayrollPageInner() {
       placement,
     });
   }, []);
+
+  const openAttMenuForCell = useCallback((cellKey: string, rect: DOMRect) => {
+    const menuHeight = 290;
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const placement =
+      spaceBelow < menuHeight && rect.top > menuHeight ? 'above' : 'below';
+    setAttMenuPos({
+      top: placement === 'below' ? rect.bottom + 4 : rect.top - 4,
+      left: rect.left + rect.width / 2,
+      placement,
+    });
+    setOpenAttCell(cellKey);
+  }, []);
+
+  const closeAttMenu = useCallback(() => setOpenAttCell(null), []);
 
   useEffect(() => {
     if (!openAttCell) {
@@ -1010,16 +1189,7 @@ function PayrollPageInner() {
 
       {activeTab === 'absensi' && (
         <div>
-          <div
-            style={{
-              display: 'flex',
-              gap: 12,
-              flexWrap: 'wrap',
-              alignItems: 'center',
-              marginBottom: 16,
-              justifyContent: 'space-between',
-            }}
-          >
+          <div className="att-toolbar">
             <input
               type="month"
               className="form-input"
@@ -1027,9 +1197,24 @@ function PayrollPageInner() {
               onChange={(e) => setAttPeriod(e.target.value)}
               style={{ maxWidth: 180 }}
             />
-            <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+            <div className="att-legend att-legend--text">
               Klik kotak untuk pilih status · · Kosong · H Hadir · T Telat · I Izin · S Sakit · A
               Absen · kolom merah = Minggu
+            </div>
+            <div className="att-legend att-legend--chips" aria-label="Keterangan status">
+              {ATTENDANCE_OPTIONS.map((opt) => {
+                const c = statusColor(opt.value);
+                return (
+                  <span
+                    key={opt.value || 'empty'}
+                    className="att-legend-chip"
+                    style={{ background: c.bg, color: c.color }}
+                  >
+                    <strong>{opt.short}</strong> {opt.label}
+                  </span>
+                );
+              })}
+              <span className="att-legend-chip att-legend-chip--sunday">Mg Minggu</span>
             </div>
           </div>
 
@@ -1040,245 +1225,181 @@ function PayrollPageInner() {
               Belum ada karyawan aktif.
             </div>
           ) : (
-            <div className="glass-card" style={{ overflowX: 'auto', overflowY: 'visible' }}>
-              <table className="data-table" style={{ minWidth: 600 + dayHeaders.length * 48 }}>
-                <thead>
-                  <tr>
-                    <th style={{ position: 'sticky', left: 0, background: 'var(--bg-secondary)', zIndex: 1 }}>
-                      Karyawan
-                    </th>
-                    {dayHeaders.map((d) => {
-                      const sunday = isSundayDate(d);
-                      return (
-                        <th
-                          key={d}
-                          style={{
-                            textAlign: 'center',
-                            minWidth: 44,
-                            padding: '8px 4px',
-                            background: sunday ? 'rgba(244,63,94,0.12)' : undefined,
-                          }}
-                        >
-                          <button
-                            type="button"
-                            className="btn-ghost"
-                            style={{
-                              fontSize: '0.75rem',
-                              padding: 2,
-                              color: sunday ? 'var(--rose)' : undefined,
-                              fontWeight: sunday ? 700 : undefined,
-                            }}
-                            title={
-                              sunday
-                                ? 'Minggu — tandai semua hadir (lembur)'
-                                : 'Tandai semua hadir'
-                            }
-                            onClick={() => markAllPresent(d)}
-                          >
-                            {d.slice(8)}
-                            {sunday ? (
-                              <span style={{ display: 'block', fontSize: '0.55rem', opacity: 0.85 }}>
-                                Mg
-                              </span>
-                            ) : null}
-                          </button>
-                        </th>
-                      );
-                    })}
-                  </tr>
-                </thead>
-                <tbody>
-                  {attEmployees.map((emp) => (
-                    <tr key={emp.id}>
-                      <td
+            <>
+              {!isMobileAtt ? (
+              <div className="att-desktop glass-card" style={{ overflowX: 'auto', overflowY: 'visible' }}>
+                <table className="data-table" style={{ minWidth: 600 + dayHeaders.length * 48 }}>
+                  <thead>
+                    <tr>
+                      <th
                         style={{
                           position: 'sticky',
                           left: 0,
-                          background: 'var(--bg-card, var(--bg-secondary))',
+                          background: 'var(--bg-secondary)',
                           zIndex: 1,
-                          minWidth: 140,
                         }}
                       >
-                        <div style={{ fontWeight: 600, fontSize: '0.85rem' }}>{emp.name}</div>
-                        <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
-                          {payRateTypeLabel(emp.payRateType)}
-                        </div>
-                      </td>
+                        Karyawan
+                      </th>
                       {dayHeaders.map((d) => {
-                        const cellKey = `${emp.id}:${d}`;
-                        const rec = recordMap.get(cellKey);
-                        const st = (rec?.status as AttendanceStatus | '') || '';
-                        const colors = statusColor(st);
-                        const isOpen = openAttCell === cellKey;
                         const sunday = isSundayDate(d);
                         return (
-                          <td
+                          <th
                             key={d}
                             style={{
                               textAlign: 'center',
-                              padding: 4,
-                              verticalAlign: 'top',
-                              position: 'relative',
-                              background: sunday ? 'rgba(244,63,94,0.06)' : undefined,
+                              minWidth: 44,
+                              padding: '8px 4px',
+                              background: sunday ? 'rgba(244,63,94,0.12)' : undefined,
                             }}
                           >
-                            <div style={{ display: 'inline-block' }}>
-                              <button
-                                type="button"
-                                ref={isOpen ? attTriggerRef : undefined}
-                                aria-haspopup="listbox"
-                                aria-expanded={isOpen}
-                                aria-label={`Absensi ${emp.name} ${d}`}
-                                title={
-                                  st
-                                    ? ATTENDANCE_OPTIONS.find((o) => o.value === st)?.label
-                                    : 'Pilih status'
-                                }
-                                onClick={(e) => {
-                                  if (isOpen) {
-                                    setOpenAttCell(null);
-                                    return;
-                                  }
-                                  const rect = e.currentTarget.getBoundingClientRect();
-                                  const menuHeight = 290;
-                                  const spaceBelow = window.innerHeight - rect.bottom;
-                                  const placement =
-                                    spaceBelow < menuHeight && rect.top > menuHeight
-                                      ? 'above'
-                                      : 'below';
-                                  setAttMenuPos({
-                                    top:
-                                      placement === 'below' ? rect.bottom + 4 : rect.top - 4,
-                                    left: rect.left + rect.width / 2,
-                                    placement,
-                                  });
-                                  setOpenAttCell(cellKey);
-                                }}
-                                style={{
-                                  width: 34,
-                                  height: 34,
-                                  borderRadius: 8,
-                                  border: '1px solid var(--border)',
-                                  background: st ? colors.bg : 'transparent',
-                                  color: st ? colors.color : 'var(--text-muted)',
-                                  fontWeight: 700,
-                                  fontSize: '0.75rem',
-                                  cursor: 'pointer',
-                                }}
-                              >
-                                {attendanceShort(st)}
-                              </button>
-                              {isOpen &&
-                                attMenuPos &&
-                                createPortal(
-                                  <div
-                                    ref={attMenuRef}
-                                    role="listbox"
-                                    style={{
-                                      position: 'fixed',
-                                      top: attMenuPos.top,
-                                      left: attMenuPos.left,
-                                      transform:
-                                        attMenuPos.placement === 'below'
-                                          ? 'translateX(-50%)'
-                                          : 'translate(-50%, -100%)',
-                                      minWidth: 120,
-                                      zIndex: 1000,
-                                      background: 'var(--bg-secondary)',
-                                      border: '1px solid var(--border)',
-                                      borderRadius: 10,
-                                      boxShadow: '0 10px 28px rgba(0,0,0,0.35)',
-                                      padding: 4,
-                                      textAlign: 'left',
-                                    }}
-                                  >
-                                    {ATTENDANCE_OPTIONS.map((opt) => {
-                                      const optColors = statusColor(opt.value);
-                                      const selected = st === opt.value;
-                                      return (
-                                        <button
-                                          key={opt.value || 'empty'}
-                                          type="button"
-                                          role="option"
-                                          aria-selected={selected}
-                                          onClick={async () => {
-                                            setOpenAttCell(null);
-                                            await setAttendanceStatus(emp, d, opt.value);
-                                          }}
-                                          style={{
-                                            display: 'flex',
-                                            alignItems: 'center',
-                                            gap: 8,
-                                            width: '100%',
-                                            padding: '8px 10px',
-                                            border: 'none',
-                                            borderRadius: 8,
-                                            background: selected ? optColors.bg : 'transparent',
-                                            color: selected
-                                              ? optColors.color
-                                              : 'var(--text-primary)',
-                                            cursor: 'pointer',
-                                            fontSize: '0.8rem',
-                                            fontWeight: selected ? 700 : 500,
-                                          }}
-                                        >
-                                          <span
-                                            style={{
-                                              width: 22,
-                                              height: 22,
-                                              borderRadius: 6,
-                                              display: 'inline-flex',
-                                              alignItems: 'center',
-                                              justifyContent: 'center',
-                                              background: optColors.bg,
-                                              color: optColors.color,
-                                              fontWeight: 700,
-                                              fontSize: '0.7rem',
-                                              flexShrink: 0,
-                                              border: opt.value
-                                                ? 'none'
-                                                : '1px dashed var(--border)',
-                                            }}
-                                          >
-                                            {opt.short}
-                                          </span>
-                                          {opt.label}
-                                        </button>
-                                      );
-                                    })}
-                                  </div>,
-                                  document.body
-                                )}
-                            </div>
-                            {emp.payRateType === 'HOURLY' &&
-                              (st === 'PRESENT' || st === 'LATE') && (
-                                <input
-                                  type="number"
-                                  min={0}
-                                  max={24}
-                                  step={0.5}
-                                  className="form-input"
-                                  style={{
-                                    width: 42,
-                                    marginTop: 4,
-                                    padding: '2px 4px',
-                                    fontSize: '0.65rem',
-                                  }}
-                                  value={rec?.hoursWorked ?? emp.defaultHoursPerDay}
-                                  onChange={(e) =>
-                                    setHours(emp, d, Number(e.target.value) || 0)
-                                  }
-                                  title="Jam kerja"
-                                />
-                              )}
-                          </td>
+                            <button
+                              type="button"
+                              className="btn-ghost"
+                              style={{
+                                fontSize: '0.75rem',
+                                padding: 2,
+                                color: sunday ? 'var(--rose)' : undefined,
+                                fontWeight: sunday ? 700 : undefined,
+                              }}
+                              title={
+                                sunday
+                                  ? 'Minggu — tandai semua hadir (lembur)'
+                                  : 'Tandai semua hadir'
+                              }
+                              onClick={() => markAllPresent(d)}
+                            >
+                              {d.slice(8)}
+                              {sunday ? (
+                                <span
+                                  style={{ display: 'block', fontSize: '0.55rem', opacity: 0.85 }}
+                                >
+                                  Mg
+                                </span>
+                              ) : null}
+                            </button>
+                          </th>
                         );
                       })}
                     </tr>
+                  </thead>
+                  <tbody>
+                    {attEmployees.map((emp) => (
+                      <tr key={emp.id}>
+                        <td
+                          style={{
+                            position: 'sticky',
+                            left: 0,
+                            background: 'var(--bg-card, var(--bg-secondary))',
+                            zIndex: 1,
+                            minWidth: 140,
+                          }}
+                        >
+                          <div style={{ fontWeight: 600, fontSize: '0.85rem' }}>{emp.name}</div>
+                          <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                            {payRateTypeLabel(emp.payRateType)}
+                          </div>
+                        </td>
+                        {dayHeaders.map((d) => {
+                          const cellKey = `${emp.id}:${d}`;
+                          const sunday = isSundayDate(d);
+                          return (
+                            <td
+                              key={d}
+                              style={{
+                                textAlign: 'center',
+                                padding: 4,
+                                verticalAlign: 'top',
+                                position: 'relative',
+                                background: sunday ? 'rgba(244,63,94,0.06)' : undefined,
+                              }}
+                            >
+                              <AttendanceDayCell
+                                emp={emp}
+                                date={d}
+                                record={recordMap.get(cellKey)}
+                                isOpen={openAttCell === cellKey}
+                                menuPos={attMenuPos}
+                                triggerRef={attTriggerRef}
+                                menuRef={attMenuRef}
+                                onToggleOpen={(rect) => openAttMenuForCell(cellKey, rect)}
+                                onCloseMenu={closeAttMenu}
+                                onSelectStatus={setAttendanceStatus}
+                                onHoursChange={setHours}
+                                size="sm"
+                              />
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              ) : (
+              <div className="att-mobile">
+                <div className="att-mobile-markall">
+                  <div className="att-mobile-markall__label">Tandai semua hadir</div>
+                  <div className="att-mobile-markall__strip">
+                    {dayHeaders.map((d) => {
+                      const sunday = isSundayDate(d);
+                      return (
+                        <button
+                          key={d}
+                          type="button"
+                          className={`att-mobile-markall__day${sunday ? ' is-sunday' : ''}`}
+                          title={
+                            sunday
+                              ? 'Minggu — tandai semua hadir (lembur)'
+                              : 'Tandai semua hadir'
+                          }
+                          onClick={() => markAllPresent(d)}
+                        >
+                          {d.slice(8)}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="att-mobile-list">
+                  {attEmployees.map((emp) => (
+                    <div key={emp.id} className="att-mobile-card glass-card">
+                      <div className="att-mobile-card__head">
+                        <div className="att-mobile-card__name">{emp.name}</div>
+                        <div className="att-mobile-card__meta">
+                          {payRateTypeLabel(emp.payRateType)}
+                        </div>
+                      </div>
+                      <div className="att-mobile-grid">
+                        {dayHeaders.map((d) => {
+                          const cellKey = `${emp.id}:${d}`;
+                          return (
+                            <AttendanceDayCell
+                              key={d}
+                              emp={emp}
+                              date={d}
+                              record={recordMap.get(cellKey)}
+                              isOpen={openAttCell === cellKey}
+                              menuPos={attMenuPos}
+                              triggerRef={attTriggerRef}
+                              menuRef={attMenuRef}
+                              onToggleOpen={(rect) => openAttMenuForCell(cellKey, rect)}
+                              onCloseMenu={closeAttMenu}
+                              onSelectStatus={setAttendanceStatus}
+                              onHoursChange={setHours}
+                              size="md"
+                              showDayLabel
+                            />
+                          );
+                        })}
+                      </div>
+                    </div>
                   ))}
-                </tbody>
-              </table>
-            </div>
+                </div>
+              </div>
+              )}
+            </>
           )}
         </div>
       )}
