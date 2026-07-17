@@ -3,6 +3,8 @@ import { prisma } from '@/lib/prisma';
 import { ALLOCATION_KIND } from '@/lib/bootstrap-company';
 import { requireSensitiveAccessForUser } from '@/lib/two-factor';
 import { requireCompanyAccess } from '@/lib/api-auth';
+import { subscriptionError } from '@/lib/subscription/enforce';
+import { requireAllocationWritable } from '@/lib/subscription/resource-lock';
 
 const accountSelect = { id: true, name: true, color: true, type: true };
 
@@ -35,6 +37,9 @@ export async function PUT(
     if (existing.kind === ALLOCATION_KIND.UNALLOCATED) {
       return NextResponse.json({ error: 'Kantong sistem tidak bisa diubah' }, { status: 400 });
     }
+
+    const lockViolation = await requireAllocationWritable(companyId, id);
+    if (lockViolation) return subscriptionError(lockViolation);
 
     if (accountId !== undefined && (accountId === null || accountId === '')) {
       return NextResponse.json({ error: 'Kantong wajib dikaitkan ke rekening' }, { status: 400 });

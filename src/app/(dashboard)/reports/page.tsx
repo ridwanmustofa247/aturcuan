@@ -52,7 +52,7 @@ export default function ReportsPage() {
 
   const handleExportPDF = async () => {
     if (!canExport) {
-      alert('Export laporan hanya tersedia di plan Pro ke atas. Upgrade di halaman Langganan.');
+      alert('Export laporan hanya tersedia di plan Basic ke atas. Upgrade di halaman Langganan.');
       return;
     }
     if (!data) {
@@ -73,7 +73,7 @@ export default function ReportsPage() {
 
   const handleExportExcel = async () => {
     if (!canExport) {
-      alert('Export laporan hanya tersedia di plan Pro ke atas. Upgrade di halaman Langganan.');
+      alert('Export laporan hanya tersedia di plan Basic ke atas. Upgrade di halaman Langganan.');
       return;
     }
     if (!data) {

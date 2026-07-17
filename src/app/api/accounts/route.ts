@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { computeAccountBalances } from '@/lib/accounts';
 import { computeAllocationInsights } from '@/lib/allocation-insights';
 import { requireAccountLimit, subscriptionError } from '@/lib/subscription/enforce';
+import { withAccountLockFlags } from '@/lib/subscription/resource-lock';
 import { requireCompanyAccess } from '@/lib/api-auth';
 
 export async function GET(req: Request) {
@@ -11,7 +12,7 @@ export async function GET(req: Request) {
     if (!authResult.ok) return authResult.response;
     const { companyId } = authResult.auth;
 
-    const accounts = await computeAccountBalances(companyId);
+    const accounts = await withAccountLockFlags(companyId, await computeAccountBalances(companyId));
 
     const url = new URL(req.url);
     if (url.searchParams.get('insights') === '1') {

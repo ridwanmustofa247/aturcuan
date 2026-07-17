@@ -12,7 +12,8 @@ export async function GET() {
     if (!authResult.ok) return authResult.response;
     const { companyId, role } = authResult.auth;
 
-    const { subscription, effectivePlan, usage } = await getSubscriptionUsage(companyId);
+    const { subscription, effectivePlan, usage, overLimit, hasOverLimit } =
+      await getSubscriptionUsage(companyId);
     const limits = PLAN_LIMITS[effectivePlan];
     const trialDaysRemaining = getTrialDaysRemaining(subscription);
 
@@ -27,6 +28,8 @@ export async function GET() {
       canStartTrial: canStartTrial(subscription),
       midtransConfigured: isMidtransConfigured(),
       role,
+      overLimit,
+      hasOverLimit,
     });
   } catch (error) {
     console.error('GET /api/billing', error);

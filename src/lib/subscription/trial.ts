@@ -1,6 +1,6 @@
 import { addDays, differenceInCalendarDays } from 'date-fns';
 import type { SubscriptionPlan, SubscriptionRecord } from './types';
-import { normalizePlan } from './plans';
+import { normalizePlan, planAtLeast } from './plans';
 
 export const TRIAL_DURATION_DAYS = 30;
 
@@ -9,7 +9,8 @@ export function resolveEffectivePlan(subscription: SubscriptionRecord): Subscrip
 
   if (subscription.status === 'TRIALING' && subscription.trialEndsAt) {
     if (subscription.trialEndsAt > new Date()) {
-      return 'PRO';
+      // Trial grants Pro floor; paid upgrade during trial (e.g. Business) must win.
+      return planAtLeast(storedPlan, 'PRO') ? storedPlan : 'PRO';
     }
     return 'FREE';
   }

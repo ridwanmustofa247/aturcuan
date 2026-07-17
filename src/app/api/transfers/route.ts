@@ -3,6 +3,8 @@ import { prisma } from '@/lib/prisma';
 import { computeAccountBalances } from '@/lib/accounts';
 import { requireCompanyAccess } from '@/lib/api-auth';
 import { formatCurrency } from '@/lib/utils';
+import { subscriptionError } from '@/lib/subscription/enforce';
+import { requireAccountsWritable } from '@/lib/subscription/resource-lock';
 
 export async function GET() {
   try {
@@ -48,6 +50,9 @@ export async function POST(req: Request) {
     if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
       return NextResponse.json({ error: 'Jumlah transfer harus lebih dari 0' }, { status: 400 });
     }
+
+    const lockViolation = await requireAccountsWritable(companyId, [fromAccountId, toAccountId]);
+    if (lockViolation) return subscriptionError(lockViolation);
 
     const [fromAccount, toAccount] = await Promise.all([
       prisma.account.findFirst({ where: { id: fromAccountId, companyId } }),

@@ -1,13 +1,15 @@
 import { startOfMonth, endOfMonth } from 'date-fns';
 import { prisma } from '@/lib/prisma';
+import { nextBillingPeriodEnd } from '@/lib/billing/midtrans';
 import type { SubscriptionPlan, SubscriptionRecord } from './types';
 import { resolveEffectivePlan } from './trial';
 import { normalizePlan } from './plans';
 
 const PLAN_RANK: Record<SubscriptionPlan, number> = {
   FREE: 0,
-  PRO: 1,
-  BUSINESS: 2,
+  BASIC: 1,
+  PRO: 2,
+  BUSINESS: 3,
 };
 
 export async function getCompanySubscription(companyId: string): Promise<SubscriptionRecord> {
@@ -123,6 +125,65 @@ export async function syncOwnerEntitlementToOwnedWorkspaces(
       },
     });
   }
+}
+
+export async function activatePaidSubscription(input: {
+  companyId: string;
+  plan: Exclude<SubscriptionPlan, 'FREE'>;
+  orderId: string;
+  periodEnd?: Date;
+}) {
+  const periodEnd = input.periodEnd ?? nextBillingPeriodEnd();
+  const { companyId, plan, orderId } = input;
+
+  await prisma.subscription.upsert({
+    where: { companyId },
+    create: {
+      companyId,
+      plan,
+      status: 'ACTIVE',
+      currentPeriodEnd: periodEnd,
+      provider: 'midtrans',
+      providerSubId: orderId,
+      trialEndsAt: null,
+    },
+    update: {
+      plan,
+      status: 'ACTIVE',
+      currentPeriodEnd: periodEnd,
+      provider: 'midtrans',
+      providerSubId: orderId,
+      trialEndsAt: null,
+    },
+  });
+
+  const owner = await prisma.member.findFirst({
+    where: { companyId, role: 'OWNER' },
+    select: { userId: true },
+  });
+  if (owner) {
+    const billingSub = await prisma.subscription.findUnique({ where: { companyId } });
+    if (billingSub) {
+      await syncOwnerEntitlementToOwnedWorkspaces(
+        owner.userId,
+        entitlementSeedFromSubscription(billingSub),
+        { billingCompanyId: companyId }
+      );
+      await prisma.subscription.update({
+        where: { companyId },
+        data: {
+          plan,
+          status: 'ACTIVE',
+          currentPeriodEnd: periodEnd,
+          provider: 'midtrans',
+          providerSubId: orderId,
+          trialEndsAt: null,
+        },
+      });
+    }
+  }
+
+  return prisma.subscription.findUnique({ where: { companyId } });
 }
 
 export async function expireTrialsNow(): Promise<number> {

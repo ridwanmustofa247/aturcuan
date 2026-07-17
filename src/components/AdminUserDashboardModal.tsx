@@ -84,9 +84,11 @@ type DashboardPayload = {
 export default function AdminUserDashboardModal({
   user,
   onClose,
+  onOpenTransactions,
 }: {
   user: AdminUser;
   onClose: () => void;
+  onOpenTransactions?: (companyId: string, companyName: string) => void;
 }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -423,7 +425,35 @@ export default function AdminUserDashboardModal({
               </div>
 
               <div className="glass-card-static" style={{ padding: 16, marginTop: 16 }}>
-                <strong style={{ display: 'block', marginBottom: 12 }}>Transaksi Terakhir</strong>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 12,
+                    marginBottom: 12,
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <strong>Transaksi Terakhir</strong>
+                  {onOpenTransactions && selectedCompanyId && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      onClick={() =>
+                        onOpenTransactions(
+                          selectedCompanyId,
+                          dashboard?.company?.name ||
+                            user.memberships.find((m) => m.companyId === selectedCompanyId)
+                              ?.companyName ||
+                            'Workspace'
+                        )
+                      }
+                    >
+                      Lihat semua transaksi
+                    </button>
+                  )}
+                </div>
                 {dashboard.recentTransactions.length === 0 ? (
                   <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.875rem' }}>
                     Belum ada transaksi.

@@ -18,6 +18,7 @@ interface Account {
   name: string;
   type: string;
   balance: number;
+  lockedByPlanLimit?: boolean;
 }
 
 interface Transaction {
@@ -271,7 +272,9 @@ export default function IncomePage() {
                   >
                     <option value="">Pilih Rekening</option>
                     {accounts.map(a => (
-                      <option key={a.id} value={a.id}>{a.name}</option>
+                      <option key={a.id} value={a.id} disabled={!!a.lockedByPlanLimit}>
+                        {a.name}{a.lockedByPlanLimit ? ' (terkunci)' : ''}
+                      </option>
                     ))}
                   </select>
                 </div>

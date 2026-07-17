@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireSensitiveAccessForUser } from '@/lib/two-factor';
 import { requireCompanyAccess } from '@/lib/api-auth';
+import { subscriptionError } from '@/lib/subscription/enforce';
+import { requireCategoryWritable } from '@/lib/subscription/resource-lock';
 
 export async function PUT(
   req: Request,
@@ -12,6 +14,9 @@ export async function PUT(
     if (!authResult.ok) return authResult.response;
     const { companyId } = authResult.auth;
     const { id } = await params;
+
+    const lockViolation = await requireCategoryWritable(companyId, id);
+    if (lockViolation) return subscriptionError(lockViolation);
 
     const body = await req.json();
     const { name, icon, color } = body;

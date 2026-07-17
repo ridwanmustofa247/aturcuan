@@ -6,7 +6,7 @@ import {
   getMidtransClientKey,
   isMidtransConfigured,
 } from '@/lib/billing/midtrans';
-import type { SubscriptionPlan } from '@/lib/subscription/types';
+import { PAID_PLANS, type SubscriptionPlan } from '@/lib/subscription/types';
 import { requireCompanyAccess } from '@/lib/api-auth';
 
 export async function POST(req: Request) {
@@ -23,10 +23,11 @@ export async function POST(req: Request) {
     }
 
     const body = await req.json();
-    const plan = body.plan as SubscriptionPlan;
-    if (plan !== 'PRO' && plan !== 'BUSINESS') {
+    const rawPlan = body.plan as SubscriptionPlan;
+    if (!PAID_PLANS.includes(rawPlan as (typeof PAID_PLANS)[number])) {
       return NextResponse.json({ error: 'Plan tidak valid' }, { status: 400 });
     }
+    const plan = rawPlan as (typeof PAID_PLANS)[number];
 
     const company = await prisma.company.findUnique({ where: { id: companyId } });
     if (!company) {

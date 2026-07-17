@@ -7,6 +7,7 @@ import {
   requireTransactionQuota,
   type SubscriptionViolation,
 } from '@/lib/subscription/enforce';
+import { requireAccountWritable } from '@/lib/subscription/resource-lock';
 
 export type CreateTransactionInput = {
   companyId: string;
@@ -114,6 +115,16 @@ export async function createTransaction(
   });
   if (!account) {
     return { ok: false, error: 'Rekening tidak valid', status: 400 };
+  }
+
+  const lockViolation = await requireAccountWritable(companyId, accountId);
+  if (lockViolation) {
+    return {
+      ok: false,
+      error: lockViolation.message,
+      status: 403,
+      violation: lockViolation,
+    };
   }
 
   const category = await prisma.category.findFirst({

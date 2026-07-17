@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { DEFAULT_CATEGORY_NAMES } from '@/lib/bootstrap-company';
 import type { SubscriptionFeature, SubscriptionPlan } from './types';
-import { canUseFeature, isWithinLimit } from './plans';
+import { canUseFeature, isWithinLimit, PLAN_LIMITS } from './plans';
 import {
   countMonthlyTransactions,
   countOwnedCompanies,
@@ -10,6 +10,7 @@ import {
   getEffectivePlanForCompany,
 } from './service';
 import { resolveEffectivePlan } from './trial';
+import { nextUpgradePlan, upgradePlanForFeature } from './resource-lock';
 
 export type SubscriptionViolation = {
   code: string;
@@ -22,7 +23,7 @@ export function subscriptionError(violation: SubscriptionViolation, status = 403
     {
       error: violation.message,
       code: violation.code,
-      upgradePlan: violation.upgradePlan ?? 'PRO',
+      upgradePlan: violation.upgradePlan ?? 'BASIC',
     },
     { status }
   );
@@ -43,8 +44,8 @@ export async function requireFeature(
   const plan = await getEffectivePlanForCompany(companyId);
   if (!canUseFeature(plan, feature)) {
     const messages: Record<SubscriptionFeature, string> = {
-      custom_dashboard_period: 'Periode custom dashboard hanya tersedia di plan Pro ke atas.',
-      export_reports: 'Export laporan hanya tersedia di plan Pro ke atas.',
+      custom_dashboard_period: 'Periode custom dashboard hanya tersedia di plan Basic ke atas.',
+      export_reports: 'Export laporan hanya tersedia di plan Basic ke atas.',
       business_account_type: 'Tipe akun bisnis hanya tersedia di plan Pro ke atas.',
       company_branding: 'Logo perusahaan hanya tersedia di plan Pro ke atas.',
       debts: 'Utang & piutang hanya tersedia di plan Pro dan Business.',
@@ -53,7 +54,7 @@ export async function requireFeature(
     return {
       code: 'FEATURE_LOCKED',
       message: messages[feature],
-      upgradePlan: 'PRO',
+      upgradePlan: upgradePlanForFeature(feature),
     };
   }
   return null;
@@ -63,10 +64,17 @@ export async function requireTransactionQuota(companyId: string): Promise<Subscr
   const plan = await getEffectivePlanForCompany(companyId);
   const count = await countMonthlyTransactions(companyId);
   if (!isWithinLimit(plan, 'transactionsPerMonth', count)) {
+    const upgrade = nextUpgradePlan(plan);
+    const hint =
+      upgrade === 'BASIC'
+        ? 'Upgrade ke Basic untuk 500 transaksi/bulan.'
+        : upgrade === 'PRO'
+          ? 'Upgrade ke Pro untuk transaksi unlimited.'
+          : 'Upgrade ke Business untuk kuota lebih besar.';
     return {
       code: 'TRANSACTION_LIMIT',
-      message: `Kuota transaksi bulan ini (${count}) sudah penuh. Upgrade ke Pro untuk transaksi unlimited.`,
-      upgradePlan: 'PRO',
+      message: `Kuota transaksi bulan ini (${count}) sudah penuh. ${hint}`,
+      upgradePlan: upgrade,
     };
   }
   return null;
@@ -79,7 +87,7 @@ export async function requireAccountLimit(companyId: string): Promise<Subscripti
     return {
       code: 'ACCOUNT_LIMIT',
       message: `Batas rekening untuk plan ${plan} sudah tercapai. Upgrade untuk menambah rekening.`,
-      upgradePlan: plan === 'FREE' ? 'PRO' : 'BUSINESS',
+      upgradePlan: nextUpgradePlan(plan),
     };
   }
   return null;
@@ -92,7 +100,7 @@ export async function requireMemberLimit(companyId: string): Promise<Subscriptio
     return {
       code: 'MEMBER_LIMIT',
       message: `Batas anggota tim untuk plan ${plan} sudah tercapai. Upgrade untuk mengundang lebih banyak anggota.`,
-      upgradePlan: plan === 'FREE' ? 'PRO' : 'BUSINESS',
+      upgradePlan: nextUpgradePlan(plan),
     };
   }
   return null;
@@ -104,8 +112,8 @@ export async function requireCategoryLimit(companyId: string): Promise<Subscript
   if (!isWithinLimit(plan, 'maxCustomCategories', count)) {
     return {
       code: 'CATEGORY_LIMIT',
-      message: 'Batas kategori custom untuk plan Free sudah tercapai (maks. 4). Upgrade ke Pro untuk unlimited.',
-      upgradePlan: 'PRO',
+      message: `Batas kategori custom untuk plan ${plan} sudah tercapai. Upgrade untuk menambah kategori.`,
+      upgradePlan: nextUpgradePlan(plan),
     };
   }
   return null;
@@ -122,7 +130,7 @@ export async function requireAllocationCategoryLimit(
     return {
       code: 'ALLOCATION_LIMIT',
       message: `Batas kantong alokasi untuk plan ${plan} sudah tercapai. Upgrade untuk menambah kantong.`,
-      upgradePlan: plan === 'FREE' ? 'PRO' : 'BUSINESS',
+      upgradePlan: nextUpgradePlan(plan),
     };
   }
   return null;
@@ -182,6 +190,7 @@ export async function requireCompanyOwnershipLimit(userId: string): Promise<Subs
 export async function getSubscriptionUsage(companyId: string) {
   const sub = await getCompanySubscription(companyId);
   const effectivePlan = resolveEffectivePlan(sub);
+  const planLimits = PLAN_LIMITS[effectivePlan];
   const [transactionsThisMonth, accounts, members, customCategories, allocationCategories] =
     await Promise.all([
       countMonthlyTransactions(companyId),
@@ -193,6 +202,16 @@ export async function getSubscriptionUsage(companyId: string) {
       }),
     ]);
 
+  const overLimit = {
+    accounts: planLimits.maxAccounts != null && accounts > planLimits.maxAccounts,
+    members: planLimits.maxMembers != null && members > planLimits.maxMembers,
+    customCategories:
+      planLimits.maxCustomCategories != null && customCategories > planLimits.maxCustomCategories,
+    allocationCategories:
+      planLimits.maxAllocationCategories != null &&
+      allocationCategories > planLimits.maxAllocationCategories,
+  };
+
   return {
     subscription: sub,
     effectivePlan,
@@ -203,5 +222,7 @@ export async function getSubscriptionUsage(companyId: string) {
       customCategories,
       allocationCategories,
     },
+    overLimit,
+    hasOverLimit: Object.values(overLimit).some(Boolean),
   };
 }

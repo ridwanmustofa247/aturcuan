@@ -9,9 +9,12 @@ export default function UpgradePrompt({
   onDismiss,
 }: {
   message: string;
-  upgradePlan?: 'PRO' | 'BUSINESS';
+  upgradePlan?: 'BASIC' | 'PRO' | 'BUSINESS';
   onDismiss?: () => void;
 }) {
+  const planLabel =
+    upgradePlan === 'BASIC' ? 'Basic' : upgradePlan === 'BUSINESS' ? 'Business' : 'Pro';
+
   return (
     <div
       className="alert"
@@ -31,7 +34,7 @@ export default function UpgradePrompt({
         <div style={{ fontSize: '0.875rem', color: 'var(--text-secondary)' }}>{message}</div>
       </div>
       <Link href="/billing" className="btn btn-primary btn-sm" style={{ whiteSpace: 'nowrap' }}>
-        Upgrade {upgradePlan}
+        Upgrade {planLabel}
       </Link>
       {onDismiss && (
         <button type="button" className="btn-ghost" onClick={onDismiss} aria-label="Tutup">

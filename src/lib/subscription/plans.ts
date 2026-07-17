@@ -2,9 +2,12 @@ import type { PlanLimits, SubscriptionFeature, SubscriptionPlan } from './types'
 
 export const PLAN_LABELS: Record<SubscriptionPlan, string> = {
   FREE: 'Free',
+  BASIC: 'Basic',
   PRO: 'Pro',
   BUSINESS: 'Business',
 };
+
+export const ALL_PLANS: SubscriptionPlan[] = ['FREE', 'BASIC', 'PRO', 'BUSINESS'];
 
 export const PLAN_LIMITS: Record<SubscriptionPlan, PlanLimits> = {
   FREE: {
@@ -17,6 +20,22 @@ export const PLAN_LIMITS: Record<SubscriptionPlan, PlanLimits> = {
     features: {
       custom_dashboard_period: false,
       export_reports: false,
+      business_account_type: false,
+      company_branding: false,
+      debts: false,
+      payroll: false,
+    },
+  },
+  BASIC: {
+    transactionsPerMonth: 500,
+    maxAccounts: 5,
+    maxMembers: 1,
+    maxCustomCategories: 10,
+    maxAllocationCategories: 4,
+    maxCompaniesOwned: 1,
+    features: {
+      custom_dashboard_period: true,
+      export_reports: true,
       business_account_type: false,
       company_branding: false,
       debts: false,
@@ -58,7 +77,7 @@ export const PLAN_LIMITS: Record<SubscriptionPlan, PlanLimits> = {
 };
 
 export function normalizePlan(plan: string | null | undefined): SubscriptionPlan {
-  if (plan === 'PRO' || plan === 'BUSINESS') return plan;
+  if (plan === 'BASIC' || plan === 'PRO' || plan === 'BUSINESS') return plan;
   return 'FREE';
 }
 
@@ -68,6 +87,17 @@ export function getPlanLimits(plan: SubscriptionPlan): PlanLimits {
 
 export function canUseFeature(plan: SubscriptionPlan, feature: SubscriptionFeature): boolean {
   return PLAN_LIMITS[plan].features[feature];
+}
+
+/** True if plan is at least the minimum required tier. */
+export function planAtLeast(plan: SubscriptionPlan, minimum: SubscriptionPlan): boolean {
+  const rank: Record<SubscriptionPlan, number> = {
+    FREE: 0,
+    BASIC: 1,
+    PRO: 2,
+    BUSINESS: 3,
+  };
+  return rank[plan] >= rank[minimum];
 }
 
 export function isWithinLimit(

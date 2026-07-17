@@ -28,6 +28,7 @@ interface Account {
   balance: number;
   accountGroupId?: string | null;
   group?: { id: string; name: string; color: string | null; sortOrder: number } | null;
+  lockedByPlanLimit?: boolean;
 }
 
 interface AccountGroupRow {
@@ -397,16 +398,45 @@ export default function AccountsView() {
               <AccountTypeIcon type={acc.type} />
             </div>
             <div style={{ minWidth: 0 }}>
-              <div style={{ fontWeight: 600 }}>{acc.name}</div>
+              <div style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                {acc.name}
+                {acc.lockedByPlanLimit && (
+                  <span
+                    style={{
+                      fontSize: '0.65rem',
+                      fontWeight: 700,
+                      letterSpacing: '0.02em',
+                      textTransform: 'uppercase',
+                      padding: '2px 6px',
+                      borderRadius: 4,
+                      background: 'var(--amber-bg)',
+                      color: 'var(--amber)',
+                      border: '1px solid color-mix(in srgb, var(--amber) 35%, var(--border))',
+                    }}
+                  >
+                    Terkunci — limit plan
+                  </span>
+                )}
+              </div>
               <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
                 {getAccountTypeLabel(acc.type)}
+                {acc.lockedByPlanLimit
+                  ? ' · Upgrade atau hapus rekening lain agar bisa dipakai lagi'
+                  : ''}
               </div>
             </div>
           </div>
           <div style={{ display: 'flex', gap: '4px', flexShrink: 0 }}>
             <button
               className="btn-ghost"
+              disabled={!!acc.lockedByPlanLimit}
+              title={
+                acc.lockedByPlanLimit
+                  ? 'Rekening terkunci karena melebihi limit plan'
+                  : 'Edit rekening'
+              }
               onClick={() => {
+                if (acc.lockedByPlanLimit) return;
                 setAccForm({
                   id: acc.id,
                   name: acc.name,
@@ -467,6 +497,12 @@ export default function AccountsView() {
 
   return (
     <div>
+      {accounts.some((a) => a.lockedByPlanLimit) && (
+        <div className="alert alert-warning" style={{ marginBottom: 16 }}>
+          Beberapa rekening terkunci karena melebihi limit plan. Rekening tertua tetap aktif;
+          upgrade atau hapus rekening lain agar yang terkunci bisa dipakai lagi.
+        </div>
+      )}
       <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', marginBottom: '24px', justifyContent: 'flex-end' }}>
           <button
             className="btn btn-secondary"
@@ -1112,7 +1148,9 @@ export default function AccountsView() {
                     required
                   >
                     <option value="">Pilih rekening asal</option>
-                    {accounts.map((a) => (
+                    {accounts
+                      .filter((a) => !a.lockedByPlanLimit)
+                      .map((a) => (
                       <option key={a.id} value={a.id}>
                         {a.name} ({formatCurrency(a.balance)})
                       </option>
@@ -1129,7 +1167,7 @@ export default function AccountsView() {
                   >
                     <option value="">Pilih rekening tujuan</option>
                     {accounts
-                      .filter((a) => a.id !== transferForm.fromAccountId)
+                      .filter((a) => a.id !== transferForm.fromAccountId && !a.lockedByPlanLimit)
                       .map((a) => (
                         <option key={a.id} value={a.id}>
                           {a.name}

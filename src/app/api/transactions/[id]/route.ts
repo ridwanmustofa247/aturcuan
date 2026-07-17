@@ -7,6 +7,8 @@ import {
 } from '@/lib/allocation-pockets';
 import { requireSensitiveAccessForUser } from '@/lib/two-factor';
 import { requireCompanyAccess } from '@/lib/api-auth';
+import { subscriptionError } from '@/lib/subscription/enforce';
+import { requireAccountWritable } from '@/lib/subscription/resource-lock';
 
 export async function PUT(
   req: Request,
@@ -40,6 +42,13 @@ export async function PUT(
       if (!account) {
         return NextResponse.json({ error: 'Rekening tidak valid' }, { status: 400 });
       }
+      const lockViolation = await requireAccountWritable(companyId, nextAccountId);
+      if (lockViolation) return subscriptionError(lockViolation);
+    }
+
+    if (existing.accountId && existing.accountId !== nextAccountId) {
+      const existingLock = await requireAccountWritable(companyId, existing.accountId);
+      if (existingLock) return subscriptionError(existingLock);
     }
 
     let resolvedPocketId: string | null | undefined = undefined;

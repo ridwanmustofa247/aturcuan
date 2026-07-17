@@ -5,20 +5,29 @@ import {
   nextBillingPeriodEnd,
   verifyMidtransSignature,
 } from '@/lib/billing/midtrans';
-import type { SubscriptionPlan } from '@/lib/subscription/types';
-import {
-  entitlementSeedFromSubscription,
-  syncOwnerEntitlementToOwnedWorkspaces,
-} from '@/lib/subscription/service';
+import { PAID_PLANS, type SubscriptionPlan } from '@/lib/subscription/types';
+import { activatePaidSubscription } from '@/lib/subscription/service';
 
 export async function GET() {
   return NextResponse.json({ ok: true, message: 'Webhook endpoint ready' });
 }
 
+/**
+ * Midtrans dashboard "Test notification" expects HTTP 2xx.
+ * Real payments still require a valid signature + our checkout metadata.
+ */
 export async function POST(req: Request) {
   try {
     const body = (await req.json()) as Record<string, string>;
+
     if (!verifyMidtransSignature(body)) {
+      // Invalid signature: reject. If Midtrans Test fails with this,
+      // production MIDTRANS_SERVER_KEY likely mismatches the dashboard mode.
+      console.warn('[billing/webhook] invalid signature', {
+        orderId: body.order_id,
+        hasServerKey: Boolean(process.env.MIDTRANS_SERVER_KEY),
+        isProduction: process.env.MIDTRANS_IS_PRODUCTION,
+      });
       return NextResponse.json({ error: 'Invalid signature' }, { status: 403 });
     }
 
@@ -28,8 +37,13 @@ export async function POST(req: Request) {
     const fraudStatus = body.fraud_status;
     const orderId = body.order_id;
 
-    if (!companyId || (plan !== 'PRO' && plan !== 'BUSINESS')) {
-      return NextResponse.json({ error: 'Invalid metadata' }, { status: 400 });
+    // Dashboard test payloads usually lack our Snap custom fields — acknowledge only.
+    if (!companyId || !PAID_PLANS.includes(plan as (typeof PAID_PLANS)[number])) {
+      return NextResponse.json({
+        ok: true,
+        acknowledged: true,
+        message: 'Notification received (no subscription metadata to activate)',
+      });
     }
 
     if (!isSuccessfulPayment(transactionStatus, fraudStatus)) {
@@ -41,61 +55,17 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true, duplicate: true });
     }
 
-    const periodEnd = nextBillingPeriodEnd();
-
-    await prisma.subscription.upsert({
-      where: { companyId },
-      create: {
-        companyId,
-        plan,
-        status: 'ACTIVE',
-        currentPeriodEnd: periodEnd,
-        provider: 'midtrans',
-        providerSubId: orderId,
-      },
-      update: {
-        plan,
-        status: 'ACTIVE',
-        currentPeriodEnd: periodEnd,
-        provider: 'midtrans',
-        providerSubId: orderId,
-        trialEndsAt: null,
-      },
+    await activatePaidSubscription({
+      companyId,
+      plan: plan as (typeof PAID_PLANS)[number],
+      orderId,
+      periodEnd: nextBillingPeriodEnd(),
     });
-
-    // Billing is per-owner: Business (and Pro) entitlements apply to all owned workspaces.
-    if (plan === 'BUSINESS' || plan === 'PRO') {
-      const owner = await prisma.member.findFirst({
-        where: { companyId, role: 'OWNER' },
-        select: { userId: true },
-      });
-      if (owner) {
-        const billingSub = await prisma.subscription.findUnique({ where: { companyId } });
-        if (billingSub) {
-          await syncOwnerEntitlementToOwnedWorkspaces(
-            owner.userId,
-            entitlementSeedFromSubscription(billingSub),
-            { billingCompanyId: companyId }
-          );
-          // Restore midtrans markers on the billing company (sync may have touched others).
-          await prisma.subscription.update({
-            where: { companyId },
-            data: {
-              plan,
-              status: 'ACTIVE',
-              currentPeriodEnd: periodEnd,
-              provider: 'midtrans',
-              providerSubId: orderId,
-              trialEndsAt: null,
-            },
-          });
-        }
-      }
-    }
 
     return NextResponse.json({ ok: true });
   } catch (error) {
     console.error('POST /api/billing/webhook', error);
+    // Still prefer 200 for Midtrans retries on parse errors of test bodies? Keep 500 for real failures.
     return NextResponse.json({ error: 'Webhook error' }, { status: 500 });
   }
 }

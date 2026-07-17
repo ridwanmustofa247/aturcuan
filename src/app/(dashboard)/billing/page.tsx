@@ -3,9 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import {
-  Building2,
   Check,
-  CreditCard,
   Crown,
   Loader2,
   Shield,
@@ -16,9 +14,13 @@ import {
   Layers,
   Receipt,
   FolderTree,
+  X,
+  ArrowRight,
 } from 'lucide-react';
-import { PLAN_LABELS } from '@/lib/subscription/plans';
-import type { SubscriptionPlan } from '@/lib/subscription/types';
+import { ALL_PLANS, PLAN_LABELS, planAtLeast } from '@/lib/subscription/plans';
+import { PAID_PLANS, PLAN_PRICES_IDR, type SubscriptionPlan } from '@/lib/subscription/types';
+
+const RECOMMENDED_PLAN: SubscriptionPlan = 'PRO';
 
 declare global {
   interface Window {
@@ -58,11 +60,18 @@ type BillingData = {
     maxCustomCategories: number | null;
     maxAllocationCategories: number | null;
   };
-  prices: { PRO: number; BUSINESS: number };
+  prices: typeof PLAN_PRICES_IDR;
   trialDaysRemaining: number | null;
   canStartTrial: boolean;
   midtransConfigured: boolean;
   role: string;
+  overLimit?: {
+    accounts: boolean;
+    members: boolean;
+    customCategories: boolean;
+    allocationCategories: boolean;
+  };
+  hasOverLimit?: boolean;
 };
 
 function formatIdr(amount: number) {
@@ -86,13 +95,21 @@ const PLAN_FEATURES: Record<SubscriptionPlan, string[]> = {
     '3 kantong alokasi',
     'Transfer antar rekening',
   ],
+  BASIC: [
+    '500 transaksi/bulan',
+    '5 rekening · 1 anggota',
+    '10 kategori custom',
+    '4 kantong alokasi',
+    'Export laporan',
+    'Periode dashboard custom',
+  ],
   PRO: [
     'Transaksi unlimited',
     '10 rekening · 2 anggota',
     'Utang & piutang',
     'Gaji karyawan & absensi',
     '5 kantong alokasi',
-    'Export laporan & branding',
+    'Export, branding & tipe bisnis',
     'Trial 30 hari tersedia',
   ],
   BUSINESS: [
@@ -105,14 +122,19 @@ const PLAN_FEATURES: Record<SubscriptionPlan, string[]> = {
 };
 
 const COMPARE_ROWS: { label: string; values: Record<SubscriptionPlan, string> }[] = [
-  { label: 'Transaksi', values: { FREE: '100/bln', PRO: 'Unlimited', BUSINESS: 'Unlimited' } },
-  { label: 'Rekening', values: { FREE: '2', PRO: '10', BUSINESS: 'Unlimited' } },
-  { label: 'Anggota tim', values: { FREE: '1', PRO: '2', BUSINESS: 'Unlimited' } },
-  { label: 'Utang & piutang', values: { FREE: '—', PRO: 'Ya', BUSINESS: 'Ya' } },
-  { label: 'Gaji karyawan', values: { FREE: '—', PRO: 'Ya', BUSINESS: 'Ya' } },
-  { label: 'Kantong alokasi', values: { FREE: '3', PRO: '5', BUSINESS: 'Unlimited' } },
-  { label: 'Export & branding', values: { FREE: '—', PRO: 'Ya', BUSINESS: 'Ya' } },
-  { label: 'Workspace', values: { FREE: '1', PRO: '1', BUSINESS: 'Hingga 3' } },
+  {
+    label: 'Transaksi',
+    values: { FREE: '100/bln', BASIC: '500/bln', PRO: 'Unlimited', BUSINESS: 'Unlimited' },
+  },
+  { label: 'Rekening', values: { FREE: '2', BASIC: '5', PRO: '10', BUSINESS: 'Unlimited' } },
+  { label: 'Anggota tim', values: { FREE: '1', BASIC: '1', PRO: '2', BUSINESS: 'Unlimited' } },
+  { label: 'Kategori custom', values: { FREE: '4', BASIC: '10', PRO: 'Unlimited', BUSINESS: 'Unlimited' } },
+  { label: 'Kantong alokasi', values: { FREE: '3', BASIC: '4', PRO: '5', BUSINESS: 'Unlimited' } },
+  { label: 'Export laporan', values: { FREE: '—', BASIC: 'Ya', PRO: 'Ya', BUSINESS: 'Ya' } },
+  { label: 'Utang & piutang', values: { FREE: '—', BASIC: '—', PRO: 'Ya', BUSINESS: 'Ya' } },
+  { label: 'Gaji karyawan', values: { FREE: '—', BASIC: '—', PRO: 'Ya', BUSINESS: 'Ya' } },
+  { label: 'Logo / branding', values: { FREE: '—', BASIC: '—', PRO: 'Ya', BUSINESS: 'Ya' } },
+  { label: 'Workspace', values: { FREE: '1', BASIC: '1', PRO: '1', BUSINESS: 'Hingga 3' } },
 ];
 
 export default function BillingPage() {
@@ -122,6 +144,7 @@ export default function BillingPage() {
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [compareOpen, setCompareOpen] = useState(false);
 
   const isOwner = (session?.user as { role?: string } | undefined)?.role === 'OWNER';
   const companyName =
@@ -178,7 +201,7 @@ export default function BillingPage() {
     }
   };
 
-  const handleCheckout = async (plan: 'PRO' | 'BUSINESS') => {
+  const handleCheckout = async (plan: (typeof PAID_PLANS)[number]) => {
     setActionLoading(plan);
     setError('');
     setMessage('');
@@ -195,10 +218,29 @@ export default function BillingPage() {
       if (!window.snap) throw new Error('Midtrans Snap tidak tersedia');
 
       window.snap.pay(json.snapToken, {
-        onSuccess: async () => {
-          setMessage('Pembayaran berhasil. Plan Anda akan segera diperbarui.');
-          await update();
-          await loadBilling();
+        onSuccess: async (result) => {
+          try {
+            const orderId =
+              result && typeof result === 'object' && 'order_id' in result
+                ? String((result as { order_id?: string }).order_id || json.orderId)
+                : json.orderId;
+            const confirmRes = await fetch('/api/billing/confirm', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ orderId, plan }),
+            });
+            const confirmJson = await confirmRes.json().catch(() => ({}));
+            if (!confirmRes.ok) {
+              throw new Error(confirmJson.error || 'Pembayaran berhasil, tapi aktivasi plan gagal');
+            }
+            setMessage(confirmJson.message || 'Pembayaran berhasil. Plan Anda sudah diperbarui.');
+            setCompareOpen(false);
+            await update();
+            await loadBilling();
+          } catch (e) {
+            setError(e instanceof Error ? e.message : 'Gagal mengaktifkan plan setelah pembayaran');
+            await loadBilling();
+          }
         },
         onPending: () => {
           setMessage('Pembayaran menunggu konfirmasi.');
@@ -238,9 +280,11 @@ export default function BillingPage() {
   const planAccent =
     data.effectivePlan === 'FREE'
       ? 'free'
-      : data.effectivePlan === 'PRO'
-        ? 'pro'
-        : 'business';
+      : data.effectivePlan === 'BASIC'
+        ? 'basic'
+        : data.effectivePlan === 'PRO'
+          ? 'pro'
+          : 'business';
   const periodEnd = data.subscription.currentPeriodEnd
     ? new Date(data.subscription.currentPeriodEnd).toLocaleDateString('id-ID', {
         day: 'numeric',
@@ -294,19 +338,6 @@ export default function BillingPage() {
           <h1 className="page-title">Langganan & Billing</h1>
           <p className="page-subtitle">Kelola plan untuk {companyName}</p>
         </div>
-        <div className={`billing-status-chip billing-status-chip--${planAccent}`}>
-          {data.effectivePlan === 'BUSINESS' ? (
-            <Crown size={14} />
-          ) : data.effectivePlan === 'PRO' ? (
-            <Zap size={14} />
-          ) : (
-            <Sparkles size={14} />
-          )}
-          {PLAN_LABELS[data.effectivePlan]}
-          {isTrialing && data.trialDaysRemaining != null
-            ? ` · Trial ${data.trialDaysRemaining}h`
-            : ''}
-        </div>
       </div>
 
       {message && (
@@ -320,39 +351,50 @@ export default function BillingPage() {
         </div>
       )}
 
-      <section className={`billing-status billing-status--${planAccent}`}>
-        <div className="billing-status-plan">
-          <span className="billing-status-label">Plan aktif</span>
-          <strong>{PLAN_LABELS[data.effectivePlan]}</strong>
-          <p>
+      {data.hasOverLimit && (
+        <div className="alert alert-warning" style={{ marginBottom: 16 }}>
+          <strong>Melebihi limit plan.</strong> Resource tertua tetap aktif; sisanya terkunci
+          (read-only). Upgrade plan atau hapus resource agar semua kembali writable.
+        </div>
+      )}
+
+      <section className={`billing-hero billing-hero--${planAccent}`}>
+        <div className="billing-hero-main">
+          <span className="billing-hero-eyebrow">Plan aktif</span>
+          <div className="billing-hero-title-row">
+            <h2 className="billing-hero-plan">{PLAN_LABELS[data.effectivePlan]}</h2>
+            {isTrialing && data.trialDaysRemaining != null && (
+              <span className="billing-hero-trial">Trial {data.trialDaysRemaining}h</span>
+            )}
+          </div>
+          <p className="billing-hero-desc">
             {data.effectivePlan === 'FREE'
-              ? 'Batas transaksi & fitur dasar berlaku.'
-              : isTrialing
-                ? `Trial Pro · sisa ${data.trialDaysRemaining ?? 0} hari`
-                : 'Semua fitur plan ini aktif.'}
+              ? 'Batas transaksi & fitur dasar berlaku. Naik plan untuk kapasitas dan fitur lebih lengkap.'
+              : data.effectivePlan === 'BASIC'
+                ? 'Kapasitas lebih besar + export laporan. Upgrade ke Pro untuk utang, gaji, dan branding.'
+                : isTrialing
+                  ? `Trial Pro aktif · sisa ${data.trialDaysRemaining ?? 0} hari. Setelah trial, limit mengikuti plan Free kecuali Anda upgrade.`
+                  : data.effectivePlan === 'PRO'
+                    ? 'Transaksi unlimited, utang, gaji, dan branding aktif di workspace ini.'
+                    : 'Semua fitur Pro plus rekening, anggota, dan hingga 3 workspace.'}
           </p>
+          <dl className="billing-hero-meta">
+            <div>
+              <dt>Workspace</dt>
+              <dd>{companyName}</dd>
+            </div>
+            <div>
+              <dt>Periode</dt>
+              <dd>{periodEnd ? `s/d ${periodEnd}` : '—'}</dd>
+            </div>
+            <div>
+              <dt>Pembayaran</dt>
+              <dd>Midtrans</dd>
+            </div>
+          </dl>
         </div>
-        <div className="billing-status-facts">
-          <div>
-            <span>Workspace</span>
-            <strong>
-              <Building2 size={14} /> {companyName}
-            </strong>
-          </div>
-          <div>
-            <span>Periode</span>
-            <strong>
-              <CreditCard size={14} /> {periodEnd ? `s/d ${periodEnd}` : '—'}
-            </strong>
-          </div>
-          <div>
-            <span>Pembayaran</span>
-            <strong>
-              <Shield size={14} /> Midtrans
-            </strong>
-          </div>
-        </div>
-        <div className="billing-status-actions">
+
+        <div className="billing-hero-actions">
           {!isOwner && <p className="billing-owner-hint">Hanya owner yang dapat mengubah plan.</p>}
           {isOwner && canTrial && (
             <button
@@ -374,16 +416,27 @@ export default function BillingPage() {
               type="button"
               className="btn btn-primary"
               disabled={!!actionLoading || !data.midtransConfigured}
+              onClick={() => setCompareOpen(true)}
+            >
+              {actionLoading ? <Loader2 size={16} className="spin" /> : <Zap size={16} />}
+              Lihat paket & upgrade
+            </button>
+          )}
+          {isOwner && data.effectivePlan === 'BASIC' && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={!!actionLoading || !data.midtransConfigured}
               onClick={() => handleCheckout('PRO')}
             >
               {actionLoading === 'PRO' ? <Loader2 size={16} className="spin" /> : <Zap size={16} />}
-              Upgrade Pro
+              Upgrade ke Pro
             </button>
           )}
           {isOwner && (data.effectivePlan === 'PRO' || isTrialing) && (
             <button
               type="button"
-              className="btn btn-secondary"
+              className="btn btn-primary"
               disabled={!!actionLoading || !data.midtransConfigured}
               onClick={() => handleCheckout('BUSINESS')}
             >
@@ -392,21 +445,29 @@ export default function BillingPage() {
               ) : (
                 <Crown size={16} />
               )}
-              Naik Business
+              Naik ke Business
             </button>
           )}
           {isOwner && data.effectivePlan === 'BUSINESS' && !isTrialing && (
             <span className="billing-active-pill">
-              <Check size={14} /> Plan tertinggi aktif
+              <Check size={14} /> Plan tertinggi
             </span>
           )}
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => setCompareOpen(true)}
+          >
+            Bandingkan semua paket
+            <ArrowRight size={16} />
+          </button>
         </div>
       </section>
 
       <section className="billing-usage-strip">
         <div className="billing-section-row">
           <h2>Penggunaan bulan ini</h2>
-          <p>Kuota mengikuti plan aktif</p>
+          <p>Kuota mengikuti plan {PLAN_LABELS[data.effectivePlan]}</p>
         </div>
         <div className="billing-usage-tiles">
           {usageTiles.map((tile) => {
@@ -436,144 +497,187 @@ export default function BillingPage() {
         </div>
       </section>
 
-      <section className="billing-compare">
-        <div className="billing-section-row">
-          <div>
-            <h2>Bandingkan paket</h2>
-            <p>Pembayaran via Midtrans · GoPay, QRIS, VA, kartu</p>
+      {compareOpen && (
+        <div
+          className="modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="billing-compare-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setCompareOpen(false);
+          }}
+        >
+          <div className="modal-content billing-compare-modal">
+            <div className="modal-header">
+              <div>
+                <h2 id="billing-compare-title">Bandingkan paket</h2>
+                <p className="billing-compare-modal-sub">
+                  Pembayaran via Midtrans · GoPay, QRIS, VA, kartu
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn-ghost"
+                aria-label="Tutup"
+                onClick={() => setCompareOpen(false)}
+              >
+                <X size={20} />
+              </button>
+            </div>
+            <div className="modal-body billing-compare-modal-body">
+              <div className="billing-compare-table-wrap">
+                <table className="billing-compare-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Fitur</th>
+                      {ALL_PLANS.map((plan) => {
+                        const isCurrent = data.effectivePlan === plan;
+                        const isRecommended = plan === RECOMMENDED_PLAN;
+                        const price = plan === 'FREE' ? 0 : data.prices[plan];
+                        return (
+                          <th
+                            key={plan}
+                            scope="col"
+                            className={[
+                              'billing-compare-plan',
+                              `billing-compare-plan--${plan.toLowerCase()}`,
+                              isCurrent ? 'is-current' : '',
+                              isRecommended ? 'is-recommended' : '',
+                            ]
+                              .filter(Boolean)
+                              .join(' ')}
+                          >
+                            <div className="billing-compare-plan-top">
+                              {plan === 'PRO' ? (
+                                <Zap size={16} />
+                              ) : plan === 'BUSINESS' ? (
+                                <Crown size={16} />
+                              ) : plan === 'BASIC' ? (
+                                <Shield size={16} />
+                              ) : (
+                                <Sparkles size={16} />
+                              )}
+                              <span>{PLAN_LABELS[plan]}</span>
+                              {isCurrent ? (
+                                <em className="billing-compare-active">Aktif</em>
+                              ) : isRecommended ? (
+                                <em className="billing-compare-recommended">Rekomendasi</em>
+                              ) : null}
+                            </div>
+                            <div className="billing-compare-price">
+                              {price === 0 ? 'Gratis' : formatIdr(price)}
+                              {price > 0 && <small>/bln</small>}
+                            </div>
+                          </th>
+                        );
+                      })}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {COMPARE_ROWS.map((row) => (
+                      <tr key={row.label}>
+                        <th scope="row">{row.label}</th>
+                        {ALL_PLANS.map((plan) => (
+                          <td
+                            key={plan}
+                            className={[
+                              data.effectivePlan === plan ? 'is-current' : '',
+                              plan === RECOMMENDED_PLAN ? 'is-recommended' : '',
+                              `billing-col-${plan.toLowerCase()}`,
+                            ]
+                              .filter(Boolean)
+                              .join(' ')}
+                          >
+                            {row.values[plan] === 'Ya' ? (
+                              <span className="billing-yes">
+                                <Check size={14} /> Ya
+                              </span>
+                            ) : row.values[plan] === '—' ? (
+                              <span className="billing-no">—</span>
+                            ) : (
+                              row.values[plan]
+                            )}
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                    <tr className="billing-compare-features-row">
+                      <th scope="row">Ringkasan</th>
+                      {ALL_PLANS.map((plan) => (
+                        <td
+                          key={plan}
+                          className={[
+                            data.effectivePlan === plan ? 'is-current' : '',
+                            plan === RECOMMENDED_PLAN ? 'is-recommended' : '',
+                            `billing-col-${plan.toLowerCase()}`,
+                          ]
+                            .filter(Boolean)
+                            .join(' ')}
+                        >
+                          <ul>
+                            {PLAN_FEATURES[plan].slice(0, 4).map((f) => (
+                              <li key={f}>{f}</li>
+                            ))}
+                          </ul>
+                        </td>
+                      ))}
+                    </tr>
+                  </tbody>
+                  <tfoot>
+                    <tr>
+                      <td />
+                      {ALL_PLANS.map((plan) => {
+                        const isCurrent = data.effectivePlan === plan;
+                        const isLower = !isCurrent && planAtLeast(data.effectivePlan, plan);
+                        const isHigher = !isCurrent && !planAtLeast(data.effectivePlan, plan);
+                        const isRecommended = plan === RECOMMENDED_PLAN;
+                        return (
+                          <td
+                            key={plan}
+                            className={[
+                              isCurrent ? 'is-current' : '',
+                              isRecommended ? 'is-recommended' : '',
+                              `billing-col-${plan.toLowerCase()}`,
+                            ]
+                              .filter(Boolean)
+                              .join(' ')}
+                          >
+                            {isCurrent ? (
+                              <button type="button" className="btn btn-secondary" disabled>
+                                <Check size={16} /> Plan aktif
+                              </button>
+                            ) : isLower ? (
+                              <button type="button" className="btn btn-secondary" disabled>
+                                {plan === 'FREE' ? 'Dasar' : 'Sudah termasuk'}
+                              </button>
+                            ) : isOwner && isHigher && plan !== 'FREE' ? (
+                              <button
+                                type="button"
+                                className={`btn ${isRecommended ? 'btn-primary' : 'btn-secondary'}`}
+                                disabled={!!actionLoading || !data.midtransConfigured}
+                                onClick={() => handleCheckout(plan)}
+                              >
+                                {actionLoading === plan ? (
+                                  <Loader2 size={16} className="spin" />
+                                ) : null}
+                                {data.midtransConfigured
+                                  ? `Upgrade ${PLAN_LABELS[plan]}`
+                                  : 'Belum dikonfigurasi'}
+                              </button>
+                            ) : (
+                              <span className="billing-owner-hint">Owner only</span>
+                            )}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            </div>
           </div>
         </div>
-
-        <div className="billing-compare-table-wrap">
-          <table className="billing-compare-table">
-            <thead>
-              <tr>
-                <th scope="col">Fitur</th>
-                {(['FREE', 'PRO', 'BUSINESS'] as SubscriptionPlan[]).map((plan) => {
-                  const isCurrent = data.effectivePlan === plan;
-                  const price = plan === 'FREE' ? 0 : data.prices[plan];
-                  return (
-                    <th
-                      key={plan}
-                      scope="col"
-                      className={`billing-compare-plan ${isCurrent ? 'is-current' : ''} billing-compare-plan--${plan.toLowerCase()}`}
-                    >
-                      <div className="billing-compare-plan-top">
-                        {plan === 'PRO' ? (
-                          <Zap size={16} />
-                        ) : plan === 'BUSINESS' ? (
-                          <Crown size={16} />
-                        ) : (
-                          <Sparkles size={16} />
-                        )}
-                        <span>{PLAN_LABELS[plan]}</span>
-                        {isCurrent && <em>Aktif</em>}
-                      </div>
-                      <div className="billing-compare-price">
-                        {price === 0 ? 'Gratis' : formatIdr(price)}
-                        {price > 0 && <small>/bln</small>}
-                      </div>
-                    </th>
-                  );
-                })}
-              </tr>
-            </thead>
-            <tbody>
-              {COMPARE_ROWS.map((row) => (
-                <tr key={row.label}>
-                  <th scope="row">{row.label}</th>
-                  {(['FREE', 'PRO', 'BUSINESS'] as SubscriptionPlan[]).map((plan) => (
-                    <td
-                      key={plan}
-                      className={[
-                        data.effectivePlan === plan ? 'is-current' : '',
-                        `billing-col-${plan.toLowerCase()}`,
-                      ]
-                        .filter(Boolean)
-                        .join(' ')}
-                    >
-                      {row.values[plan] === 'Ya' ? (
-                        <span className="billing-yes">
-                          <Check size={14} /> Ya
-                        </span>
-                      ) : row.values[plan] === '—' ? (
-                        <span className="billing-no">—</span>
-                      ) : (
-                        row.values[plan]
-                      )}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-              <tr className="billing-compare-features-row">
-                <th scope="row">Ringkasan</th>
-                {(['FREE', 'PRO', 'BUSINESS'] as SubscriptionPlan[]).map((plan) => (
-                  <td
-                    key={plan}
-                    className={[
-                      data.effectivePlan === plan ? 'is-current' : '',
-                      `billing-col-${plan.toLowerCase()}`,
-                    ]
-                      .filter(Boolean)
-                      .join(' ')}
-                  >
-                    <ul>
-                      {PLAN_FEATURES[plan].slice(0, 4).map((f) => (
-                        <li key={f}>{f}</li>
-                      ))}
-                    </ul>
-                  </td>
-                ))}
-              </tr>
-            </tbody>
-            <tfoot>
-              <tr>
-                <td />
-                {(['FREE', 'PRO', 'BUSINESS'] as SubscriptionPlan[]).map((plan) => {
-                  const isCurrent = data.effectivePlan === plan;
-                  return (
-                    <td
-                      key={plan}
-                      className={[
-                        isCurrent ? 'is-current' : '',
-                        `billing-col-${plan.toLowerCase()}`,
-                      ]
-                        .filter(Boolean)
-                        .join(' ')}
-                    >
-                      {isCurrent ? (
-                        <button type="button" className="btn btn-secondary" disabled>
-                          <Check size={16} /> Plan aktif
-                        </button>
-                      ) : plan === 'FREE' ? (
-                        <button type="button" className="btn btn-secondary" disabled>
-                          Dasar
-                        </button>
-                      ) : isOwner ? (
-                        <button
-                          type="button"
-                          className={`btn ${plan === 'PRO' ? 'btn-primary' : 'btn-secondary'}`}
-                          disabled={!!actionLoading || !data.midtransConfigured}
-                          onClick={() => handleCheckout(plan)}
-                        >
-                          {actionLoading === plan ? (
-                            <Loader2 size={16} className="spin" />
-                          ) : null}
-                          {data.midtransConfigured
-                            ? `Upgrade ${PLAN_LABELS[plan]}`
-                            : 'Belum dikonfigurasi'}
-                        </button>
-                      ) : (
-                        <span className="billing-owner-hint">Owner only</span>
-                      )}
-                    </td>
-                  );
-                })}
-              </tr>
-            </tfoot>
-          </table>
-        </div>
-      </section>
+      )}
     </div>
   );
 }

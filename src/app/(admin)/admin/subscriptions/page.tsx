@@ -6,6 +6,7 @@ import { formatDate } from '@/lib/utils';
 import AdminSubscriptionModal, { type AdminCompanyRow } from '@/components/AdminSubscriptionModal';
 
 function planBadgeClass(plan: string) {
+  if (plan === 'BASIC') return 'badge-blue';
   if (plan === 'PRO') return 'badge-emerald';
   if (plan === 'BUSINESS') return 'badge-purple';
   return 'badge-amber';
@@ -82,7 +83,7 @@ export default function AdminSubscriptionsPage() {
             </h1>
           </div>
           <p style={{ color: 'var(--text-secondary)', margin: 0 }}>
-            Atur paket dan status langganan setiap workspace perusahaan
+            Atur paket, status, periode billing, dan trial setiap workspace
           </p>
         </div>
       </div>

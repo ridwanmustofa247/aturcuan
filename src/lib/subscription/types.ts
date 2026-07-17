@@ -1,4 +1,4 @@
-export type SubscriptionPlan = 'FREE' | 'PRO' | 'BUSINESS';
+export type SubscriptionPlan = 'FREE' | 'BASIC' | 'PRO' | 'BUSINESS';
 
 export type SubscriptionStatus =
   | 'ACTIVE'
@@ -46,6 +46,10 @@ export type SubscriptionRecord = {
 };
 
 export const PLAN_PRICES_IDR: Record<Exclude<SubscriptionPlan, 'FREE'>, number> = {
-  PRO: 35_000,
+  BASIC: 19_000,
+  PRO: 49_000,
   BUSINESS: 199_000,
 };
+
+/** Paid plans that can be checked out via Midtrans. */
+export const PAID_PLANS: Exclude<SubscriptionPlan, 'FREE'>[] = ['BASIC', 'PRO', 'BUSINESS'];

@@ -3,6 +3,64 @@ import { NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import { prisma } from '@/lib/prisma';
 import { requireSuperAdmin } from '@/lib/admin';
+import { resolveEffectivePlan } from '@/lib/subscription/trial';
+import { PLAN_LABELS, normalizePlan } from '@/lib/subscription/plans';
+
+function serializeMembership(member: {
+  role: string;
+  company: {
+    id: string;
+    name: string;
+    accountType: string;
+    createdAt: Date;
+    subscription: {
+      id: string;
+      companyId: string;
+      plan: string;
+      status: string;
+      currentPeriodEnd: Date | null;
+      trialEndsAt: Date | null;
+      trialUsedAt: Date | null;
+      provider: string | null;
+      providerSubId: string | null;
+    } | null;
+    _count: { members: number; accounts: number; transactions: number };
+  };
+}) {
+  const sub = member.company.subscription;
+  const plan = normalizePlan(sub?.plan);
+  const effectivePlan = sub
+    ? resolveEffectivePlan({
+        id: sub.id,
+        companyId: sub.companyId,
+        plan: sub.plan,
+        status: sub.status,
+        currentPeriodEnd: sub.currentPeriodEnd,
+        trialEndsAt: sub.trialEndsAt,
+        trialUsedAt: sub.trialUsedAt,
+        provider: sub.provider,
+        providerSubId: sub.providerSubId,
+      })
+    : ('FREE' as const);
+
+  return {
+    role: member.role,
+    companyId: member.company.id,
+    companyName: member.company.name,
+    accountType: member.company.accountType,
+    createdAt: member.company.createdAt,
+    memberCount: member.company._count.members,
+    accountCount: member.company._count.accounts,
+    transactionCount: member.company._count.transactions,
+    plan,
+    planLabel: PLAN_LABELS[plan],
+    effectivePlan,
+    effectivePlanLabel: PLAN_LABELS[effectivePlan],
+    subscriptionStatus: sub?.status ?? 'ACTIVE',
+    currentPeriodEnd: sub?.currentPeriodEnd ?? null,
+    trialEndsAt: sub?.trialEndsAt ?? null,
+  };
+}
 
 function serializeUser(user: {
   id: string;
@@ -12,10 +70,7 @@ function serializeUser(user: {
   isSuperAdmin: boolean;
   password: string | null;
   createdAt: Date;
-  members: Array<{
-    role: string;
-    company: { id: string; name: string; accountType: string };
-  }>;
+  members: Array<Parameters<typeof serializeMembership>[0]>;
 }) {
   return {
     id: user.id,
@@ -25,12 +80,7 @@ function serializeUser(user: {
     isSuperAdmin: user.isSuperAdmin,
     hasPassword: Boolean(user.password),
     createdAt: user.createdAt,
-    memberships: user.members.map((member) => ({
-      role: member.role,
-      companyId: member.company.id,
-      companyName: member.company.name,
-      accountType: member.company.accountType,
-    })),
+    memberships: user.members.map(serializeMembership),
   };
 }
 
@@ -38,9 +88,17 @@ const userInclude = {
   members: {
     include: {
       company: {
-        select: { id: true, name: true, accountType: true },
+        select: {
+          id: true,
+          name: true,
+          accountType: true,
+          createdAt: true,
+          subscription: true,
+          _count: { select: { members: true, accounts: true, transactions: true } },
+        },
       },
     },
+    orderBy: { company: { createdAt: 'asc' as const } },
   },
 } as const;
 

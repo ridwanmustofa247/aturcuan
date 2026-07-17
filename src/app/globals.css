@@ -1423,38 +1423,7 @@ select option:checked {
 
 .billing-header {
   align-items: flex-start;
-}
-
-.billing-status-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 12px;
-  border-radius: var(--radius-sm);
-  font-size: 0.8125rem;
-  font-weight: 600;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text-secondary);
-  white-space: nowrap;
-}
-
-.billing-status-chip--pro {
-  background: var(--emerald-bg);
-  border-color: color-mix(in srgb, var(--emerald) 35%, var(--border));
-  color: var(--emerald);
-}
-
-.billing-status-chip--business {
-  background: var(--blue-bg);
-  border-color: color-mix(in srgb, var(--blue) 35%, var(--border));
-  color: var(--blue-light);
-}
-
-.billing-status-chip--free {
-  background: var(--amber-bg);
-  border-color: color-mix(in srgb, var(--amber) 35%, var(--border));
-  color: var(--amber);
+  margin-bottom: var(--space-5);
 }
 
 .billing-skeleton {
@@ -1464,7 +1433,7 @@ select option:checked {
 }
 
 .billing-skeleton-bar {
-  height: 110px;
+  height: 180px;
   border-radius: var(--radius-lg);
 }
 
@@ -1480,112 +1449,150 @@ select option:checked {
 }
 
 .billing-skeleton-table {
-  height: 420px;
+  height: 120px;
   border-radius: var(--radius-lg);
 }
 
-.billing-status {
+/* Hero plan aktif */
+.billing-hero {
   display: grid;
-  grid-template-columns: minmax(200px, 1.1fr) minmax(280px, 2fr) auto;
-  gap: var(--space-5);
-  align-items: center;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-6);
+  align-items: end;
   width: 100%;
-  padding: var(--space-5) var(--space-6);
-  margin-bottom: var(--space-5);
-  border-radius: var(--radius-lg);
+  padding: var(--space-8) var(--space-6);
+  margin-bottom: var(--space-6);
+  border-radius: var(--radius-xl);
   border: 1px solid var(--border);
-  background: var(--bg-secondary);
-}
-
-.billing-status--pro {
-  border-color: color-mix(in srgb, var(--emerald) 35%, var(--border));
   background:
-    linear-gradient(90deg, rgba(16, 185, 129, 0.08), transparent 42%),
-    var(--bg-secondary);
+    radial-gradient(ellipse 80% 120% at 0% 0%, color-mix(in srgb, var(--text-secondary) 8%, transparent), transparent 55%),
+    linear-gradient(165deg, color-mix(in srgb, var(--surface) 80%, transparent), var(--bg-secondary));
+  position: relative;
+  overflow: hidden;
 }
 
-.billing-status--business {
-  border-color: color-mix(in srgb, var(--blue) 35%, var(--border));
-  background:
-    linear-gradient(90deg, rgba(59, 130, 246, 0.1), transparent 42%),
-    var(--bg-secondary);
+.billing-hero::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 3px;
+  height: 100%;
+  background: color-mix(in srgb, var(--text-muted) 55%, transparent);
+  border-radius: var(--radius-xl) 0 0 var(--radius-xl);
 }
 
-.billing-status--free {
-  border-color: color-mix(in srgb, var(--amber) 30%, var(--border));
-  background:
-    linear-gradient(90deg, rgba(245, 158, 11, 0.08), transparent 42%),
-    var(--bg-secondary);
+.billing-hero--free::before {
+  background: color-mix(in srgb, var(--amber) 70%, transparent);
 }
 
-.billing-status-label {
+.billing-hero--basic::before {
+  background: color-mix(in srgb, var(--blue-light) 70%, transparent);
+}
+
+.billing-hero--pro::before {
+  background: color-mix(in srgb, var(--text-secondary) 65%, transparent);
+}
+
+.billing-hero--business::before {
+  background: color-mix(in srgb, var(--blue-light) 75%, transparent);
+}
+
+.billing-hero-main {
+  min-width: 0;
+  position: relative;
+  z-index: 1;
+}
+
+.billing-hero-eyebrow {
   display: block;
-  margin-bottom: 4px;
+  margin-bottom: 8px;
   font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.billing-hero-title-row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  margin-bottom: 8px;
+}
+
+.billing-hero-plan {
+  margin: 0;
+  font-size: clamp(2rem, 3.5vw, 2.75rem);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
+  color: var(--text-primary);
+}
+
+.billing-hero-trial {
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 4px 8px;
+  border-radius: 4px;
+  color: var(--text-secondary);
+  background: color-mix(in srgb, var(--text-secondary) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--text-secondary) 25%, var(--border));
+}
+
+.billing-hero-desc {
+  margin: 0 0 var(--space-5);
+  max-width: 36rem;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.billing-hero-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 28px;
+  margin: 0;
+  padding: 0;
+}
+
+.billing-hero-meta > div {
+  min-width: 0;
+}
+
+.billing-hero-meta dt {
+  margin: 0 0 2px;
+  font-size: 0.6875rem;
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--text-muted);
 }
 
-.billing-status-plan strong {
-  display: block;
-  font-size: 1.5rem;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-  line-height: 1.2;
-}
-
-.billing-status-plan p {
-  margin: 6px 0 0;
-  font-size: 0.875rem;
-  color: var(--text-secondary);
-  line-height: 1.4;
-}
-
-.billing-status-facts {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-4);
-}
-
-.billing-status-facts > div {
-  min-width: 0;
-  padding: 10px 12px;
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  border: 1px solid var(--border);
-}
-
-.billing-status-facts span {
-  display: block;
-  margin-bottom: 6px;
-  font-size: 0.75rem;
-  color: var(--text-muted);
-}
-
-.billing-status-facts strong {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+.billing-hero-meta dd {
+  margin: 0;
   font-size: 0.875rem;
   font-weight: 600;
   color: var(--text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 100%;
+  max-width: 240px;
 }
 
-.billing-status-actions {
+.billing-hero-actions {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 8px;
-  min-width: 180px;
+  gap: 10px;
+  min-width: 220px;
+  position: relative;
+  z-index: 1;
 }
 
-.billing-status-actions .btn {
+.billing-hero-actions .btn {
   width: 100%;
   justify-content: center;
   white-space: nowrap;
@@ -1598,9 +1605,9 @@ select option:checked {
   gap: 6px;
   padding: 10px 12px;
   border-radius: var(--radius-sm);
-  background: var(--emerald-bg);
-  border: 1px solid color-mix(in srgb, var(--emerald) 30%, var(--border));
-  color: var(--emerald);
+  background: color-mix(in srgb, var(--text-secondary) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--text-secondary) 28%, var(--border));
+  color: var(--text-secondary);
   font-size: 0.8125rem;
   font-weight: 600;
 }
@@ -1709,6 +1716,33 @@ select option:checked {
   margin-bottom: var(--space-8);
 }
 
+.billing-compare-modal {
+  max-width: min(1120px, 100%);
+  width: 100%;
+}
+
+.billing-compare-modal .modal-header {
+  align-items: flex-start;
+  gap: var(--space-3);
+}
+
+.billing-compare-modal-sub {
+  margin: 4px 0 0;
+  font-size: 0.8125rem;
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+
+.billing-compare-modal-body {
+  padding-top: var(--space-4);
+}
+
+.billing-compare-modal .billing-compare-table-wrap {
+  border: none;
+  border-radius: 0;
+  background: transparent;
+}
+
 .billing-compare-table-wrap {
   width: 100%;
   overflow-x: auto;
@@ -1772,9 +1806,29 @@ select option:checked {
   text-transform: uppercase;
   padding: 3px 6px;
   border-radius: 4px;
-  background: var(--emerald-bg);
+  background: color-mix(in srgb, var(--text-secondary) 12%, transparent);
+  color: var(--text-secondary);
+  border: 1px solid color-mix(in srgb, var(--text-secondary) 28%, var(--border));
+}
+
+.billing-compare-plan-top em.billing-compare-recommended {
+  background: color-mix(in srgb, var(--emerald) 18%, transparent);
   color: var(--emerald);
-  border: 1px solid color-mix(in srgb, var(--emerald) 28%, var(--border));
+  border-color: color-mix(in srgb, var(--emerald) 40%, var(--border));
+}
+
+.billing-compare-plan.is-recommended:not(.is-current),
+.billing-compare-table td.is-recommended:not(.is-current) {
+  background: color-mix(in srgb, var(--emerald) 6%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--emerald) 22%, transparent);
+}
+
+.billing-compare-plan.is-recommended {
+  position: relative;
+}
+
+.billing-compare-plan--basic .billing-compare-plan-top svg {
+  color: var(--blue-light);
 }
 
 .billing-compare-plan--pro .billing-compare-plan-top svg {
@@ -1805,12 +1859,17 @@ select option:checked {
 
 .billing-compare-table td.is-current,
 .billing-compare-table th.is-current {
-  background: color-mix(in srgb, var(--emerald) 7%, transparent);
+  background: color-mix(in srgb, var(--text-secondary) 6%, transparent);
+}
+
+.billing-compare-plan--basic.is-current,
+.billing-compare-table .billing-col-basic.is-current {
+  background: color-mix(in srgb, var(--text-secondary) 6%, transparent);
 }
 
 .billing-compare-plan--business.is-current,
 .billing-compare-table .billing-col-business.is-current {
-  background: color-mix(in srgb, var(--blue) 8%, transparent);
+  background: color-mix(in srgb, var(--text-secondary) 6%, transparent);
 }
 
 .billing-compare-table tbody td {
@@ -1893,18 +1952,20 @@ select option:checked {
 }
 
 @media (max-width: 900px) {
-  .billing-status {
+  .billing-hero {
     grid-template-columns: 1fr;
-    gap: var(--space-4);
+    gap: var(--space-5);
+    align-items: stretch;
+    padding: var(--space-6) var(--space-5);
   }
 
-  .billing-status-actions {
+  .billing-hero-actions {
     min-width: 0;
     width: 100%;
   }
 
-  .billing-status-facts {
-    grid-template-columns: 1fr;
+  .billing-hero-meta dd {
+    max-width: 100%;
   }
 }
 

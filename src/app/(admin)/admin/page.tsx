@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import {
+  Building2,
   Edit2,
   LayoutDashboard,
   Plus,
@@ -13,6 +14,10 @@ import {
 import { formatDate } from '@/lib/utils';
 import { getInitials } from '@/lib/utils';
 import AdminUserDashboardModal from '@/components/AdminUserDashboardModal';
+import AdminUserWorkspacesModal, {
+  type AdminUserMembership,
+} from '@/components/AdminUserWorkspacesModal';
+import AdminCompanyTransactionsModal from '@/components/AdminCompanyTransactionsModal';
 
 type AdminUser = {
   id: string;
@@ -22,12 +27,7 @@ type AdminUser = {
   isSuperAdmin: boolean;
   hasPassword: boolean;
   createdAt: string;
-  memberships: Array<{
-    role: string;
-    companyId: string;
-    companyName: string;
-    accountType: string;
-  }>;
+  memberships: AdminUserMembership[];
 };
 
 type UserForm = {
@@ -57,6 +57,12 @@ export default function AdminUsersPage() {
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<AdminUser | null>(null);
   const [dashboardUser, setDashboardUser] = useState<AdminUser | null>(null);
+  const [workspacesUser, setWorkspacesUser] = useState<AdminUser | null>(null);
+  const [dashboardCompanyId, setDashboardCompanyId] = useState<string | null>(null);
+  const [transactionsTarget, setTransactionsTarget] = useState<{
+    companyId: string;
+    companyName: string;
+  } | null>(null);
 
   useEffect(() => {
     fetchUsers();
@@ -287,15 +293,44 @@ export default function AdminUsersPage() {
                       {user.memberships.length === 0 ? (
                         <span style={{ color: 'var(--text-tertiary)' }}>Belum onboarding</span>
                       ) : (
-                        <div style={{ display: 'grid', gap: 4 }}>
-                          {user.memberships.map((membership) => (
+                        <div style={{ display: 'grid', gap: 6, minWidth: 200 }}>
+                          {user.memberships.slice(0, 2).map((membership) => (
                             <div key={membership.companyId}>
-                              <div>{membership.companyName}</div>
+                              <div
+                                style={{
+                                  fontWeight: 600,
+                                  wordBreak: 'break-word',
+                                  whiteSpace: 'normal',
+                                }}
+                                title={membership.companyName}
+                              >
+                                {membership.companyName}
+                              </div>
                               <div style={{ color: 'var(--text-tertiary)', fontSize: '0.8rem' }}>
                                 {membership.role}
+                                {membership.accountType === 'INDIVIDUAL' ? ' · Individu' : ' · Bisnis'}
+                                {membership.effectivePlanLabel
+                                  ? ` · ${membership.effectivePlanLabel}`
+                                  : ''}
                               </div>
                             </div>
                           ))}
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            style={{
+                              justifyContent: 'flex-start',
+                              padding: '2px 0',
+                              height: 'auto',
+                              color: 'var(--accent-primary)',
+                            }}
+                            onClick={() => setWorkspacesUser(user)}
+                          >
+                            <Building2 size={14} />
+                            {user.memberships.length > 2
+                              ? `Lihat semua (${user.memberships.length})`
+                              : 'Detail workspace'}
+                          </button>
                         </div>
                       )}
                     </td>
@@ -321,7 +356,10 @@ export default function AdminUsersPage() {
                           type="button"
                           className="btn btn-ghost btn-sm"
                           title="Ringkasan dashboard"
-                          onClick={() => setDashboardUser(user)}
+                          onClick={() => {
+                            setDashboardCompanyId(null);
+                            setDashboardUser(user);
+                          }}
                         >
                           <LayoutDashboard size={16} />
                         </button>
@@ -438,8 +476,53 @@ export default function AdminUsersPage() {
         </div>
       )}
 
+      {workspacesUser && (
+        <AdminUserWorkspacesModal
+          user={workspacesUser}
+          onClose={() => setWorkspacesUser(null)}
+          onOpenDashboard={(companyId) => {
+            setDashboardCompanyId(companyId);
+            setDashboardUser(workspacesUser);
+            setWorkspacesUser(null);
+          }}
+          onOpenTransactions={(companyId, companyName) => {
+            setTransactionsTarget({ companyId, companyName });
+            setWorkspacesUser(null);
+          }}
+        />
+      )}
+
+      {transactionsTarget && (
+        <AdminCompanyTransactionsModal
+          companyId={transactionsTarget.companyId}
+          companyName={transactionsTarget.companyName}
+          onClose={() => setTransactionsTarget(null)}
+        />
+      )}
+
       {dashboardUser && (
-        <AdminUserDashboardModal user={dashboardUser} onClose={() => setDashboardUser(null)} />
+        <AdminUserDashboardModal
+          user={
+            dashboardCompanyId
+              ? {
+                  ...dashboardUser,
+                  memberships: [
+                    ...dashboardUser.memberships.filter((m) => m.companyId === dashboardCompanyId),
+                    ...dashboardUser.memberships.filter((m) => m.companyId !== dashboardCompanyId),
+                  ],
+                }
+              : dashboardUser
+          }
+          onClose={() => {
+            setDashboardUser(null);
+            setDashboardCompanyId(null);
+          }}
+          onOpenTransactions={(companyId, companyName) => {
+            setDashboardUser(null);
+            setDashboardCompanyId(null);
+            setTransactionsTarget({ companyId, companyName });
+          }}
+        />
       )}
 
       {deleteTarget && (
