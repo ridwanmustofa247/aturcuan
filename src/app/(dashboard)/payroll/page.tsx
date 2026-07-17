@@ -26,7 +26,7 @@ import {
   payRateTypeLabel,
   type AttendanceStatus,
   type PayRateType,
-} from '@/lib/payroll';
+} from '@/lib/payroll-ui';
 
 type PayrollTab = 'karyawan' | 'absensi' | 'gajian';
 

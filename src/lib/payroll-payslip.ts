@@ -1,7 +1,7 @@
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { formatPeriod } from '@/lib/utils';
-import { payRateTypeLabel, type PayRateType } from '@/lib/payroll';
+import { payRateTypeLabel, type PayRateType } from '@/lib/payroll-ui';
 
 export type PayslipLine = {
   kind: 'ALLOWANCE' | 'DEDUCTION' | string;
