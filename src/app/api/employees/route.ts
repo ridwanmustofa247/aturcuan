@@ -48,6 +48,8 @@ export async function POST(req: Request) {
     const payRateType = body.payRateType;
     const rateAmount = Number(body.rateAmount);
     const defaultHoursPerDay = Number(body.defaultHoursPerDay ?? 8);
+    const dailyTransportAllowance = Number(body.dailyTransportAllowance ?? 0);
+    const dailyMealAllowance = Number(body.dailyMealAllowance ?? 0);
     const status = body.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE';
     const joinDate = body.joinDate ? new Date(body.joinDate) : null;
 
@@ -63,6 +65,12 @@ export async function POST(req: Request) {
     if (!Number.isFinite(defaultHoursPerDay) || defaultHoursPerDay <= 0 || defaultHoursPerDay > 24) {
       return NextResponse.json({ error: 'Jam default per hari harus 1–24' }, { status: 400 });
     }
+    if (!Number.isFinite(dailyTransportAllowance) || dailyTransportAllowance < 0) {
+      return NextResponse.json({ error: 'Tunjangan transport tidak valid' }, { status: 400 });
+    }
+    if (!Number.isFinite(dailyMealAllowance) || dailyMealAllowance < 0) {
+      return NextResponse.json({ error: 'Tunjangan makan tidak valid' }, { status: 400 });
+    }
 
     const employee = await prisma.employee.create({
       data: {
@@ -73,6 +81,8 @@ export async function POST(req: Request) {
         payRateType,
         rateAmount,
         defaultHoursPerDay,
+        dailyTransportAllowance: payRateType === 'MONTHLY' ? dailyTransportAllowance : 0,
+        dailyMealAllowance: payRateType === 'MONTHLY' ? dailyMealAllowance : 0,
         bankAccount: bankAccount || null,
         status,
         joinDate: joinDate && !Number.isNaN(joinDate.getTime()) ? joinDate : null,

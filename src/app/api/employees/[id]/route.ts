@@ -37,6 +37,14 @@ export async function PUT(
       body.defaultHoursPerDay !== undefined
         ? Number(body.defaultHoursPerDay)
         : existing.defaultHoursPerDay;
+    const dailyTransportAllowance =
+      body.dailyTransportAllowance !== undefined
+        ? Number(body.dailyTransportAllowance)
+        : existing.dailyTransportAllowance;
+    const dailyMealAllowance =
+      body.dailyMealAllowance !== undefined
+        ? Number(body.dailyMealAllowance)
+        : existing.dailyMealAllowance;
     const status =
       body.status === 'INACTIVE' || body.status === 'ACTIVE' ? body.status : existing.status;
     const joinDate =
@@ -58,6 +66,12 @@ export async function PUT(
     if (!Number.isFinite(defaultHoursPerDay) || defaultHoursPerDay <= 0 || defaultHoursPerDay > 24) {
       return NextResponse.json({ error: 'Jam default per hari harus 1–24' }, { status: 400 });
     }
+    if (!Number.isFinite(dailyTransportAllowance) || dailyTransportAllowance < 0) {
+      return NextResponse.json({ error: 'Tunjangan transport tidak valid' }, { status: 400 });
+    }
+    if (!Number.isFinite(dailyMealAllowance) || dailyMealAllowance < 0) {
+      return NextResponse.json({ error: 'Tunjangan makan tidak valid' }, { status: 400 });
+    }
 
     const employee = await prisma.employee.update({
       where: { id },
@@ -68,6 +82,8 @@ export async function PUT(
         payRateType,
         rateAmount,
         defaultHoursPerDay,
+        dailyTransportAllowance: payRateType === 'MONTHLY' ? dailyTransportAllowance : 0,
+        dailyMealAllowance: payRateType === 'MONTHLY' ? dailyMealAllowance : 0,
         bankAccount: bankAccount || null,
         status,
         joinDate: joinDate && !Number.isNaN(joinDate.getTime()) ? joinDate : null,

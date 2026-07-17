@@ -59,17 +59,27 @@ export function periodDateRange(period: string) {
   return { start, end, year, month };
 }
 
-/** Weekdays (Mon–Fri) in period as UTC midnight dates. */
-export function workingDaysInPeriod(period: string): Date[] {
+/** All calendar days in period as UTC midnight dates. */
+export function calendarDaysInPeriod(period: string): Date[] {
   const { start, end } = periodDateRange(period);
   const days: Date[] = [];
   for (let d = new Date(start); d < end; d = new Date(d.getTime() + 86400000)) {
-    const dow = d.getUTCDay(); // 0 Sun .. 6 Sat
-    if (dow !== 0 && dow !== 6) {
-      days.push(new Date(d));
-    }
+    days.push(new Date(d));
   }
   return days;
+}
+
+/** Weekdays (Mon–Fri) in period as UTC midnight dates. */
+export function workingDaysInPeriod(period: string): Date[] {
+  return calendarDaysInPeriod(period).filter((d) => {
+    const dow = d.getUTCDay(); // 0 Sun .. 6 Sat
+    return dow !== 0 && dow !== 6;
+  });
+}
+
+/** Sunday check for YYYY-MM-DD / Date (UTC). */
+export function isSundayDate(input: string | Date): boolean {
+  return toUtcDateOnly(input).getUTCDay() === 0;
 }
 
 export function toUtcDateOnly(input: string | Date): Date {
@@ -99,6 +109,9 @@ export type PayrollCalcInput = {
   defaultHoursPerDay: number;
   period: string;
   attendance: AttendanceInput[];
+  /** Tunjangan harian (MONTHLY) — dikali hari hadir */
+  dailyTransportAllowance?: number;
+  dailyMealAllowance?: number;
 };
 
 export type PayrollLineDraft = {
@@ -177,6 +190,22 @@ export function calculatePayrollAmounts(input: PayrollCalcInput): PayrollCalcRes
       if (deduction > 0) {
         lines.push({ kind: 'DEDUCTION', name: 'Potongan absen', amount: deduction });
       }
+    }
+    const transport = Number(input.dailyTransportAllowance) || 0;
+    const meal = Number(input.dailyMealAllowance) || 0;
+    if (transport > 0 && attendanceDays > 0) {
+      lines.push({
+        kind: 'ALLOWANCE',
+        name: 'Tunjangan transport',
+        amount: roundMoney(transport * attendanceDays),
+      });
+    }
+    if (meal > 0 && attendanceDays > 0) {
+      lines.push({
+        kind: 'ALLOWANCE',
+        name: 'Tunjangan makan',
+        amount: roundMoney(meal * attendanceDays),
+      });
     }
   } else if (input.payRateType === 'DAILY') {
     earnedAmount = roundMoney(input.rateAmount * attendanceDays);

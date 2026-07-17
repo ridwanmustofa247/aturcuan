@@ -393,6 +393,9 @@ model Employee {
   rateAmount         Float              @default(0)
   /// Digunakan HOURLY jika jam absensi kosong
   defaultHoursPerDay Float              @default(8)
+  /// Tunjangan harian (untuk MONTHLY) × hari hadir
+  dailyTransportAllowance Float         @default(0)
+  dailyMealAllowance     Float          @default(0)
   bankAccount        String?
   /// ACTIVE | INACTIVE
   status             String             @default("ACTIVE")

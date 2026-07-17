@@ -1,6 +1,7 @@
 'use client';
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useSession } from 'next-auth/react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
@@ -26,6 +27,7 @@ import {
   type AttendanceStatus,
   type PayRateType,
 } from '@/lib/payroll-ui';
+import { isSundayDate } from '@/lib/payroll';
 
 type PayrollTab = 'karyawan' | 'absensi' | 'gajian';
 
@@ -37,6 +39,8 @@ interface Employee {
   payRateType: PayRateType | string;
   rateAmount: number;
   defaultHoursPerDay: number;
+  dailyTransportAllowance?: number;
+  dailyMealAllowance?: number;
   bankAccount: string | null;
   status: 'ACTIVE' | 'INACTIVE' | string;
   joinDate: string | null;
@@ -114,13 +118,16 @@ const emptyEmployeeForm = {
   payRateType: 'MONTHLY' as PayRateType,
   rateAmount: '',
   defaultHoursPerDay: '8',
+  dailyTransportAllowance: '',
+  dailyMealAllowance: '',
   bankAccount: '',
   status: 'ACTIVE',
   joinDate: '',
   notes: '',
 };
 
-const ATTENDANCE_OPTIONS: { value: AttendanceStatus; label: string; short: string }[] = [
+const ATTENDANCE_OPTIONS: { value: AttendanceStatus | ''; label: string; short: string }[] = [
+  { value: '', label: 'Kosong', short: '·' },
   { value: 'PRESENT', label: 'Hadir', short: 'H' },
   { value: 'LATE', label: 'Telat', short: 'T' },
   { value: 'LEAVE', label: 'Izin', short: 'I' },
@@ -202,11 +209,17 @@ function PayrollPageInner() {
 
   // Attendance
   const [attPeriod, setAttPeriod] = useState(getCurrentPeriod());
-  const [workingDays, setWorkingDays] = useState<string[]>([]);
+  const [calendarDays, setCalendarDays] = useState<string[]>([]);
   const [attEmployees, setAttEmployees] = useState<Employee[]>([]);
   const [records, setRecords] = useState<AttendanceRecord[]>([]);
   const [attLoading, setAttLoading] = useState(false);
   const [openAttCell, setOpenAttCell] = useState<string | null>(null);
+  const [attMenuPos, setAttMenuPos] = useState<{
+    top: number;
+    left: number;
+    placement: 'below' | 'above';
+  } | null>(null);
+  const attTriggerRef = useRef<HTMLButtonElement | null>(null);
   const attMenuRef = useRef<HTMLDivElement | null>(null);
 
   // Payroll
@@ -270,7 +283,7 @@ function PayrollPageInner() {
       const res = await fetch(`/api/attendance?period=${period}`);
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error(data?.error || 'Gagal memuat absensi');
-      setWorkingDays(data.workingDays || []);
+      setCalendarDays(data.calendarDays || data.workingDays || []);
       setAttEmployees(data.employees || []);
       setRecords(data.records || []);
     } finally {
@@ -320,23 +333,49 @@ function PayrollPageInner() {
     );
   }, [attPeriod, activeTab, canUsePayroll, fetchAttendance]);
 
+  const placeAttMenu = useCallback(() => {
+    const el = attTriggerRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const menuHeight = 248;
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const placement =
+      spaceBelow < menuHeight && rect.top > menuHeight ? 'above' : 'below';
+    setAttMenuPos({
+      top: placement === 'below' ? rect.bottom + 4 : rect.top - 4,
+      left: rect.left + rect.width / 2,
+      placement,
+    });
+  }, []);
+
   useEffect(() => {
-    if (!openAttCell) return;
+    if (!openAttCell) {
+      setAttMenuPos(null);
+      return;
+    }
+    placeAttMenu();
     const onPointerDown = (e: MouseEvent) => {
-      if (attMenuRef.current && !attMenuRef.current.contains(e.target as Node)) {
-        setOpenAttCell(null);
+      const target = e.target as Node;
+      if (attMenuRef.current?.contains(target) || attTriggerRef.current?.contains(target)) {
+        return;
       }
+      setOpenAttCell(null);
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpenAttCell(null);
     };
+    const onDismiss = () => setOpenAttCell(null);
     document.addEventListener('mousedown', onPointerDown);
     document.addEventListener('keydown', onKey);
+    window.addEventListener('resize', onDismiss);
+    window.addEventListener('scroll', onDismiss, true);
     return () => {
       document.removeEventListener('mousedown', onPointerDown);
       document.removeEventListener('keydown', onKey);
+      window.removeEventListener('resize', onDismiss);
+      window.removeEventListener('scroll', onDismiss, true);
     };
-  }, [openAttCell]);
+  }, [openAttCell, placeAttMenu]);
 
   const recordMap = useMemo(() => {
     const map = new Map<string, AttendanceRecord>();
@@ -356,6 +395,8 @@ function PayrollPageInner() {
         payRateType: (emp.payRateType as PayRateType) || 'MONTHLY',
         rateAmount: String(emp.rateAmount ?? 0),
         defaultHoursPerDay: String(emp.defaultHoursPerDay ?? 8),
+        dailyTransportAllowance: String(emp.dailyTransportAllowance ?? 0),
+        dailyMealAllowance: String(emp.dailyMealAllowance ?? 0),
         bankAccount: emp.bankAccount || '',
         status: emp.status || 'ACTIVE',
         joinDate: emp.joinDate ? emp.joinDate.slice(0, 10) : '',
@@ -378,6 +419,12 @@ function PayrollPageInner() {
         payRateType: empForm.payRateType,
         rateAmount: Number(empForm.rateAmount) || 0,
         defaultHoursPerDay: Number(empForm.defaultHoursPerDay) || 8,
+        dailyTransportAllowance:
+          empForm.payRateType === 'MONTHLY'
+            ? Number(empForm.dailyTransportAllowance) || 0
+            : 0,
+        dailyMealAllowance:
+          empForm.payRateType === 'MONTHLY' ? Number(empForm.dailyMealAllowance) || 0 : 0,
         bankAccount: empForm.bankAccount,
         status: empForm.status,
         joinDate: empForm.joinDate || null,
@@ -417,24 +464,28 @@ function PayrollPageInner() {
   const upsertAttendance = async (
     employeeId: string,
     date: string,
-    status: AttendanceStatus,
+    status: AttendanceStatus | '',
     hoursWorked?: number | null
   ) => {
     const res = await fetch('/api/attendance', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ employeeId, date, status, hoursWorked }),
+      body: JSON.stringify({
+        employeeId,
+        date,
+        status: status || null,
+        hoursWorked: status ? hoursWorked : null,
+      }),
     });
     const data = await res.json().catch(() => null);
     if (!res.ok) {
       showFeedback('error', data?.error || 'Gagal menyimpan absensi');
       return;
     }
-    const updated = data.records?.[0] as AttendanceRecord | undefined;
-    if (!updated) return;
     setRecords((prev) => {
       const rest = prev.filter((r) => !(r.employeeId === employeeId && r.date === date));
-      return [...rest, updated];
+      const updated = data.records?.[0] as AttendanceRecord | undefined;
+      return updated ? [...rest, updated] : rest;
     });
   };
 
@@ -443,10 +494,11 @@ function PayrollPageInner() {
     date: string,
     status: AttendanceStatus | ''
   ) => {
-    if (!status) return;
     const current = recordMap.get(`${emp.id}:${date}`);
     const hours =
-      emp.payRateType === 'HOURLY' && (status === 'PRESENT' || status === 'LATE')
+      status &&
+      emp.payRateType === 'HOURLY' &&
+      (status === 'PRESENT' || status === 'LATE')
         ? current?.hoursWorked ?? emp.defaultHoursPerDay
         : null;
     await upsertAttendance(emp.id, date, status, hours);
@@ -639,7 +691,7 @@ function PayrollPageInner() {
     );
   }
 
-  const dayHeaders = workingDays;
+  const dayHeaders = calendarDays;
 
   return (
     <div>
@@ -716,7 +768,32 @@ function PayrollPageInner() {
                     </td>
                     <td>{emp.roleTitle || '—'}</td>
                     <td>{payRateTypeLabel(emp.payRateType)}</td>
-                    <td className="currency">{formatCurrency(emp.rateAmount)}</td>
+                    <td className="currency">
+                      <div>{formatCurrency(emp.rateAmount)}</div>
+                      {emp.payRateType === 'MONTHLY' &&
+                        ((emp.dailyTransportAllowance ?? 0) > 0 ||
+                          (emp.dailyMealAllowance ?? 0) > 0) && (
+                          <div
+                            style={{
+                              fontSize: '0.7rem',
+                              color: 'var(--text-secondary)',
+                              marginTop: 2,
+                              fontWeight: 400,
+                            }}
+                          >
+                            {[
+                              (emp.dailyTransportAllowance ?? 0) > 0
+                                ? `Transport ${formatCurrency(emp.dailyTransportAllowance ?? 0)}/hr`
+                                : null,
+                              (emp.dailyMealAllowance ?? 0) > 0
+                                ? `Makan ${formatCurrency(emp.dailyMealAllowance ?? 0)}/hr`
+                                : null,
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </div>
+                        )}
+                    </td>
                     <td>
                       <span
                         className="badge"
@@ -782,7 +859,8 @@ function PayrollPageInner() {
               style={{ maxWidth: 180 }}
             />
             <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-              Klik kotak untuk pilih status · H Hadir · T Telat · I Izin · S Sakit · A Absen
+              Klik kotak untuk pilih status · · Kosong · H Hadir · T Telat · I Izin · S Sakit · A
+              Absen · kolom merah = Minggu
             </div>
           </div>
 
@@ -800,19 +878,44 @@ function PayrollPageInner() {
                     <th style={{ position: 'sticky', left: 0, background: 'var(--bg-secondary)', zIndex: 1 }}>
                       Karyawan
                     </th>
-                    {dayHeaders.map((d) => (
-                      <th key={d} style={{ textAlign: 'center', minWidth: 44, padding: '8px 4px' }}>
-                        <button
-                          type="button"
-                          className="btn-ghost"
-                          style={{ fontSize: '0.75rem', padding: 2 }}
-                          title="Tandai semua hadir"
-                          onClick={() => markAllPresent(d)}
+                    {dayHeaders.map((d) => {
+                      const sunday = isSundayDate(d);
+                      return (
+                        <th
+                          key={d}
+                          style={{
+                            textAlign: 'center',
+                            minWidth: 44,
+                            padding: '8px 4px',
+                            background: sunday ? 'rgba(244,63,94,0.12)' : undefined,
+                          }}
                         >
-                          {d.slice(8)}
-                        </button>
-                      </th>
-                    ))}
+                          <button
+                            type="button"
+                            className="btn-ghost"
+                            style={{
+                              fontSize: '0.75rem',
+                              padding: 2,
+                              color: sunday ? 'var(--rose)' : undefined,
+                              fontWeight: sunday ? 700 : undefined,
+                            }}
+                            title={
+                              sunday
+                                ? 'Minggu — tandai semua hadir (lembur)'
+                                : 'Tandai semua hadir'
+                            }
+                            onClick={() => markAllPresent(d)}
+                          >
+                            {d.slice(8)}
+                            {sunday ? (
+                              <span style={{ display: 'block', fontSize: '0.55rem', opacity: 0.85 }}>
+                                Mg
+                              </span>
+                            ) : null}
+                          </button>
+                        </th>
+                      );
+                    })}
                   </tr>
                 </thead>
                 <tbody>
@@ -838,6 +941,7 @@ function PayrollPageInner() {
                         const st = (rec?.status as AttendanceStatus | '') || '';
                         const colors = statusColor(st);
                         const isOpen = openAttCell === cellKey;
+                        const sunday = isSundayDate(d);
                         return (
                           <td
                             key={d}
@@ -846,15 +950,13 @@ function PayrollPageInner() {
                               padding: 4,
                               verticalAlign: 'top',
                               position: 'relative',
-                              overflow: 'visible',
+                              background: sunday ? 'rgba(244,63,94,0.06)' : undefined,
                             }}
                           >
-                            <div
-                              ref={isOpen ? attMenuRef : undefined}
-                              style={{ position: 'relative', display: 'inline-block' }}
-                            >
+                            <div style={{ display: 'inline-block' }}>
                               <button
                                 type="button"
+                                ref={isOpen ? attTriggerRef : undefined}
                                 aria-haspopup="listbox"
                                 aria-expanded={isOpen}
                                 aria-label={`Absensi ${emp.name} ${d}`}
@@ -863,7 +965,26 @@ function PayrollPageInner() {
                                     ? ATTENDANCE_OPTIONS.find((o) => o.value === st)?.label
                                     : 'Pilih status'
                                 }
-                                onClick={() => setOpenAttCell(isOpen ? null : cellKey)}
+                                onClick={(e) => {
+                                  if (isOpen) {
+                                    setOpenAttCell(null);
+                                    return;
+                                  }
+                                  const rect = e.currentTarget.getBoundingClientRect();
+                                  const menuHeight = 290;
+                                  const spaceBelow = window.innerHeight - rect.bottom;
+                                  const placement =
+                                    spaceBelow < menuHeight && rect.top > menuHeight
+                                      ? 'above'
+                                      : 'below';
+                                  setAttMenuPos({
+                                    top:
+                                      placement === 'below' ? rect.bottom + 4 : rect.top - 4,
+                                    left: rect.left + rect.width / 2,
+                                    placement,
+                                  });
+                                  setOpenAttCell(cellKey);
+                                }}
                                 style={{
                                   width: 34,
                                   height: 34,
@@ -878,76 +999,87 @@ function PayrollPageInner() {
                               >
                                 {attendanceShort(st)}
                               </button>
-                              {isOpen && (
-                                <div
-                                  role="listbox"
-                                  style={{
-                                    position: 'absolute',
-                                    top: '100%',
-                                    left: '50%',
-                                    transform: 'translateX(-50%)',
-                                    marginTop: 4,
-                                    minWidth: 120,
-                                    zIndex: 40,
-                                    background: 'var(--bg-secondary)',
-                                    border: '1px solid var(--border)',
-                                    borderRadius: 10,
-                                    boxShadow: '0 10px 28px rgba(0,0,0,0.35)',
-                                    padding: 4,
-                                    textAlign: 'left',
-                                  }}
-                                >
-                                  {ATTENDANCE_OPTIONS.map((opt) => {
-                                    const optColors = statusColor(opt.value);
-                                    const selected = st === opt.value;
-                                    return (
-                                      <button
-                                        key={opt.value}
-                                        type="button"
-                                        role="option"
-                                        aria-selected={selected}
-                                        onClick={async () => {
-                                          setOpenAttCell(null);
-                                          await setAttendanceStatus(emp, d, opt.value);
-                                        }}
-                                        style={{
-                                          display: 'flex',
-                                          alignItems: 'center',
-                                          gap: 8,
-                                          width: '100%',
-                                          padding: '8px 10px',
-                                          border: 'none',
-                                          borderRadius: 8,
-                                          background: selected ? optColors.bg : 'transparent',
-                                          color: selected ? optColors.color : 'var(--text-primary)',
-                                          cursor: 'pointer',
-                                          fontSize: '0.8rem',
-                                          fontWeight: selected ? 700 : 500,
-                                        }}
-                                      >
-                                        <span
+                              {isOpen &&
+                                attMenuPos &&
+                                createPortal(
+                                  <div
+                                    ref={attMenuRef}
+                                    role="listbox"
+                                    style={{
+                                      position: 'fixed',
+                                      top: attMenuPos.top,
+                                      left: attMenuPos.left,
+                                      transform:
+                                        attMenuPos.placement === 'below'
+                                          ? 'translateX(-50%)'
+                                          : 'translate(-50%, -100%)',
+                                      minWidth: 120,
+                                      zIndex: 1000,
+                                      background: 'var(--bg-secondary)',
+                                      border: '1px solid var(--border)',
+                                      borderRadius: 10,
+                                      boxShadow: '0 10px 28px rgba(0,0,0,0.35)',
+                                      padding: 4,
+                                      textAlign: 'left',
+                                    }}
+                                  >
+                                    {ATTENDANCE_OPTIONS.map((opt) => {
+                                      const optColors = statusColor(opt.value);
+                                      const selected = st === opt.value;
+                                      return (
+                                        <button
+                                          key={opt.value || 'empty'}
+                                          type="button"
+                                          role="option"
+                                          aria-selected={selected}
+                                          onClick={async () => {
+                                            setOpenAttCell(null);
+                                            await setAttendanceStatus(emp, d, opt.value);
+                                          }}
                                           style={{
-                                            width: 22,
-                                            height: 22,
-                                            borderRadius: 6,
-                                            display: 'inline-flex',
+                                            display: 'flex',
                                             alignItems: 'center',
-                                            justifyContent: 'center',
-                                            background: optColors.bg,
-                                            color: optColors.color,
-                                            fontWeight: 700,
-                                            fontSize: '0.7rem',
-                                            flexShrink: 0,
+                                            gap: 8,
+                                            width: '100%',
+                                            padding: '8px 10px',
+                                            border: 'none',
+                                            borderRadius: 8,
+                                            background: selected ? optColors.bg : 'transparent',
+                                            color: selected
+                                              ? optColors.color
+                                              : 'var(--text-primary)',
+                                            cursor: 'pointer',
+                                            fontSize: '0.8rem',
+                                            fontWeight: selected ? 700 : 500,
                                           }}
                                         >
-                                          {opt.short}
-                                        </span>
-                                        {opt.label}
-                                      </button>
-                                    );
-                                  })}
-                                </div>
-                              )}
+                                          <span
+                                            style={{
+                                              width: 22,
+                                              height: 22,
+                                              borderRadius: 6,
+                                              display: 'inline-flex',
+                                              alignItems: 'center',
+                                              justifyContent: 'center',
+                                              background: optColors.bg,
+                                              color: optColors.color,
+                                              fontWeight: 700,
+                                              fontSize: '0.7rem',
+                                              flexShrink: 0,
+                                              border: opt.value
+                                                ? 'none'
+                                                : '1px dashed var(--border)',
+                                            }}
+                                          >
+                                            {opt.short}
+                                          </span>
+                                          {opt.label}
+                                        </button>
+                                      );
+                                    })}
+                                  </div>,
+                                  document.body
+                                )}
                             </div>
                             {emp.payRateType === 'HOURLY' &&
                               (st === 'PRESENT' || st === 'LATE') && (
@@ -1018,8 +1150,18 @@ function PayrollPageInner() {
             }}
           >
             <div className="glass-card" style={{ padding: 0, overflow: 'hidden' }}>
-              <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--border)' }}>
-                <strong>Periode</strong>
+              <div
+                style={{
+                  padding: '14px 16px',
+                  borderBottom: '1px solid var(--border)',
+                  fontSize: '0.8125rem',
+                  fontWeight: 600,
+                  color: 'var(--text-secondary)',
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.04em',
+                }}
+              >
+                Periode
               </div>
               {runs.length === 0 && (
                 <div className="empty-state" style={{ padding: 24 }}>
@@ -1035,13 +1177,17 @@ function PayrollPageInner() {
                     display: 'block',
                     width: '100%',
                     textAlign: 'left',
-                    padding: '12px 16px',
+                    padding: '14px 16px',
                     border: 'none',
                     borderBottom: '1px solid var(--border)',
                     background:
-                      selectedRun?.id === run.id ? 'var(--bg-secondary)' : 'transparent',
+                      selectedRun?.id === run.id ? 'var(--surface-hover)' : 'transparent',
                     cursor: 'pointer',
                     color: 'inherit',
+                    boxShadow:
+                      selectedRun?.id === run.id
+                        ? 'inset 3px 0 0 var(--emerald)'
+                        : 'none',
                   }}
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
@@ -1055,7 +1201,7 @@ function PayrollPageInner() {
               ))}
             </div>
 
-            <div className="glass-card">
+            <div className="glass-card" style={{ padding: 0, overflow: 'hidden' }}>
               {!selectedRun ? (
                 <div className="empty-state" style={{ padding: 40 }}>
                   Pilih periode gajian atau buat draft baru
@@ -1068,16 +1214,33 @@ function PayrollPageInner() {
                       justifyContent: 'space-between',
                       gap: 12,
                       flexWrap: 'wrap',
-                      marginBottom: 16,
+                      alignItems: 'flex-start',
+                      padding: '16px 20px',
+                      borderBottom: '1px solid var(--border)',
                     }}
                   >
                     <div>
-                      <h3 style={{ margin: 0 }}>{formatPeriod(selectedRun.period)}</h3>
-                      <div style={{ marginTop: 6 }}>{runStatusBadge(selectedRun.status)}</div>
                       <div
-                        style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: 8 }}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 10,
+                          flexWrap: 'wrap',
+                        }}
                       >
-                        Total netto: <strong className="currency">{formatCurrency(selectedRun.totalNet)}</strong>
+                        <h3 style={{ margin: 0, fontSize: '1.125rem' }}>
+                          {formatPeriod(selectedRun.period)}
+                        </h3>
+                        {runStatusBadge(selectedRun.status)}
+                      </div>
+                      <div style={{ marginTop: 8, fontSize: '0.8125rem', color: 'var(--text-secondary)' }}>
+                        Total netto{' '}
+                        <strong
+                          className="currency"
+                          style={{ fontSize: '1rem', color: 'var(--text-primary)' }}
+                        >
+                          {formatCurrency(selectedRun.totalNet)}
+                        </strong>
                       </div>
                     </div>
                     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -1113,7 +1276,7 @@ function PayrollPageInner() {
                     </div>
                   </div>
 
-                  <div style={{ overflowX: 'auto' }}>
+                  <div style={{ overflowX: 'auto', padding: '0 4px 8px' }}>
                     <table className="data-table">
                       <thead>
                         <tr>
@@ -1126,7 +1289,14 @@ function PayrollPageInner() {
                         </tr>
                       </thead>
                       <tbody>
-                        {selectedRun.items.map((item) => (
+                        {selectedRun.items.map((item) => {
+                          const allowanceTotal = item.lines
+                            .filter((l) => l.kind === 'ALLOWANCE')
+                            .reduce((s, l) => s + l.amount, 0);
+                          const deductionTotal = item.lines
+                            .filter((l) => l.kind === 'DEDUCTION')
+                            .reduce((s, l) => s + l.amount, 0);
+                          return (
                           <tr key={item.id}>
                             <td>
                               <div style={{ fontWeight: 600 }}>{item.employee.name}</div>
@@ -1150,7 +1320,30 @@ function PayrollPageInner() {
                                 </div>
                               )}
                             </td>
-                            <td className="currency">{formatCurrency(item.earnedAmount)}</td>
+                            <td className="currency">
+                              <div>{formatCurrency(item.earnedAmount)}</div>
+                              {(allowanceTotal > 0 || deductionTotal > 0) && (
+                                <div
+                                  style={{
+                                    fontSize: '0.7rem',
+                                    color: 'var(--text-secondary)',
+                                    marginTop: 2,
+                                    fontWeight: 400,
+                                  }}
+                                >
+                                  {[
+                                    allowanceTotal > 0
+                                      ? `+${formatCurrency(allowanceTotal)}`
+                                      : null,
+                                    deductionTotal > 0
+                                      ? `−${formatCurrency(deductionTotal)}`
+                                      : null,
+                                  ]
+                                    .filter(Boolean)
+                                    .join(' · ')}
+                                </div>
+                              )}
+                            </td>
                             <td className="currency" style={{ fontWeight: 700 }}>
                               {formatCurrency(item.netAmount)}
                             </td>
@@ -1175,7 +1368,8 @@ function PayrollPageInner() {
                               </button>
                             </td>
                           </tr>
-                        ))}
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
@@ -1189,15 +1383,26 @@ function PayrollPageInner() {
       {/* Employee modal */}
       {empModal && (
         <div className="modal-overlay" onClick={() => setEmpModal(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 520 }}>
+          <div
+            className="modal-content"
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            style={{ maxWidth: 520 }}
+          >
             <div className="modal-header">
               <h2>{empForm.id ? 'Edit Karyawan' : 'Tambah Karyawan'}</h2>
-              <button type="button" className="btn-ghost" onClick={() => setEmpModal(false)}>
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => setEmpModal(false)}
+                aria-label="Tutup"
+              >
                 <X size={18} />
               </button>
             </div>
             <form onSubmit={saveEmployee}>
-              <div className="modal-body" style={{ display: 'grid', gap: 14 }}>
+              <div className="modal-body">
                 <div className="form-group">
                   <label className="form-label">Nama</label>
                   <input
@@ -1257,6 +1462,42 @@ function PayrollPageInner() {
                     />
                   </div>
                 )}
+                {empForm.payRateType === 'MONTHLY' && (
+                  <>
+                    <div
+                      style={{
+                        fontSize: '0.8125rem',
+                        fontWeight: 500,
+                        color: 'var(--text-secondary)',
+                        paddingTop: 4,
+                        borderTop: '1px solid var(--border)',
+                      }}
+                    >
+                      Tunjangan harian
+                      <span className="form-label-optional">opsional · × hari hadir</span>
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                      <div className="form-group">
+                        <label className="form-label">Transport / hari (Rp)</label>
+                        <CurrencyInput
+                          value={empForm.dailyTransportAllowance}
+                          onValueChange={(v) =>
+                            setEmpForm({ ...empForm, dailyTransportAllowance: v })
+                          }
+                        />
+                      </div>
+                      <div className="form-group">
+                        <label className="form-label">Makan / hari (Rp)</label>
+                        <CurrencyInput
+                          value={empForm.dailyMealAllowance}
+                          onValueChange={(v) =>
+                            setEmpForm({ ...empForm, dailyMealAllowance: v })
+                          }
+                        />
+                      </div>
+                    </div>
+                  </>
+                )}
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
                   <div className="form-group">
                     <label className="form-label">Telepon</label>
@@ -1279,7 +1520,9 @@ function PayrollPageInner() {
                   </div>
                 </div>
                 <div className="form-group">
-                  <label className="form-label">No. rekening (opsional)</label>
+                  <label className="form-label">
+                    No. rekening<span className="form-label-optional">opsional</span>
+                  </label>
                   <input
                     className="form-input"
                     value={empForm.bankAccount}
@@ -1312,27 +1555,40 @@ function PayrollPageInner() {
       {/* Pay modal */}
       {payModal && selectedRun && (
         <div className="modal-overlay" onClick={() => setPayModal(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 440 }}>
+          <div
+            className="modal-content"
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            style={{ maxWidth: 440 }}
+          >
             <div className="modal-header">
               <h2>Bayar Gaji · {formatPeriod(selectedRun.period)}</h2>
-              <button type="button" className="btn-ghost" onClick={() => setPayModal(false)}>
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => setPayModal(false)}
+                aria-label="Tutup"
+              >
                 <X size={18} />
               </button>
             </div>
             <form onSubmit={payRun}>
-              <div className="modal-body" style={{ display: 'grid', gap: 14 }}>
-                <div
-                  style={{
-                    padding: 12,
-                    background: 'var(--bg-secondary)',
-                    borderRadius: 8,
-                    fontSize: '0.875rem',
-                  }}
-                >
-                  Total yang dibayar:{' '}
-                  <strong className="currency">{formatCurrency(selectedRun.totalNet)}</strong>
-                  <div style={{ color: 'var(--text-secondary)', marginTop: 4 }}>
-                    Tiap karyawan menjadi 1 pengeluaran kategori Gaji Karyawan
+              <div className="modal-body">
+                <div className="form-group">
+                  <label className="form-label">Total yang dibayar</label>
+                  <div
+                    className="currency"
+                    style={{
+                      fontSize: '1.25rem',
+                      fontWeight: 700,
+                      letterSpacing: '-0.02em',
+                    }}
+                  >
+                    {formatCurrency(selectedRun.totalNet)}
+                  </div>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                    Tiap karyawan dicatat sebagai 1 pengeluaran kategori Gaji Karyawan
                   </div>
                 </div>
                 <div className="form-group">
@@ -1405,28 +1661,41 @@ function PayrollPageInner() {
       {/* Line editor modal */}
       {lineModal && (
         <div className="modal-overlay" onClick={() => setLineModal(null)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 520 }}>
+          <div
+            className="modal-content"
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            style={{ maxWidth: 520 }}
+          >
             <div className="modal-header">
               <h2>Edit gaji · {lineModal.employee.name}</h2>
-              <button type="button" className="btn-ghost" onClick={() => setLineModal(null)}>
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => setLineModal(null)}
+                aria-label="Tutup"
+              >
                 <X size={18} />
               </button>
             </div>
-            <div className="modal-body" style={{ display: 'grid', gap: 14 }}>
+            <div className="modal-body">
               <div className="form-group">
                 <label className="form-label">Upah pokok (earned)</label>
                 <CurrencyInput value={earnedDraft} onValueChange={setEarnedDraft} />
               </div>
-              <div>
+              <div className="form-group">
                 <div
                   style={{
                     display: 'flex',
                     justifyContent: 'space-between',
-                    marginBottom: 8,
                     alignItems: 'center',
+                    gap: 8,
                   }}
                 >
-                  <strong style={{ fontSize: '0.875rem' }}>Tunjangan & potongan</strong>
+                  <label className="form-label" style={{ margin: 0 }}>
+                    Tunjangan & potongan
+                  </label>
                   <button
                     type="button"
                     className="btn btn-secondary btn-sm"
@@ -1447,7 +1716,7 @@ function PayrollPageInner() {
                       display: 'grid',
                       gridTemplateColumns: '100px 1fr 110px 36px',
                       gap: 8,
-                      marginBottom: 8,
+                      alignItems: 'center',
                     }}
                   >
                     <select
@@ -1488,6 +1757,7 @@ function PayrollPageInner() {
                       className="btn-ghost"
                       style={{ color: 'var(--rose)' }}
                       onClick={() => setLineDrafts(lineDrafts.filter((_, i) => i !== idx))}
+                      aria-label="Hapus baris"
                     >
                       <Trash2 size={16} />
                     </button>
@@ -1510,7 +1780,7 @@ function PayrollPageInner() {
                 onClick={saveLines}
                 disabled={savingRun}
               >
-                <Save size={16} /> Simpan
+                <Save size={16} /> {savingRun ? 'Menyimpan…' : 'Simpan'}
               </button>
             </div>
           </div>

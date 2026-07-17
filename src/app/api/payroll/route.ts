@@ -130,6 +130,8 @@ export async function POST(req: Request) {
             status: r.status as AttendanceStatus,
             hoursWorked: r.hoursWorked,
           })),
+          dailyTransportAllowance: emp.dailyTransportAllowance,
+          dailyMealAllowance: emp.dailyMealAllowance,
         });
 
         await db.payrollItem.create({
