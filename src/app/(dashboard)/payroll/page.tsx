@@ -1,0 +1,1416 @@
+'use client';
+
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { useSession } from 'next-auth/react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import {
+  Plus,
+  Edit2,
+  Trash2,
+  X,
+  Users,
+  CalendarCheck,
+  Wallet,
+  Save,
+  Download,
+  CreditCard,
+  CheckCircle,
+  AlertTriangle,
+} from 'lucide-react';
+import { formatCurrency, formatPeriod, getCurrentPeriod } from '@/lib/utils';
+import CurrencyInput from '@/components/CurrencyInput';
+import UpgradePrompt from '@/components/UpgradePrompt';
+import { useGuardedFetch } from '@/components/TwoFactorSensitiveProvider';
+import {
+  attendanceStatusLabel,
+  payRateTypeLabel,
+  type AttendanceStatus,
+  type PayRateType,
+} from '@/lib/payroll';
+
+type PayrollTab = 'karyawan' | 'absensi' | 'gajian';
+
+interface Employee {
+  id: string;
+  name: string;
+  phone: string | null;
+  roleTitle: string | null;
+  payRateType: PayRateType | string;
+  rateAmount: number;
+  defaultHoursPerDay: number;
+  bankAccount: string | null;
+  status: 'ACTIVE' | 'INACTIVE' | string;
+  joinDate: string | null;
+  notes: string | null;
+}
+
+interface AttendanceRecord {
+  id: string;
+  employeeId: string;
+  date: string;
+  status: AttendanceStatus | string;
+  hoursWorked: number | null;
+  note: string | null;
+}
+
+interface Account {
+  id: string;
+  name: string;
+  type: string;
+  balance?: number;
+}
+
+interface AllocationPocket {
+  id: string;
+  name: string;
+  color: string;
+  accountId?: string | null;
+}
+
+interface PayrollLine {
+  id?: string;
+  kind: 'ALLOWANCE' | 'DEDUCTION' | string;
+  name: string;
+  amount: number;
+}
+
+interface PayrollItem {
+  id: string;
+  employeeId: string;
+  payRateType: string;
+  rateAmount: number;
+  attendanceDays: number;
+  absentDays: number;
+  hoursWorked: number;
+  earnedAmount: number;
+  grossAmount: number;
+  deductionTotal: number;
+  netAmount: number;
+  transactionId?: string | null;
+  employee: Employee;
+  lines: PayrollLine[];
+}
+
+interface PayrollRunSummary {
+  id: string;
+  period: string;
+  payDate: string;
+  status: 'DRAFT' | 'PAID' | 'CANCELED' | string;
+  itemCount: number;
+  totalNet: number;
+  totalGross: number;
+  account?: { id: string; name: string } | null;
+}
+
+interface PayrollRunDetail extends PayrollRunSummary {
+  items: PayrollItem[];
+  allocationCategory?: { id: string; name: string; color: string | null } | null;
+}
+
+const emptyEmployeeForm = {
+  id: '',
+  name: '',
+  phone: '',
+  roleTitle: '',
+  payRateType: 'MONTHLY' as PayRateType,
+  rateAmount: '',
+  defaultHoursPerDay: '8',
+  bankAccount: '',
+  status: 'ACTIVE',
+  joinDate: '',
+  notes: '',
+};
+
+const ATTENDANCE_CYCLE: AttendanceStatus[] = ['PRESENT', 'LATE', 'LEAVE', 'SICK', 'ABSENT'];
+
+function parseTab(value: string | null): PayrollTab {
+  if (value === 'absensi' || value === 'gajian' || value === 'karyawan') return value;
+  return 'karyawan';
+}
+
+function statusColor(status: string) {
+  switch (status) {
+    case 'PRESENT':
+      return { bg: 'rgba(16,185,129,0.2)', color: 'var(--emerald)' };
+    case 'LATE':
+      return { bg: 'rgba(245,158,11,0.2)', color: '#d97706' };
+    case 'LEAVE':
+      return { bg: 'rgba(59,130,246,0.18)', color: 'var(--blue)' };
+    case 'SICK':
+      return { bg: 'rgba(139,92,246,0.18)', color: '#8b5cf6' };
+    case 'ABSENT':
+      return { bg: 'rgba(244,63,94,0.18)', color: 'var(--rose)' };
+    default:
+      return { bg: 'var(--bg-secondary)', color: 'var(--text-muted)' };
+  }
+}
+
+function runStatusBadge(status: string) {
+  const map: Record<string, { label: string; bg: string; color: string }> = {
+    DRAFT: { label: 'Draft', bg: 'rgba(59,130,246,0.12)', color: 'var(--blue)' },
+    PAID: { label: 'Dibayar', bg: 'rgba(16,185,129,0.15)', color: 'var(--emerald)' },
+    CANCELED: { label: 'Dibatalkan', bg: 'rgba(107,114,128,0.15)', color: 'var(--text-muted)' },
+  };
+  const s = map[status] || map.DRAFT;
+  return (
+    <span className="badge" style={{ background: s.bg, color: s.color }}>
+      {s.label}
+    </span>
+  );
+}
+
+function rateAmountLabel(type: PayRateType | string) {
+  if (type === 'DAILY') return 'Upah harian (Rp)';
+  if (type === 'HOURLY') return 'Upah per jam (Rp)';
+  return 'Gaji bulanan (Rp)';
+}
+
+function PayrollPageInner() {
+  const guardedFetch = useGuardedFetch();
+  const { data: session, status: sessionStatus } = useSession();
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
+  const effectivePlan =
+    (session?.user as { effectivePlan?: string } | undefined)?.effectivePlan ?? 'FREE';
+  const companyName =
+    (session?.user as { companyName?: string } | undefined)?.companyName ?? null;
+  const canUsePayroll = effectivePlan === 'PRO' || effectivePlan === 'BUSINESS';
+
+  const [activeTab, setActiveTab] = useState<PayrollTab>(() => parseTab(searchParams.get('tab')));
+  const [employees, setEmployees] = useState<Employee[]>([]);
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [pockets, setPockets] = useState<AllocationPocket[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(
+    null
+  );
+
+  // Employee modal
+  const [empModal, setEmpModal] = useState(false);
+  const [empForm, setEmpForm] = useState(emptyEmployeeForm);
+  const [savingEmp, setSavingEmp] = useState(false);
+
+  // Attendance
+  const [attPeriod, setAttPeriod] = useState(getCurrentPeriod());
+  const [workingDays, setWorkingDays] = useState<string[]>([]);
+  const [attEmployees, setAttEmployees] = useState<Employee[]>([]);
+  const [records, setRecords] = useState<AttendanceRecord[]>([]);
+  const [attLoading, setAttLoading] = useState(false);
+
+  // Payroll
+  const [runs, setRuns] = useState<PayrollRunSummary[]>([]);
+  const [selectedRun, setSelectedRun] = useState<PayrollRunDetail | null>(null);
+  const [genPeriod, setGenPeriod] = useState(getCurrentPeriod());
+  const [payModal, setPayModal] = useState(false);
+  const [payForm, setPayForm] = useState({
+    accountId: '',
+    allocationCategoryId: '',
+    payDate: new Date().toISOString().slice(0, 10),
+  });
+  const [lineModal, setLineModal] = useState<PayrollItem | null>(null);
+  const [lineDrafts, setLineDrafts] = useState<PayrollLine[]>([]);
+  const [earnedDraft, setEarnedDraft] = useState('');
+  const [savingRun, setSavingRun] = useState(false);
+
+  const showFeedback = (type: 'success' | 'error', message: string) => {
+    setFeedback({ type, message });
+    window.setTimeout(() => setFeedback(null), 4000);
+  };
+
+  useEffect(() => {
+    setActiveTab(parseTab(searchParams.get('tab')));
+  }, [searchParams]);
+
+  const switchTab = (tab: PayrollTab) => {
+    setActiveTab(tab);
+    const params = new URLSearchParams(searchParams.toString());
+    if (tab === 'karyawan') params.delete('tab');
+    else params.set('tab', tab);
+    const q = params.toString();
+    router.replace(q ? `${pathname}?${q}` : pathname, { scroll: false });
+  };
+
+  const pocketsForAccount = (accountId: string) =>
+    pockets.filter((p) => p.accountId === accountId);
+
+  const autoPocketId = (accountId: string) => {
+    const linked = pocketsForAccount(accountId);
+    return linked.length === 1 ? linked[0].id : '';
+  };
+
+  const fetchEmployees = useCallback(async () => {
+    const res = await fetch('/api/employees');
+    const data = await res.json().catch(() => null);
+    if (!res.ok) throw new Error(data?.error || 'Gagal memuat karyawan');
+    setEmployees(data.employees || []);
+  }, []);
+
+  const fetchRuns = useCallback(async () => {
+    const res = await fetch('/api/payroll');
+    const data = await res.json().catch(() => null);
+    if (!res.ok) throw new Error(data?.error || 'Gagal memuat gajian');
+    setRuns(data.runs || []);
+  }, []);
+
+  const fetchAttendance = useCallback(async (period: string) => {
+    setAttLoading(true);
+    try {
+      const res = await fetch(`/api/attendance?period=${period}`);
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error || 'Gagal memuat absensi');
+      setWorkingDays(data.workingDays || []);
+      setAttEmployees(data.employees || []);
+      setRecords(data.records || []);
+    } finally {
+      setAttLoading(false);
+    }
+  }, []);
+
+  const fetchMeta = useCallback(async () => {
+    const [accRes, pocketRes] = await Promise.all([
+      fetch('/api/accounts'),
+      fetch('/api/allocation-categories'),
+    ]);
+    if (accRes.ok) {
+      const accData = await accRes.json();
+      setAccounts(Array.isArray(accData) ? accData : accData.accounts || []);
+    }
+    if (pocketRes.ok) {
+      const p = await pocketRes.json();
+      setPockets(Array.isArray(p) ? p : p.categories || p.allocationCategories || []);
+    }
+  }, []);
+
+  const fetchAll = useCallback(async () => {
+    setIsLoading(true);
+    try {
+      await Promise.all([fetchEmployees(), fetchRuns(), fetchMeta(), fetchAttendance(attPeriod)]);
+    } catch (err) {
+      showFeedback('error', err instanceof Error ? err.message : 'Gagal memuat data');
+    } finally {
+      setIsLoading(false);
+    }
+  }, [fetchEmployees, fetchRuns, fetchMeta, fetchAttendance, attPeriod]);
+
+  useEffect(() => {
+    if (sessionStatus === 'loading') return;
+    if (!canUsePayroll) {
+      setIsLoading(false);
+      return;
+    }
+    fetchAll();
+  }, [sessionStatus, canUsePayroll, fetchAll]);
+
+  useEffect(() => {
+    if (!canUsePayroll || activeTab !== 'absensi') return;
+    fetchAttendance(attPeriod).catch((err) =>
+      showFeedback('error', err instanceof Error ? err.message : 'Gagal memuat absensi')
+    );
+  }, [attPeriod, activeTab, canUsePayroll, fetchAttendance]);
+
+  const recordMap = useMemo(() => {
+    const map = new Map<string, AttendanceRecord>();
+    for (const r of records) {
+      map.set(`${r.employeeId}:${r.date}`, r);
+    }
+    return map;
+  }, [records]);
+
+  const openEmpModal = (emp?: Employee) => {
+    if (emp) {
+      setEmpForm({
+        id: emp.id,
+        name: emp.name,
+        phone: emp.phone || '',
+        roleTitle: emp.roleTitle || '',
+        payRateType: (emp.payRateType as PayRateType) || 'MONTHLY',
+        rateAmount: String(emp.rateAmount ?? 0),
+        defaultHoursPerDay: String(emp.defaultHoursPerDay ?? 8),
+        bankAccount: emp.bankAccount || '',
+        status: emp.status || 'ACTIVE',
+        joinDate: emp.joinDate ? emp.joinDate.slice(0, 10) : '',
+        notes: emp.notes || '',
+      });
+    } else {
+      setEmpForm(emptyEmployeeForm);
+    }
+    setEmpModal(true);
+  };
+
+  const saveEmployee = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingEmp(true);
+    try {
+      const payload = {
+        name: empForm.name,
+        phone: empForm.phone,
+        roleTitle: empForm.roleTitle,
+        payRateType: empForm.payRateType,
+        rateAmount: Number(empForm.rateAmount) || 0,
+        defaultHoursPerDay: Number(empForm.defaultHoursPerDay) || 8,
+        bankAccount: empForm.bankAccount,
+        status: empForm.status,
+        joinDate: empForm.joinDate || null,
+        notes: empForm.notes,
+      };
+      const isEdit = !!empForm.id;
+      const res = await fetch(isEdit ? `/api/employees/${empForm.id}` : '/api/employees', {
+        method: isEdit ? 'PUT' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error || 'Gagal menyimpan');
+      setEmpModal(false);
+      showFeedback('success', isEdit ? 'Karyawan diperbarui' : 'Karyawan ditambahkan');
+      await fetchEmployees();
+      if (activeTab === 'absensi') await fetchAttendance(attPeriod);
+    } catch (err) {
+      showFeedback('error', err instanceof Error ? err.message : 'Gagal menyimpan');
+    } finally {
+      setSavingEmp(false);
+    }
+  };
+
+  const deleteEmployee = async (id: string) => {
+    if (!confirm('Hapus / nonaktifkan karyawan ini?')) return;
+    const res = await guardedFetch(`/api/employees/${id}`, { method: 'DELETE' });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      showFeedback('error', data?.error || 'Gagal menghapus');
+      return;
+    }
+    showFeedback('success', data?.message || 'Karyawan dihapus');
+    await fetchEmployees();
+  };
+
+  const upsertAttendance = async (
+    employeeId: string,
+    date: string,
+    status: AttendanceStatus,
+    hoursWorked?: number | null
+  ) => {
+    const res = await fetch('/api/attendance', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ employeeId, date, status, hoursWorked }),
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      showFeedback('error', data?.error || 'Gagal menyimpan absensi');
+      return;
+    }
+    const updated = data.records?.[0] as AttendanceRecord | undefined;
+    if (!updated) return;
+    setRecords((prev) => {
+      const rest = prev.filter((r) => !(r.employeeId === employeeId && r.date === date));
+      return [...rest, updated];
+    });
+  };
+
+  const cycleAttendance = async (emp: Employee, date: string) => {
+    const current = recordMap.get(`${emp.id}:${date}`);
+    const idx = current ? ATTENDANCE_CYCLE.indexOf(current.status as AttendanceStatus) : -1;
+    const next = ATTENDANCE_CYCLE[(idx + 1) % ATTENDANCE_CYCLE.length];
+    const hours =
+      emp.payRateType === 'HOURLY' && (next === 'PRESENT' || next === 'LATE')
+        ? current?.hoursWorked ?? emp.defaultHoursPerDay
+        : null;
+    await upsertAttendance(emp.id, date, next, hours);
+  };
+
+  const markAllPresent = async (date: string) => {
+    const items = attEmployees.map((emp) => ({
+      employeeId: emp.id,
+      date,
+      status: 'PRESENT' as const,
+      hoursWorked: emp.payRateType === 'HOURLY' ? emp.defaultHoursPerDay : null,
+    }));
+    const res = await fetch('/api/attendance', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items }),
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      showFeedback('error', data?.error || 'Gagal menandai hadir');
+      return;
+    }
+    setRecords((prev) => {
+      const rest = prev.filter((r) => r.date !== date);
+      return [...rest, ...(data.records || [])];
+    });
+    showFeedback('success', `Semua karyawan ditandai hadir (${date.slice(8)})`);
+  };
+
+  const setHours = async (emp: Employee, date: string, hours: number) => {
+    const current = recordMap.get(`${emp.id}:${date}`);
+    const status = (current?.status as AttendanceStatus) || 'PRESENT';
+    await upsertAttendance(emp.id, date, status, hours);
+  };
+
+  const generateRun = async () => {
+    setSavingRun(true);
+    try {
+      const res = await fetch('/api/payroll', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          period: genPeriod,
+          payDate: `${genPeriod}-28`,
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        if (res.status === 409 && data?.runId) {
+          await openRun(data.runId);
+          showFeedback('error', data.error);
+          return;
+        }
+        throw new Error(data?.error || 'Gagal membuat gajian');
+      }
+      showFeedback('success', `Draft gajian ${formatPeriod(genPeriod)} dibuat`);
+      await fetchRuns();
+      setSelectedRun(data);
+    } catch (err) {
+      showFeedback('error', err instanceof Error ? err.message : 'Gagal membuat gajian');
+    } finally {
+      setSavingRun(false);
+    }
+  };
+
+  const openRun = async (id: string) => {
+    const res = await fetch(`/api/payroll/${id}`);
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      showFeedback('error', data?.error || 'Gagal memuat detail');
+      return;
+    }
+    setSelectedRun(data);
+  };
+
+  const deleteRun = async (id: string, status: string) => {
+    const msg =
+      status === 'PAID'
+        ? 'Batalkan gajian yang sudah dibayar? Transaksi pengeluaran terkait akan dihapus.'
+        : 'Hapus draft gajian ini?';
+    if (!confirm(msg)) return;
+    const res = await guardedFetch(`/api/payroll/${id}`, { method: 'DELETE' });
+    const data = await res.json().catch(() => null);
+    if (!res.ok) {
+      showFeedback('error', data?.error || 'Gagal menghapus');
+      return;
+    }
+    setSelectedRun(null);
+    showFeedback('success', status === 'PAID' ? 'Gajian dibatalkan' : 'Draft dihapus');
+    await fetchRuns();
+  };
+
+  const openLineEditor = (item: PayrollItem) => {
+    setLineModal(item);
+    setLineDrafts(item.lines.map((l) => ({ ...l })));
+    setEarnedDraft(String(item.earnedAmount));
+  };
+
+  const saveLines = async () => {
+    if (!selectedRun || !lineModal) return;
+    setSavingRun(true);
+    try {
+      const res = await fetch(`/api/payroll/${selectedRun.id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          items: [
+            {
+              id: lineModal.id,
+              earnedAmount: Number(earnedDraft) || 0,
+              lines: lineDrafts,
+            },
+          ],
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error || 'Gagal menyimpan');
+      setSelectedRun(data);
+      setLineModal(null);
+      showFeedback('success', 'Item gaji diperbarui');
+      await fetchRuns();
+    } catch (err) {
+      showFeedback('error', err instanceof Error ? err.message : 'Gagal menyimpan');
+    } finally {
+      setSavingRun(false);
+    }
+  };
+
+  const payRun = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedRun) return;
+    setSavingRun(true);
+    try {
+      const res = await guardedFetch(`/api/payroll/${selectedRun.id}/pay`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payForm),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error || 'Gagal membayar gaji');
+      setSelectedRun(data);
+      setPayModal(false);
+      showFeedback('success', 'Gaji berhasil dibayar dan dicatat sebagai pengeluaran');
+      await fetchRuns();
+    } catch (err) {
+      showFeedback('error', err instanceof Error ? err.message : 'Gagal membayar');
+    } finally {
+      setSavingRun(false);
+    }
+  };
+
+  const downloadPayslip = async (item: PayrollItem) => {
+    if (!selectedRun) return;
+    const { exportPayslipPdf } = await import('@/lib/payroll-payslip');
+    exportPayslipPdf({
+      companyName,
+      employeeName: item.employee.name,
+      roleTitle: item.employee.roleTitle,
+      period: selectedRun.period,
+      payDate: selectedRun.payDate,
+      payRateType: item.payRateType,
+      rateAmount: item.rateAmount,
+      attendanceDays: item.attendanceDays,
+      absentDays: item.absentDays,
+      hoursWorked: item.hoursWorked,
+      earnedAmount: item.earnedAmount,
+      lines: item.lines,
+      grossAmount: item.grossAmount,
+      deductionTotal: item.deductionTotal,
+      netAmount: item.netAmount,
+      status: selectedRun.status,
+    });
+  };
+
+  if (sessionStatus === 'loading' || isLoading) {
+    return <div className="page-subtitle">Memuat…</div>;
+  }
+
+  if (!canUsePayroll) {
+    return (
+      <div>
+        <div className="page-header">
+          <div>
+            <h1 className="page-title">Gaji Karyawan</h1>
+            <p className="page-subtitle">Kelola karyawan, absensi, dan slip gaji</p>
+          </div>
+        </div>
+        <UpgradePrompt message="Fitur gaji karyawan tersedia di plan Pro dan Business." />
+      </div>
+    );
+  }
+
+  const dayHeaders = workingDays;
+
+  return (
+    <div>
+      <div className="page-header">
+        <div>
+          <h1 className="page-title">Gaji Karyawan</h1>
+          <p className="page-subtitle">Karyawan, absensi, gajian bulanan, dan slip gaji</p>
+        </div>
+      </div>
+
+      {feedback && (
+        <div
+          className={`alert ${feedback.type === 'success' ? 'alert-success' : 'alert-danger'}`}
+          style={{ marginBottom: 16 }}
+        >
+          {feedback.type === 'success' ? <CheckCircle size={18} /> : <AlertTriangle size={18} />}
+          <span>{feedback.message}</span>
+        </div>
+      )}
+
+      <div className="tabs" style={{ marginBottom: 24 }}>
+        <button
+          type="button"
+          className={`tab ${activeTab === 'karyawan' ? 'active' : ''}`}
+          onClick={() => switchTab('karyawan')}
+        >
+          <Users size={16} style={{ marginRight: 6 }} /> Karyawan
+        </button>
+        <button
+          type="button"
+          className={`tab ${activeTab === 'absensi' ? 'active' : ''}`}
+          onClick={() => switchTab('absensi')}
+        >
+          <CalendarCheck size={16} style={{ marginRight: 6 }} /> Absensi
+        </button>
+        <button
+          type="button"
+          className={`tab ${activeTab === 'gajian' ? 'active' : ''}`}
+          onClick={() => switchTab('gajian')}
+        >
+          <Wallet size={16} style={{ marginRight: 6 }} /> Gajian
+        </button>
+      </div>
+
+      {activeTab === 'karyawan' && (
+        <div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 16 }}>
+            <button type="button" className="btn btn-primary" onClick={() => openEmpModal()}>
+              <Plus size={18} /> Tambah Karyawan
+            </button>
+          </div>
+          <div className="glass-card" style={{ overflowX: 'auto' }}>
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Nama</th>
+                  <th>Jabatan</th>
+                  <th>Rate</th>
+                  <th>Nominal</th>
+                  <th>Status</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {employees.map((emp) => (
+                  <tr key={emp.id}>
+                    <td>
+                      <div style={{ fontWeight: 600 }}>{emp.name}</div>
+                      {emp.phone && (
+                        <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                          {emp.phone}
+                        </div>
+                      )}
+                    </td>
+                    <td>{emp.roleTitle || '—'}</td>
+                    <td>{payRateTypeLabel(emp.payRateType)}</td>
+                    <td className="currency">{formatCurrency(emp.rateAmount)}</td>
+                    <td>
+                      <span
+                        className="badge"
+                        style={{
+                          background:
+                            emp.status === 'ACTIVE'
+                              ? 'rgba(16,185,129,0.15)'
+                              : 'rgba(107,114,128,0.15)',
+                          color:
+                            emp.status === 'ACTIVE' ? 'var(--emerald)' : 'var(--text-muted)',
+                        }}
+                      >
+                        {emp.status === 'ACTIVE' ? 'Aktif' : 'Nonaktif'}
+                      </span>
+                    </td>
+                    <td style={{ whiteSpace: 'nowrap' }}>
+                      <button type="button" className="btn-ghost" onClick={() => openEmpModal(emp)}>
+                        <Edit2 size={16} />
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-ghost"
+                        style={{ color: 'var(--rose)' }}
+                        onClick={() => deleteEmployee(emp.id)}
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+                {employees.length === 0 && (
+                  <tr>
+                    <td colSpan={6}>
+                      <div className="empty-state" style={{ padding: 32 }}>
+                        Belum ada karyawan. Tambah karyawan untuk mulai absensi & gajian.
+                      </div>
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'absensi' && (
+        <div>
+          <div
+            style={{
+              display: 'flex',
+              gap: 12,
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              marginBottom: 16,
+              justifyContent: 'space-between',
+            }}
+          >
+            <input
+              type="month"
+              className="form-input"
+              value={attPeriod}
+              onChange={(e) => setAttPeriod(e.target.value)}
+              style={{ maxWidth: 180 }}
+            />
+            <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+              Klik sel untuk ganti status · H = Hadir, T = Telat, I = Izin, S = Sakit, A = Absen
+            </div>
+          </div>
+
+          {attLoading ? (
+            <div className="page-subtitle">Memuat absensi…</div>
+          ) : attEmployees.length === 0 ? (
+            <div className="empty-state glass-card" style={{ padding: 40 }}>
+              Belum ada karyawan aktif.
+            </div>
+          ) : (
+            <div className="glass-card" style={{ overflowX: 'auto' }}>
+              <table className="data-table" style={{ minWidth: 600 + dayHeaders.length * 42 }}>
+                <thead>
+                  <tr>
+                    <th style={{ position: 'sticky', left: 0, background: 'var(--bg-secondary)', zIndex: 1 }}>
+                      Karyawan
+                    </th>
+                    {dayHeaders.map((d) => (
+                      <th key={d} style={{ textAlign: 'center', minWidth: 42, padding: '8px 4px' }}>
+                        <button
+                          type="button"
+                          className="btn-ghost"
+                          style={{ fontSize: '0.75rem', padding: 2 }}
+                          title="Tandai semua hadir"
+                          onClick={() => markAllPresent(d)}
+                        >
+                          {d.slice(8)}
+                        </button>
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {attEmployees.map((emp) => (
+                    <tr key={emp.id}>
+                      <td
+                        style={{
+                          position: 'sticky',
+                          left: 0,
+                          background: 'var(--bg-card, var(--bg-secondary))',
+                          zIndex: 1,
+                          minWidth: 140,
+                        }}
+                      >
+                        <div style={{ fontWeight: 600, fontSize: '0.85rem' }}>{emp.name}</div>
+                        <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                          {payRateTypeLabel(emp.payRateType)}
+                        </div>
+                      </td>
+                      {dayHeaders.map((d) => {
+                        const rec = recordMap.get(`${emp.id}:${d}`);
+                        const st = rec?.status || '';
+                        const colors = statusColor(st);
+                        const short =
+                          st === 'PRESENT'
+                            ? 'H'
+                            : st === 'LATE'
+                              ? 'T'
+                              : st === 'LEAVE'
+                                ? 'I'
+                                : st === 'SICK'
+                                  ? 'S'
+                                  : st === 'ABSENT'
+                                    ? 'A'
+                                    : '·';
+                        return (
+                          <td key={d} style={{ textAlign: 'center', padding: 4 }}>
+                            <button
+                              type="button"
+                              onClick={() => cycleAttendance(emp, d)}
+                              title={st ? attendanceStatusLabel(st) : 'Belum diisi'}
+                              style={{
+                                width: 34,
+                                height: 34,
+                                borderRadius: 8,
+                                border: '1px solid var(--border)',
+                                background: st ? colors.bg : 'transparent',
+                                color: st ? colors.color : 'var(--text-muted)',
+                                fontWeight: 700,
+                                fontSize: '0.75rem',
+                                cursor: 'pointer',
+                              }}
+                            >
+                              {short}
+                            </button>
+                            {emp.payRateType === 'HOURLY' &&
+                              (st === 'PRESENT' || st === 'LATE') && (
+                                <input
+                                  type="number"
+                                  min={0}
+                                  max={24}
+                                  step={0.5}
+                                  className="form-input"
+                                  style={{
+                                    width: 42,
+                                    marginTop: 4,
+                                    padding: '2px 4px',
+                                    fontSize: '0.65rem',
+                                  }}
+                                  value={rec?.hoursWorked ?? emp.defaultHoursPerDay}
+                                  onChange={(e) =>
+                                    setHours(emp, d, Number(e.target.value) || 0)
+                                  }
+                                  title="Jam kerja"
+                                />
+                              )}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeTab === 'gajian' && (
+        <div>
+          <div
+            style={{
+              display: 'flex',
+              gap: 12,
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              marginBottom: 16,
+            }}
+          >
+            <input
+              type="month"
+              className="form-input"
+              value={genPeriod}
+              onChange={(e) => setGenPeriod(e.target.value)}
+              style={{ maxWidth: 180 }}
+            />
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={generateRun}
+              disabled={savingRun}
+            >
+              <Plus size={18} /> Buat Draft Gajian
+            </button>
+          </div>
+
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
+              gap: 16,
+            }}
+          >
+            <div className="glass-card" style={{ padding: 0, overflow: 'hidden' }}>
+              <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--border)' }}>
+                <strong>Periode</strong>
+              </div>
+              {runs.length === 0 && (
+                <div className="empty-state" style={{ padding: 24 }}>
+                  Belum ada gajian
+                </div>
+              )}
+              {runs.map((run) => (
+                <button
+                  key={run.id}
+                  type="button"
+                  onClick={() => openRun(run.id)}
+                  style={{
+                    display: 'block',
+                    width: '100%',
+                    textAlign: 'left',
+                    padding: '12px 16px',
+                    border: 'none',
+                    borderBottom: '1px solid var(--border)',
+                    background:
+                      selectedRun?.id === run.id ? 'var(--bg-secondary)' : 'transparent',
+                    cursor: 'pointer',
+                    color: 'inherit',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                    <span style={{ fontWeight: 600 }}>{formatPeriod(run.period)}</span>
+                    {runStatusBadge(run.status)}
+                  </div>
+                  <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: 4 }}>
+                    {run.itemCount} karyawan · {formatCurrency(run.totalNet)}
+                  </div>
+                </button>
+              ))}
+            </div>
+
+            <div className="glass-card">
+              {!selectedRun ? (
+                <div className="empty-state" style={{ padding: 40 }}>
+                  Pilih periode gajian atau buat draft baru
+                </div>
+              ) : (
+                <>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      gap: 12,
+                      flexWrap: 'wrap',
+                      marginBottom: 16,
+                    }}
+                  >
+                    <div>
+                      <h3 style={{ margin: 0 }}>{formatPeriod(selectedRun.period)}</h3>
+                      <div style={{ marginTop: 6 }}>{runStatusBadge(selectedRun.status)}</div>
+                      <div
+                        style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: 8 }}
+                      >
+                        Total netto: <strong className="currency">{formatCurrency(selectedRun.totalNet)}</strong>
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      {selectedRun.status === 'DRAFT' && (
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          onClick={() => {
+                            setPayForm({
+                              accountId: accounts[0]?.id || '',
+                              allocationCategoryId: accounts[0]
+                                ? autoPocketId(accounts[0].id)
+                                : '',
+                              payDate: selectedRun.payDate
+                                ? selectedRun.payDate.slice(0, 10)
+                                : new Date().toISOString().slice(0, 10),
+                            });
+                            setPayModal(true);
+                          }}
+                        >
+                          <CreditCard size={16} /> Bayar
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        style={{ color: 'var(--rose)' }}
+                        onClick={() => deleteRun(selectedRun.id, selectedRun.status)}
+                      >
+                        <Trash2 size={16} />{' '}
+                        {selectedRun.status === 'PAID' ? 'Batalkan' : 'Hapus'}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div style={{ overflowX: 'auto' }}>
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Karyawan</th>
+                          <th>Rate</th>
+                          <th>Unit</th>
+                          <th>Earned</th>
+                          <th>Netto</th>
+                          <th />
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {selectedRun.items.map((item) => (
+                          <tr key={item.id}>
+                            <td>
+                              <div style={{ fontWeight: 600 }}>{item.employee.name}</div>
+                              <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                                {item.employee.roleTitle || '—'}
+                              </div>
+                            </td>
+                            <td>
+                              {payRateTypeLabel(item.payRateType)}
+                              <div style={{ fontSize: '0.75rem' }} className="currency">
+                                {formatCurrency(item.rateAmount)}
+                              </div>
+                            </td>
+                            <td style={{ fontSize: '0.8rem' }}>
+                              {item.payRateType === 'HOURLY'
+                                ? `${item.hoursWorked} jam`
+                                : `${item.attendanceDays} hari`}
+                              {item.absentDays > 0 && (
+                                <div style={{ color: 'var(--rose)' }}>
+                                  Absen {item.absentDays}
+                                </div>
+                              )}
+                            </td>
+                            <td className="currency">{formatCurrency(item.earnedAmount)}</td>
+                            <td className="currency" style={{ fontWeight: 700 }}>
+                              {formatCurrency(item.netAmount)}
+                            </td>
+                            <td style={{ whiteSpace: 'nowrap' }}>
+                              {selectedRun.status === 'DRAFT' && (
+                                <button
+                                  type="button"
+                                  className="btn-ghost"
+                                  onClick={() => openLineEditor(item)}
+                                  title="Edit tunjangan/potongan"
+                                >
+                                  <Edit2 size={16} />
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                className="btn-ghost"
+                                onClick={() => downloadPayslip(item)}
+                                title="Unduh slip gaji"
+                              >
+                                <Download size={16} />
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Employee modal */}
+      {empModal && (
+        <div className="modal-overlay" onClick={() => setEmpModal(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 520 }}>
+            <div className="modal-header">
+              <h2>{empForm.id ? 'Edit Karyawan' : 'Tambah Karyawan'}</h2>
+              <button type="button" className="btn-ghost" onClick={() => setEmpModal(false)}>
+                <X size={18} />
+              </button>
+            </div>
+            <form onSubmit={saveEmployee}>
+              <div className="modal-body" style={{ display: 'grid', gap: 14 }}>
+                <div className="form-group">
+                  <label className="form-label">Nama</label>
+                  <input
+                    className="form-input"
+                    required
+                    value={empForm.name}
+                    onChange={(e) => setEmpForm({ ...empForm, name: e.target.value })}
+                  />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Jabatan</label>
+                  <input
+                    className="form-input"
+                    value={empForm.roleTitle}
+                    onChange={(e) => setEmpForm({ ...empForm, roleTitle: e.target.value })}
+                  />
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                  <div className="form-group">
+                    <label className="form-label">Tipe rate</label>
+                    <select
+                      className="form-input"
+                      value={empForm.payRateType}
+                      onChange={(e) =>
+                        setEmpForm({
+                          ...empForm,
+                          payRateType: e.target.value as PayRateType,
+                        })
+                      }
+                    >
+                      <option value="MONTHLY">Bulanan</option>
+                      <option value="DAILY">Harian</option>
+                      <option value="HOURLY">Per jam</option>
+                    </select>
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">{rateAmountLabel(empForm.payRateType)}</label>
+                    <CurrencyInput
+                      value={empForm.rateAmount}
+                      onValueChange={(v) => setEmpForm({ ...empForm, rateAmount: v })}
+                    />
+                  </div>
+                </div>
+                {empForm.payRateType === 'HOURLY' && (
+                  <div className="form-group">
+                    <label className="form-label">Jam default / hari</label>
+                    <input
+                      type="number"
+                      className="form-input"
+                      min={1}
+                      max={24}
+                      step={0.5}
+                      value={empForm.defaultHoursPerDay}
+                      onChange={(e) =>
+                        setEmpForm({ ...empForm, defaultHoursPerDay: e.target.value })
+                      }
+                    />
+                  </div>
+                )}
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                  <div className="form-group">
+                    <label className="form-label">Telepon</label>
+                    <input
+                      className="form-input"
+                      value={empForm.phone}
+                      onChange={(e) => setEmpForm({ ...empForm, phone: e.target.value })}
+                    />
+                  </div>
+                  <div className="form-group">
+                    <label className="form-label">Status</label>
+                    <select
+                      className="form-input"
+                      value={empForm.status}
+                      onChange={(e) => setEmpForm({ ...empForm, status: e.target.value })}
+                    >
+                      <option value="ACTIVE">Aktif</option>
+                      <option value="INACTIVE">Nonaktif</option>
+                    </select>
+                  </div>
+                </div>
+                <div className="form-group">
+                  <label className="form-label">No. rekening (opsional)</label>
+                  <input
+                    className="form-input"
+                    value={empForm.bankAccount}
+                    onChange={(e) => setEmpForm({ ...empForm, bankAccount: e.target.value })}
+                  />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Catatan</label>
+                  <textarea
+                    className="form-input"
+                    rows={2}
+                    value={empForm.notes}
+                    onChange={(e) => setEmpForm({ ...empForm, notes: e.target.value })}
+                  />
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button type="button" className="btn btn-secondary" onClick={() => setEmpModal(false)}>
+                  Batal
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={savingEmp}>
+                  <Save size={16} /> {savingEmp ? 'Menyimpan…' : 'Simpan'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Pay modal */}
+      {payModal && selectedRun && (
+        <div className="modal-overlay" onClick={() => setPayModal(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 440 }}>
+            <div className="modal-header">
+              <h2>Bayar Gaji · {formatPeriod(selectedRun.period)}</h2>
+              <button type="button" className="btn-ghost" onClick={() => setPayModal(false)}>
+                <X size={18} />
+              </button>
+            </div>
+            <form onSubmit={payRun}>
+              <div className="modal-body" style={{ display: 'grid', gap: 14 }}>
+                <div
+                  style={{
+                    padding: 12,
+                    background: 'var(--bg-secondary)',
+                    borderRadius: 8,
+                    fontSize: '0.875rem',
+                  }}
+                >
+                  Total yang dibayar:{' '}
+                  <strong className="currency">{formatCurrency(selectedRun.totalNet)}</strong>
+                  <div style={{ color: 'var(--text-secondary)', marginTop: 4 }}>
+                    Tiap karyawan menjadi 1 pengeluaran kategori Gaji Karyawan
+                  </div>
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Tanggal bayar</label>
+                  <input
+                    type="date"
+                    className="form-input"
+                    required
+                    value={payForm.payDate}
+                    onChange={(e) => setPayForm({ ...payForm, payDate: e.target.value })}
+                  />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Rekening sumber</label>
+                  <select
+                    className="form-input"
+                    required
+                    value={payForm.accountId}
+                    onChange={(e) => {
+                      const accountId = e.target.value;
+                      setPayForm({
+                        ...payForm,
+                        accountId,
+                        allocationCategoryId: autoPocketId(accountId),
+                      });
+                    }}
+                  >
+                    <option value="">Pilih rekening</option>
+                    {accounts.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {pocketsForAccount(payForm.accountId).length > 1 && (
+                  <div className="form-group">
+                    <label className="form-label">Kantong sumber</label>
+                    <select
+                      className="form-input"
+                      required
+                      value={payForm.allocationCategoryId}
+                      onChange={(e) =>
+                        setPayForm({ ...payForm, allocationCategoryId: e.target.value })
+                      }
+                    >
+                      <option value="">Pilih kantong</option>
+                      {pocketsForAccount(payForm.accountId).map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+              <div className="modal-footer">
+                <button type="button" className="btn btn-secondary" onClick={() => setPayModal(false)}>
+                  Batal
+                </button>
+                <button type="submit" className="btn btn-primary" disabled={savingRun}>
+                  <CreditCard size={16} /> {savingRun ? 'Memproses…' : 'Bayar sekarang'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Line editor modal */}
+      {lineModal && (
+        <div className="modal-overlay" onClick={() => setLineModal(null)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 520 }}>
+            <div className="modal-header">
+              <h2>Edit gaji · {lineModal.employee.name}</h2>
+              <button type="button" className="btn-ghost" onClick={() => setLineModal(null)}>
+                <X size={18} />
+              </button>
+            </div>
+            <div className="modal-body" style={{ display: 'grid', gap: 14 }}>
+              <div className="form-group">
+                <label className="form-label">Upah pokok (earned)</label>
+                <CurrencyInput value={earnedDraft} onValueChange={setEarnedDraft} />
+              </div>
+              <div>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    marginBottom: 8,
+                    alignItems: 'center',
+                  }}
+                >
+                  <strong style={{ fontSize: '0.875rem' }}>Tunjangan & potongan</strong>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() =>
+                      setLineDrafts([
+                        ...lineDrafts,
+                        { kind: 'ALLOWANCE', name: '', amount: 0 },
+                      ])
+                    }
+                  >
+                    <Plus size={14} /> Baris
+                  </button>
+                </div>
+                {lineDrafts.map((line, idx) => (
+                  <div
+                    key={idx}
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: '100px 1fr 110px 36px',
+                      gap: 8,
+                      marginBottom: 8,
+                    }}
+                  >
+                    <select
+                      className="form-input"
+                      value={line.kind}
+                      onChange={(e) => {
+                        const next = [...lineDrafts];
+                        next[idx] = {
+                          ...next[idx],
+                          kind: e.target.value as 'ALLOWANCE' | 'DEDUCTION',
+                        };
+                        setLineDrafts(next);
+                      }}
+                    >
+                      <option value="ALLOWANCE">Tunjangan</option>
+                      <option value="DEDUCTION">Potongan</option>
+                    </select>
+                    <input
+                      className="form-input"
+                      placeholder="Nama (BPJS, Bonus…)"
+                      value={line.name}
+                      onChange={(e) => {
+                        const next = [...lineDrafts];
+                        next[idx] = { ...next[idx], name: e.target.value };
+                        setLineDrafts(next);
+                      }}
+                    />
+                    <CurrencyInput
+                      value={String(line.amount || '')}
+                      onValueChange={(v) => {
+                        const next = [...lineDrafts];
+                        next[idx] = { ...next[idx], amount: Number(v) || 0 };
+                        setLineDrafts(next);
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="btn-ghost"
+                      style={{ color: 'var(--rose)' }}
+                      onClick={() => setLineDrafts(lineDrafts.filter((_, i) => i !== idx))}
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  </div>
+                ))}
+                {lineDrafts.length === 0 && (
+                  <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                    Belum ada baris tambahan
+                  </div>
+                )}
+              </div>
+            </div>
+            <div className="modal-footer">
+              <button type="button" className="btn btn-secondary" onClick={() => setLineModal(null)}>
+                Batal
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={saveLines}
+                disabled={savingRun}
+              >
+                <Save size={16} /> Simpan
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default function PayrollPage() {
+  return (
+    <Suspense fallback={<div className="page-subtitle">Memuat…</div>}>
+      <PayrollPageInner />
+    </Suspense>
+  );
+}

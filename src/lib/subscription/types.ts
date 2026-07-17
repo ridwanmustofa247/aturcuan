@@ -12,7 +12,8 @@ export type SubscriptionFeature =
   | 'export_reports'
   | 'business_account_type'
   | 'company_branding'
-  | 'debts';
+  | 'debts'
+  | 'payroll';
 
 export type SubscriptionResource =
   | 'transactions_monthly'

@@ -72,6 +72,10 @@ model Company {
   contacts             Contact[]
   debts                Debt[]
   debtPayments         DebtPayment[]
+  employees            Employee[]
+  attendanceRecords    AttendanceRecord[]
+  payrollRuns          PayrollRun[]
+  payrollItems         PayrollItem[]
   whatsappLinks        WhatsAppLink[]
   whatsappSessions     WhatsAppSession[]
 }
@@ -200,6 +204,7 @@ model AllocationCategory {
   expenseLinks      AllocationExpenseCategory[]
   ledgers           AllocationLedger[]
   transactions      Transaction[]
+  payrollRuns       PayrollRun[]
 
   @@index([allocationGroupId])
 }
@@ -234,6 +239,7 @@ model Account {
   allocationCategories AllocationCategory[]
   debtPayments         DebtPayment[]
   debts                Debt[]
+  payrollRuns          PayrollRun[]
 
   @@index([accountGroupId])
 }
@@ -272,6 +278,7 @@ model Transaction {
   ledgers              AllocationLedger[]
   debtPayment          DebtPayment?
   debtAsOpening        Debt?               @relation("DebtOpeningTransaction")
+  payrollItem          PayrollItem?
 }
 
 model Contact {
@@ -372,6 +379,109 @@ model BudgetAllocation {
   company              Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
   @@unique([allocationCategoryId, companyId, period])
+}
+
+/// HR employee master (bukan Member login).
+model Employee {
+  id                 String             @id @default(cuid())
+  companyId          String
+  name               String
+  phone              String?
+  roleTitle          String?
+  /// MONTHLY | DAILY | HOURLY
+  payRateType        String             @default("MONTHLY")
+  rateAmount         Float              @default(0)
+  /// Digunakan HOURLY jika jam absensi kosong
+  defaultHoursPerDay Float              @default(8)
+  bankAccount        String?
+  /// ACTIVE | INACTIVE
+  status             String             @default("ACTIVE")
+  joinDate           DateTime?
+  notes              String?
+  createdAt          DateTime           @default(now())
+  company            Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  attendanceRecords  AttendanceRecord[]
+  payrollItems       PayrollItem[]
+
+  @@index([companyId, status])
+}
+
+model AttendanceRecord {
+  id          String   @id @default(cuid())
+  companyId   String
+  employeeId  String
+  date        DateTime
+  /// PRESENT | ABSENT | LATE | LEAVE | SICK
+  status      String
+  hoursWorked Float?
+  note        String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  employee    Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([employeeId, date])
+  @@index([companyId, date])
+  @@index([employeeId, date])
+}
+
+model PayrollRun {
+  id                     String              @id @default(cuid())
+  companyId              String
+  period                 String
+  payDate                DateTime
+  /// DRAFT | PAID | CANCELED
+  status                 String              @default("DRAFT")
+  accountId              String?
+  allocationCategoryId   String?
+  createdById            String
+  createdAt              DateTime            @default(now())
+  company                Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  account                Account?            @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  allocationCategory     AllocationCategory? @relation(fields: [allocationCategoryId], references: [id], onDelete: SetNull)
+  items                  PayrollItem[]
+
+  @@unique([companyId, period])
+  @@index([companyId, status])
+}
+
+model PayrollItem {
+  id             String        @id @default(cuid())
+  payrollRunId   String
+  employeeId     String
+  companyId      String
+  payRateType    String
+  rateAmount     Float
+  attendanceDays Float         @default(0)
+  absentDays     Float         @default(0)
+  hoursWorked    Float         @default(0)
+  earnedAmount   Float         @default(0)
+  grossAmount    Float         @default(0)
+  deductionTotal Float         @default(0)
+  netAmount      Float         @default(0)
+  transactionId  String?       @unique
+  createdAt      DateTime      @default(now())
+  payrollRun     PayrollRun    @relation(fields: [payrollRunId], references: [id], onDelete: Cascade)
+  employee       Employee      @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  company        Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  transaction    Transaction?  @relation(fields: [transactionId], references: [id], onDelete: SetNull)
+  lines          PayrollLine[]
+
+  @@unique([payrollRunId, employeeId])
+  @@index([companyId])
+  @@index([employeeId])
+}
+
+model PayrollLine {
+  id            String      @id @default(cuid())
+  payrollItemId String
+  /// ALLOWANCE | DEDUCTION
+  kind          String
+  name          String
+  amount        Float
+  payrollItem   PayrollItem @relation(fields: [payrollItemId], references: [id], onDelete: Cascade)
+
+  @@index([payrollItemId])
 }
 
 /// Virtual pocket movements. Positive = credit (from income), negative = debit (expense).

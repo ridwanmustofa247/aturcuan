@@ -18,6 +18,7 @@ import {
   CreditCard,
   Building2,
   HandCoins,
+  Users,
 } from 'lucide-react';
 import UserAccountMenu from '@/components/UserAccountMenu';
 import BrandLogo from '@/components/BrandLogo';
@@ -65,6 +66,7 @@ function DashboardSidebar({
   const workspaceLogo = user?.companyLogo || null;
   const effectivePlan = user?.effectivePlan || 'FREE';
   const canUseDebts = effectivePlan === 'PRO' || effectivePlan === 'BUSINESS';
+  const canUsePayroll = canUseDebts;
 
   const navItems = [
     {
@@ -78,6 +80,12 @@ function DashboardSidebar({
           path: '/debts',
           icon: HandCoins,
           badge: canUseDebts ? undefined : 'Pro',
+        },
+        {
+          name: 'Gaji Karyawan',
+          path: '/payroll',
+          icon: Users,
+          badge: canUsePayroll ? undefined : 'Pro',
         },
         { name: 'Rekening & Kantong', path: '/accounts', icon: Wallet },
       ],
