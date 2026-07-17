@@ -15,17 +15,7 @@ function createPrismaClient() {
     throw new Error('DATABASE_URL is not set');
   }
   const adapter = new PrismaPg({ connectionString });
-  return new PrismaClient({
-    adapter,
-    // Slip-gaji fields only needed via explicit select (payroll settings).
-    // Omitting avoids breaking login/dashboard if DB lags behind schema.
-    omit: {
-      company: {
-        payslipSignature: true,
-        payslipSignerName: true,
-      },
-    },
-  });
+  return new PrismaClient({ adapter });
 }
 
 function getPrismaClient() {
