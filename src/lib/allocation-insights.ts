@@ -290,6 +290,7 @@ export async function computeAllocationInsights(companyId: string): Promise<Allo
 /**
  * Suggest remaining transfers for period income after subtracting transfers already done.
  * Hanya income biasa (tanpa allocationCategoryId) yang perlu dipecah antar rekening.
+ * Income di rekening yang belum tertaut kantong tidak memicu saran transfer.
  */
 function buildIncomeTransferRecommendations(params: {
   pockets: {
@@ -313,6 +314,8 @@ function buildIncomeTransferRecommendations(params: {
 
   for (const [fromId, incomeAmt] of params.incomeByAccount) {
     if (incomeAmt <= EPS) continue;
+    // Rekening tanpa kantong: income diabaikan untuk saran transfer
+    if (!uniquePocketAccounts.has(fromId)) continue;
     const fromMeta = accountMeta.get(fromId);
     if (!fromMeta) continue;
 

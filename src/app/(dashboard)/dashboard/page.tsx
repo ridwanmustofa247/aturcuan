@@ -79,7 +79,15 @@ interface DashboardData {
   }[];
   totalAllocated: number;
   unallocated: number;
-  accountBalances: { id: string; name: string; type: string; balance: number; color: string }[];
+  accountBalances: {
+    id: string;
+    name: string;
+    type: string;
+    balance: number;
+    color: string;
+    accountGroupId?: string | null;
+    group?: { id: string; name: string; color: string | null; sortOrder: number } | null;
+  }[];
   totalBalance: number;
   totalsMismatch?: boolean;
   allocationBalanceMismatch?: boolean;
@@ -236,6 +244,41 @@ export default function DashboardPage() {
   );
 
   const compareLabel = data.comparePeriodLabel || 'vs periode sebelumnya';
+
+  const accountGroupsForDash = (() => {
+    const byGroup = new Map<
+      string,
+      {
+        id: string;
+        name: string;
+        color: string | null;
+        sortOrder: number;
+        accounts: typeof data.accountBalances;
+        totalBalance: number;
+      }
+    >();
+    for (const acc of data.accountBalances) {
+      if (!acc.accountGroupId || !acc.group) continue;
+      const existing = byGroup.get(acc.accountGroupId);
+      if (existing) {
+        existing.accounts.push(acc);
+        existing.totalBalance += acc.balance;
+      } else {
+        byGroup.set(acc.accountGroupId, {
+          id: acc.group.id,
+          name: acc.group.name,
+          color: acc.group.color,
+          sortOrder: acc.group.sortOrder,
+          accounts: [acc],
+          totalBalance: acc.balance,
+        });
+      }
+    }
+    return Array.from(byGroup.values()).sort(
+      (a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name)
+    );
+  })();
+  const ungroupedAccountsForDash = data.accountBalances.filter((a) => !a.accountGroupId);
 
   return (
     <div>
@@ -526,7 +569,71 @@ export default function DashboardPage() {
                 {formatCurrency(data.totalBalance)}
               </div>
             </div>
-            {data.accountBalances.map((acc) => (
+            {accountGroupsForDash.map((g) => (
+              <div
+                key={g.id}
+                className="glass-card"
+                style={{
+                  padding: '14px 16px',
+                  borderLeft: `3px solid ${g.color || '#3b82f6'}`,
+                  background: 'var(--bg-secondary)',
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    fontSize: '0.75rem',
+                    color: 'var(--text-secondary)',
+                  }}
+                >
+                  <Wallet size={14} />
+                  <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{g.name}</span>
+                  <span style={{ marginLeft: 'auto' }}>{g.accounts.length} rekening</span>
+                </div>
+                <div
+                  className="currency"
+                  style={{
+                    fontSize: '1.15rem',
+                    fontWeight: 700,
+                    marginTop: '4px',
+                    color: g.totalBalance >= 0 ? 'var(--blue)' : 'var(--rose)',
+                  }}
+                >
+                  {formatCurrency(g.totalBalance)}
+                </div>
+                <div style={{ display: 'grid', gap: '6px', marginTop: '10px' }}>
+                  {g.accounts.map((acc) => (
+                    <div
+                      key={acc.id}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: '8px',
+                        fontSize: '0.8125rem',
+                        padding: '6px 8px',
+                        borderRadius: '6px',
+                        background: 'var(--bg-primary, var(--bg-tertiary))',
+                      }}
+                    >
+                      <span style={{ color: 'var(--text-secondary)' }}>{acc.name}</span>
+                      <span
+                        className="currency"
+                        style={{
+                          fontWeight: 600,
+                          color: acc.balance >= 0 ? 'var(--emerald)' : 'var(--rose)',
+                        }}
+                      >
+                        {formatCurrency(acc.balance)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+            {ungroupedAccountsForDash.map((acc) => (
               <div
                 key={acc.id}
                 className="glass-card"

@@ -95,6 +95,7 @@ Entitas penting:
 | `Member` | Relasi user↔company + `role` |
 | `Subscription` | Plan per company (1:1) |
 | `Account` | Rekening kas/bank/ewallet |
+| `AccountGroup` | Grup tampilan rekening (opsional); saldo grup = Σ anggota; terpisah dari kantong |
 | `Category` | Kategori transaksi |
 | `Transaction` | Pemasukan / pengeluaran |
 | `AccountTransfer` | Transfer antar rekening |
@@ -108,6 +109,7 @@ Entitas penting:
 | Konsep | Aturan |
 |--------|--------|
 | Rekening | Uang nyata (`initialBalance` + transaksi ± transfer) |
+| Grup rekening | Tampilan saja (`Account.accountGroupId`); Σ saldo di UI `/accounts`; tidak mempengaruhi alokasi |
 | Saldo tampilan kantong | Pecah by `%` income di antara kantong **satu rekening**; 1:1 = 100% rekening |
 | % income | `BudgetAllocation.percentage` — income + bobot tampilan + saran transfer multi-rekening |
 | Tautan | Setiap kantong USER wajib `accountId` |
@@ -262,7 +264,8 @@ Billing bersifat **per owner**, bukan per workspace secara terisolasi.
 | `password-reset.ts` | Kode reset password |
 | `subscription/*` | Plan, trial, enforce, sync entitlement |
 | `billing/midtrans.ts` | Snap + signature webhook |
-| `accounts.ts` | Hitung saldo rekening |
+| `accounts.ts` | Hitung saldo rekening (+ metadata grup) |
+| `account-groups.ts` | Membership grup tampilan rekening |
 | `allocation-pockets.ts` | Tampilan saldo (share × rekening) + ledger income/expense |
 | `debts.ts` | Status/sisa utang-piutang |
 | `dashboard-data.ts` | Agregasi dashboard |

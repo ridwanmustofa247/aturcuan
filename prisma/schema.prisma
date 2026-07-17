@@ -64,6 +64,7 @@ model Company {
   budgets              BudgetAllocation[]
   allocationCategories AllocationCategory[]
   accounts             Account[]
+  accountGroups        AccountGroup[]
   transfers            AccountTransfer[]
   allocationLedgers    AllocationLedger[]
   subscription         Subscription?
@@ -72,6 +73,19 @@ model Company {
   debtPayments         DebtPayment[]
   whatsappLinks        WhatsAppLink[]
   whatsappSessions     WhatsAppSession[]
+}
+
+/// Display-only group of accounts (saldo grup = Σ anggota). Terpisah dari kantong alokasi.
+model AccountGroup {
+  id        String    @id @default(cuid())
+  name      String
+  color     String?
+  sortOrder Int       @default(0)
+  companyId String
+  company   Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  accounts  Account[]
+
+  @@index([companyId])
 }
 
 /// Links a WhatsApp phone number to a user + active company workspace.
@@ -191,13 +205,18 @@ model Account {
   color                String?
   sortOrder            Int                  @default(0)
   companyId            String
+  /// Grup tampilan opsional; satu rekening maksimal satu grup
+  accountGroupId       String?
   company              Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  accountGroup         AccountGroup?        @relation(fields: [accountGroupId], references: [id], onDelete: SetNull)
   transactions         Transaction[]
   transfersOut         AccountTransfer[]    @relation("FromAccount")
   transfersIn          AccountTransfer[]    @relation("ToAccount")
   allocationCategories AllocationCategory[]
   debtPayments         DebtPayment[]
   debts                Debt[]
+
+  @@index([accountGroupId])
 }
 
 model AccountTransfer {

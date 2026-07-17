@@ -4,6 +4,9 @@ export async function computeAccountBalances(companyId: string) {
   const accounts = await prisma.account.findMany({
     where: { companyId },
     orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+    include: {
+      accountGroup: { select: { id: true, name: true, color: true, sortOrder: true } },
+    },
   });
 
   const [incomeByAccount, expenseByAccount, transferInByAccount, transferOutByAccount] =
@@ -50,6 +53,15 @@ export async function computeAccountBalances(companyId: string) {
       initialBalance: acc.initialBalance,
       sortOrder: acc.sortOrder,
       balance,
+      accountGroupId: acc.accountGroupId,
+      group: acc.accountGroup
+        ? {
+            id: acc.accountGroup.id,
+            name: acc.accountGroup.name,
+            color: acc.accountGroup.color,
+            sortOrder: acc.accountGroup.sortOrder,
+          }
+        : null,
     };
   });
 }

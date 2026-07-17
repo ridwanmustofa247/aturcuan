@@ -76,8 +76,10 @@ Jika email gagal & user baru, `temporaryPassword` diisi agar UI bisa menampilkan
 
 | Method | Path | Keterangan |
 |--------|------|------------|
-| GET/POST | `/api/accounts` | Rekening (limit plan saat create) |
+| GET/POST | `/api/accounts` | Rekening (limit plan saat create); GET sertakan `accountGroupId` + `group` |
 | PUT/DELETE | `/api/accounts/[id]` | (jika ada) |
+| GET/POST | `/api/account-groups` | Grup tampilan rekening (`accountIds[]`); saldo grup = Σ anggota |
+| PUT/DELETE | `/api/account-groups/[id]` | Update membership / hapus grup |
 | GET/POST | `/api/transfers` | Transfer antar rekening |
 | GET/POST | `/api/categories` | Kategori |
 | PUT/DELETE | `/api/categories/[id]` | Edit/hapus |

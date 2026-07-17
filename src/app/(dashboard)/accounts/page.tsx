@@ -13,6 +13,7 @@ import {
   Smartphone,
   Lightbulb,
   PieChart,
+  FolderOpen,
 } from 'lucide-react';
 import { formatCurrency, formatDate, getAccountTypeLabel } from '@/lib/utils';
 import CurrencyInput from '@/components/CurrencyInput';
@@ -27,6 +28,18 @@ interface Account {
   color: string;
   initialBalance: number;
   balance: number;
+  accountGroupId?: string | null;
+  group?: { id: string; name: string; color: string | null; sortOrder: number } | null;
+}
+
+interface AccountGroupRow {
+  id: string;
+  name: string;
+  color: string | null;
+  sortOrder: number;
+  accountIds: string[];
+  totalBalance: number;
+  accounts: { id: string; name: string; balance: number }[];
 }
 
 interface Transfer {
@@ -91,10 +104,12 @@ function AccountTypeIcon({ type }: { type: string }) {
 export default function AccountsPage() {
   const guardedFetch = useGuardedFetch();
   const [accounts, setAccounts] = useState<Account[]>([]);
+  const [groups, setGroups] = useState<AccountGroupRow[]>([]);
   const [transfers, setTransfers] = useState<Transfer[]>([]);
   const [insights, setInsights] = useState<AllocationInsights | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isAccModalOpen, setIsAccModalOpen] = useState(false);
+  const [isGroupModalOpen, setIsGroupModalOpen] = useState(false);
   const [isTransferModalOpen, setIsTransferModalOpen] = useState(false);
   const [isReorderMode, setIsReorderMode] = useState(false);
 
@@ -104,6 +119,13 @@ export default function AccountsPage() {
     type: 'CASH',
     initialBalance: '0',
     color: '#10b981',
+  });
+
+  const [groupForm, setGroupForm] = useState({
+    id: '',
+    name: '',
+    color: '#3b82f6',
+    accountIds: [] as string[],
   });
 
   const [transferForm, setTransferForm] = useState({
@@ -121,9 +143,10 @@ export default function AccountsPage() {
   const fetchData = async () => {
     setIsLoading(true);
     try {
-      const [accRes, transferRes] = await Promise.all([
+      const [accRes, transferRes, groupRes] = await Promise.all([
         fetch('/api/accounts?insights=1'),
         fetch('/api/transfers'),
+        fetch('/api/account-groups'),
       ]);
       if (accRes.ok) {
         const payload = await accRes.json();
@@ -131,6 +154,7 @@ export default function AccountsPage() {
         setInsights(payload.insights || null);
       }
       if (transferRes.ok) setTransfers(await transferRes.json());
+      if (groupRes.ok) setGroups(await groupRes.json());
     } catch (error) {
       console.error('Error fetching data:', error);
     } finally {
@@ -142,6 +166,16 @@ export default function AccountsPage() {
   const summaryByAccountId = new Map(
     (insights?.accountSummaries || []).map((s) => [s.accountId, s])
   );
+
+  const ungroupedAccounts = accounts.filter((a) => !a.accountGroupId);
+  const groupsWithBalances = groups.map((g) => {
+    const members = accounts.filter((a) => a.accountGroupId === g.id);
+    return {
+      ...g,
+      members,
+      totalBalance: members.reduce((s, a) => s + a.balance, 0),
+    };
+  });
 
   const openTransfer = (prefills?: {
     fromAccountId?: string;
@@ -157,6 +191,77 @@ export default function AccountsPage() {
       description: prefills?.description || '',
     });
     setIsTransferModalOpen(true);
+  };
+
+  const openGroupModal = (group?: AccountGroupRow) => {
+    if (group) {
+      setGroupForm({
+        id: group.id,
+        name: group.name,
+        color: group.color || '#3b82f6',
+        accountIds: group.accountIds?.length
+          ? [...group.accountIds]
+          : accounts.filter((a) => a.accountGroupId === group.id).map((a) => a.id),
+      });
+    } else {
+      setGroupForm({ id: '', name: '', color: '#3b82f6', accountIds: [] });
+    }
+    setIsGroupModalOpen(true);
+  };
+
+  const toggleGroupAccount = (accountId: string) => {
+    setGroupForm((prev) => {
+      const has = prev.accountIds.includes(accountId);
+      return {
+        ...prev,
+        accountIds: has
+          ? prev.accountIds.filter((id) => id !== accountId)
+          : [...prev.accountIds, accountId],
+      };
+    });
+  };
+
+  const handleSaveGroup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (groupForm.accountIds.length < 1) {
+      alert('Pilih minimal satu rekening');
+      return;
+    }
+    try {
+      const isEdit = !!groupForm.id;
+      const res = await fetch(isEdit ? `/api/account-groups/${groupForm.id}` : '/api/account-groups', {
+        method: isEdit ? 'PUT' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: groupForm.name,
+          color: groupForm.color,
+          accountIds: groupForm.accountIds,
+        }),
+      });
+      if (res.ok) {
+        setIsGroupModalOpen(false);
+        fetchData();
+      } else {
+        const data = await res.json();
+        alert(data.error || 'Gagal menyimpan grup');
+      }
+    } catch (error) {
+      console.error('Error saving group:', error);
+    }
+  };
+
+  const handleDeleteGroup = async (id: string) => {
+    if (!confirm('Hapus grup ini? Rekening tetap ada (tanpa grup).')) return;
+    try {
+      const res = await guardedFetch(`/api/account-groups/${id}`, { method: 'DELETE' });
+      if (res.ok) fetchData();
+      else {
+        const data = await res.json();
+        alert(data.error || 'Gagal menghapus grup');
+      }
+    } catch (error) {
+      console.error('Error deleting group:', error);
+    }
   };
 
   const handleSaveAccount = async (e: React.FormEvent) => {
@@ -256,6 +361,104 @@ export default function AccountsPage() {
     return <div style={{ padding: '40px', textAlign: 'center' }}>Memuat data...</div>;
   }
 
+  const renderAccountCard = (acc: Account, nested = false) => {
+    const summary = summaryByAccountId.get(acc.id);
+    return (
+      <div
+        key={acc.id}
+        className={nested ? undefined : 'glass-card'}
+        style={{
+          padding: nested ? '12px 14px' : '16px 18px',
+          background: nested ? 'var(--bg-secondary)' : undefined,
+          borderRadius: nested ? '10px' : undefined,
+        }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+          <div style={{ display: 'flex', gap: '12px', alignItems: 'center', minWidth: 0 }}>
+            <div
+              style={{
+                width: nested ? '32px' : '36px',
+                height: nested ? '32px' : '36px',
+                borderRadius: '10px',
+                background: `${acc.color}20`,
+                color: acc.color,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0,
+              }}
+            >
+              <AccountTypeIcon type={acc.type} />
+            </div>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontWeight: 600 }}>{acc.name}</div>
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                {getAccountTypeLabel(acc.type)}
+              </div>
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: '4px', flexShrink: 0 }}>
+            <button
+              className="btn-ghost"
+              onClick={() => {
+                setAccForm({
+                  id: acc.id,
+                  name: acc.name,
+                  type: acc.type,
+                  initialBalance: acc.initialBalance.toString(),
+                  color: acc.color || '#10b981',
+                });
+                setIsAccModalOpen(true);
+              }}
+            >
+              <Edit2 size={16} />
+            </button>
+            <button
+              className="btn-ghost"
+              style={{ color: 'var(--rose)' }}
+              onClick={() => handleDeleteAccount(acc.id)}
+            >
+              <Trash2 size={16} />
+            </button>
+          </div>
+        </div>
+        <div
+          className="currency"
+          style={{
+            fontSize: nested ? '1.1rem' : '1.25rem',
+            fontWeight: 700,
+            marginTop: '12px',
+            color: acc.balance >= 0 ? 'var(--emerald)' : 'var(--rose)',
+          }}
+        >
+          {formatCurrency(acc.balance)}
+        </div>
+        {summary && (
+          <div
+            className="account-card-meta"
+            style={{ marginTop: '10px', fontSize: '0.75rem', color: 'var(--text-secondary)' }}
+          >
+            <span>Kantong tertaut: {formatCurrency(summary.pocketTotal)}</span>
+            <span
+              style={{
+                color: summary.difference >= 0 ? 'var(--emerald)' : 'var(--rose)',
+                fontWeight: 600,
+              }}
+            >
+              {summary.difference >= 0 ? 'Rek +' : 'Rek −'}
+              {formatCurrency(Math.abs(summary.difference))}
+            </span>
+            {summary.linkedAllocations.length > 0 && (
+              <div style={{ marginTop: '4px', color: 'var(--text-muted)' }}>
+                {summary.linkedAllocations.map((a) => a.name).join(', ')}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div>
       <ProductTour phase="ACCOUNTS" />
@@ -264,7 +467,7 @@ export default function AccountsPage() {
           <h1 className="page-title">Rekening</h1>
           <p className="page-subtitle">Kelola sumber dana dan lihat saldo setiap rekening</p>
         </div>
-        <div style={{ display: 'flex', gap: '12px' }}>
+        <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
           <button
             className="btn btn-secondary"
             data-tour="accounts-transfer"
@@ -272,6 +475,13 @@ export default function AccountsPage() {
             disabled={accounts.length < 2}
           >
             <ArrowRightLeft size={18} /> Transfer
+          </button>
+          <button
+            className="btn btn-secondary"
+            onClick={() => openGroupModal()}
+            disabled={accounts.length < 1}
+          >
+            <FolderOpen size={18} /> Buat Grup
           </button>
           <button
             className="btn btn-primary"
@@ -386,111 +596,121 @@ export default function AccountsPage() {
             }}
           >
             <h3 style={{ margin: 0, fontSize: '1.05rem' }}>Daftar Rekening</h3>
-            <button
-              type="button"
-              className={`btn btn-sm ${isReorderMode ? 'btn-primary' : 'btn-secondary'}`}
-              onClick={() => setIsReorderMode((v) => !v)}
-            >
-              {isReorderMode ? 'Selesai' : 'Edit Posisi'}
-            </button>
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className={`btn btn-sm ${isReorderMode ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => setIsReorderMode((v) => !v)}
+              >
+                {isReorderMode ? 'Selesai' : 'Edit Posisi'}
+              </button>
+            </div>
           </div>
           {isReorderMode && (
             <p style={{ margin: '0 0 12px', fontSize: '0.8125rem', color: 'var(--text-secondary)' }}>
               Tarik ikon ⠿ di kiri kartu untuk mengubah urutan, lalu klik Selesai.
             </p>
           )}
+          {isReorderMode ? (
           <SortableList
             items={accounts}
             onReorder={handleReorderAccounts}
             disabled={!isReorderMode}
             style={{ display: 'grid', gap: '12px' }}
-            renderItem={(acc) => {
-              const summary = summaryByAccountId.get(acc.id);
-              return (
-                <div className="glass-card" style={{ padding: '16px 18px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-                    <div style={{ display: 'flex', gap: '12px', alignItems: 'center', minWidth: 0 }}>
+            renderItem={(acc) => renderAccountCard(acc)}
+          />
+          ) : (
+            <div style={{ display: 'grid', gap: '16px' }}>
+              {groupsWithBalances.map((g) => (
+                <div
+                  key={g.id}
+                  className="glass-card"
+                  style={{
+                    padding: '16px 18px',
+                    borderLeft: `3px solid ${g.color || '#3b82f6'}`,
+                  }}
+                >
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'flex-start',
+                      gap: '12px',
+                      marginBottom: '12px',
+                    }}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <FolderOpen size={16} style={{ color: g.color || '#3b82f6', flexShrink: 0 }} />
+                        <span style={{ fontWeight: 700 }}>{g.name}</span>
+                        <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                          {g.members.length} rekening
+                        </span>
+                      </div>
                       <div
+                        className="currency"
                         style={{
-                          width: '36px',
-                          height: '36px',
-                          borderRadius: '10px',
-                          background: `${acc.color}20`,
-                          color: acc.color,
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          flexShrink: 0,
+                          fontSize: '1.35rem',
+                          fontWeight: 700,
+                          marginTop: '6px',
+                          color: g.totalBalance >= 0 ? 'var(--blue)' : 'var(--rose)',
                         }}
                       >
-                        <AccountTypeIcon type={acc.type} />
-                      </div>
-                      <div style={{ minWidth: 0 }}>
-                        <div style={{ fontWeight: 600 }}>{acc.name}</div>
-                        <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-                          {getAccountTypeLabel(acc.type)}
-                        </div>
+                        {formatCurrency(g.totalBalance)}
                       </div>
                     </div>
                     <div style={{ display: 'flex', gap: '4px', flexShrink: 0 }}>
-                      <button
-                        className="btn-ghost"
-                        onClick={() => {
-                          setAccForm({
-                            id: acc.id,
-                            name: acc.name,
-                            type: acc.type,
-                            initialBalance: acc.initialBalance.toString(),
-                            color: acc.color || '#10b981',
-                          });
-                          setIsAccModalOpen(true);
-                        }}
-                      >
+                      <button className="btn-ghost" onClick={() => openGroupModal(g)} title="Edit grup">
                         <Edit2 size={16} />
                       </button>
                       <button
                         className="btn-ghost"
                         style={{ color: 'var(--rose)' }}
-                        onClick={() => handleDeleteAccount(acc.id)}
+                        onClick={() => handleDeleteGroup(g.id)}
+                        title="Hapus grup"
                       >
                         <Trash2 size={16} />
                       </button>
                     </div>
                   </div>
-                  <div
-                    className="currency"
-                    style={{
-                      fontSize: '1.25rem',
-                      fontWeight: 700,
-                      marginTop: '12px',
-                      color: acc.balance >= 0 ? 'var(--emerald)' : 'var(--rose)',
-                    }}
-                  >
-                    {formatCurrency(acc.balance)}
+                  <div style={{ display: 'grid', gap: '10px' }}>
+                    {g.members.map((acc) => renderAccountCard(acc, true))}
+                    {g.members.length === 0 && (
+                      <p style={{ margin: 0, fontSize: '0.8125rem', color: 'var(--text-muted)' }}>
+                        Belum ada rekening di grup ini.
+                      </p>
+                    )}
                   </div>
-                  {summary && (
-                    <div className="account-card-meta" style={{ marginTop: '10px', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
-                      <span>Kantong tertaut: {formatCurrency(summary.pocketTotal)}</span>
-                      <span
-                        style={{
-                          color: summary.difference >= 0 ? 'var(--emerald)' : 'var(--rose)',
-                          fontWeight: 600,
-                        }}
-                      >
-                        {summary.difference >= 0 ? 'Rek +' : 'Rek −'}
-                        {formatCurrency(Math.abs(summary.difference))}
-                      </span>
-                      {summary.linkedAllocations.length > 0 && (
-                        <div style={{ marginTop: '4px', color: 'var(--text-muted)' }}>
-                          {summary.linkedAllocations.map((a) => a.name).join(', ')}
-                        </div>
-                      )}
-                    </div>
-                  )}
                 </div>
-              );
-            }}
-          />
+              ))}
+
+              {ungroupedAccounts.length > 0 && (
+                <div>
+                  {groupsWithBalances.length > 0 && (
+                    <h4
+                      style={{
+                        margin: '0 0 10px',
+                        fontSize: '0.875rem',
+                        color: 'var(--text-secondary)',
+                        fontWeight: 600,
+                      }}
+                    >
+                      Tanpa grup
+                    </h4>
+                  )}
+                  <div style={{ display: 'grid', gap: '12px' }}>
+                    {ungroupedAccounts.map((acc) => renderAccountCard(acc))}
+                  </div>
+                </div>
+              )}
+
+              {accounts.length === 0 && (
+                <div className="empty-state" style={{ padding: '24px 0' }}>
+                  <p>Belum ada rekening.</p>
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="glass-card" style={{ padding: '20px 24px', alignSelf: 'start' }}>
@@ -754,6 +974,114 @@ export default function AccountsPage() {
                   Batal
                 </button>
                 <button type="submit" className="btn btn-primary">
+                  Simpan
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {isGroupModalOpen && (
+        <div className="modal-overlay">
+          <div className="modal-content">
+            <div className="modal-header">
+              <h2>{groupForm.id ? 'Edit Grup' : 'Buat Grup Rekening'}</h2>
+              <button className="btn-ghost" onClick={() => setIsGroupModalOpen(false)}>
+                <X size={20} />
+              </button>
+            </div>
+            <form onSubmit={handleSaveGroup}>
+              <div className="modal-body">
+                <p style={{ margin: '0 0 16px', fontSize: '0.8125rem', color: 'var(--text-secondary)' }}>
+                  Grup hanya untuk tampilan. Saldo grup = jumlah saldo rekening anggota. Tidak mengubah
+                  kantong alokasi.
+                </p>
+                <div className="form-group">
+                  <label className="form-label">Nama Grup</label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    value={groupForm.name}
+                    onChange={(e) => setGroupForm({ ...groupForm, name: e.target.value })}
+                    placeholder="Mis. Operasional, Tabungan"
+                    required
+                  />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Warna</label>
+                  <input
+                    type="color"
+                    className="form-input"
+                    value={groupForm.color}
+                    onChange={(e) => setGroupForm({ ...groupForm, color: e.target.value })}
+                    style={{ height: '44px', padding: '4px' }}
+                  />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Rekening anggota</label>
+                  <div style={{ display: 'grid', gap: '8px' }}>
+                    {accounts.map((a) => {
+                      const checked = groupForm.accountIds.includes(a.id);
+                      const otherGroup =
+                        a.accountGroupId && a.accountGroupId !== groupForm.id
+                          ? a.group?.name || 'grup lain'
+                          : null;
+                      return (
+                        <label
+                          key={a.id}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '10px',
+                            padding: '10px 12px',
+                            background: 'var(--bg-secondary)',
+                            borderRadius: '8px',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleGroupAccount(a.id)}
+                          />
+                          <span style={{ flex: 1 }}>
+                            {a.name}
+                            <span
+                              style={{
+                                marginLeft: '8px',
+                                fontSize: '0.75rem',
+                                color: 'var(--text-muted)',
+                              }}
+                            >
+                              {formatCurrency(a.balance)}
+                              {otherGroup ? ` · sekarang di ${otherGroup}` : ''}
+                            </span>
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                  {groupForm.accountIds.length < 1 && (
+                    <p style={{ margin: '8px 0 0', fontSize: '0.75rem', color: 'var(--rose)' }}>
+                      Pilih minimal satu rekening
+                    </p>
+                  )}
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setIsGroupModalOpen(false)}
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={groupForm.accountIds.length < 1}
+                >
                   Simpan
                 </button>
               </div>
