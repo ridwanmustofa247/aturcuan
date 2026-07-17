@@ -82,6 +82,23 @@ export function isSundayDate(input: string | Date): boolean {
   return toUtcDateOnly(input).getUTCDay() === 0;
 }
 
+/** Local calendar "today" as YYYY-MM-DD (matches user timezone). */
+export function todayDateKey(now = new Date()): string {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/** Whether the given date is today in the user's local calendar. */
+export function isTodayDate(input: string | Date, now = new Date()): boolean {
+  const key =
+    typeof input === 'string' && /^\d{4}-\d{2}-\d{2}/.test(input)
+      ? input.slice(0, 10)
+      : dateKey(toUtcDateOnly(input));
+  return key === todayDateKey(now);
+}
+
 export function toUtcDateOnly(input: string | Date): Date {
   if (typeof input === 'string') {
     const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(input);

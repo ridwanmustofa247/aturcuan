@@ -40,7 +40,7 @@ import {
   type AttendanceStatus,
   type PayRateType,
 } from '@/lib/payroll-ui';
-import { isSundayDate } from '@/lib/payroll';
+import { isSundayDate, isTodayDate } from '@/lib/payroll';
 
 const MOBILE_ATT_MQ = '(max-width: 768px)';
 
@@ -234,14 +234,30 @@ function AttendanceDayCell({
   const st = (record?.status as AttendanceStatus | '') || '';
   const colors = statusColor(st);
   const sunday = isSundayDate(date);
+  const today = isTodayDate(date);
   const btnSize = size === 'md' ? 44 : 34;
+  const cellClass = [
+    'att-day-cell',
+    sunday ? 'att-day-cell--sunday' : '',
+    today ? 'att-day-cell--today' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  const labelClass = [
+    'att-day-cell__label',
+    sunday ? 'att-day-cell__label--sunday' : '',
+    today ? 'att-day-cell__label--today' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
 
   return (
-    <div className={`att-day-cell${sunday ? ' att-day-cell--sunday' : ''}`}>
+    <div className={cellClass}>
       {showDayLabel ? (
-        <span className={`att-day-cell__label${sunday ? ' att-day-cell__label--sunday' : ''}`}>
+        <span className={labelClass}>
           {date.slice(8)}
-          {sunday ? <span className="att-day-cell__sun">Mg</span> : null}
+          {today ? <span className="att-day-cell__today">Hari ini</span> : null}
+          {!today && sunday ? <span className="att-day-cell__sun">Mg</span> : null}
         </span>
       ) : null}
       <button
@@ -249,9 +265,15 @@ function AttendanceDayCell({
         ref={isOpen ? triggerRef : undefined}
         aria-haspopup="listbox"
         aria-expanded={isOpen}
-        aria-label={`Absensi ${emp.name} ${date}`}
-        title={st ? ATTENDANCE_OPTIONS.find((o) => o.value === st)?.label : 'Pilih status'}
-        className="att-day-cell__btn"
+        aria-label={`Absensi ${emp.name} ${date}${today ? ' (hari ini)' : ''}`}
+        title={
+          st
+            ? ATTENDANCE_OPTIONS.find((o) => o.value === st)?.label
+            : today
+              ? 'Hari ini — pilih status'
+              : 'Pilih status'
+        }
+        className={`att-day-cell__btn${today ? ' att-day-cell__btn--today' : ''}`}
         onClick={(e) => {
           if (isOpen) {
             onCloseMenu();
@@ -1199,7 +1221,7 @@ function PayrollPageInner() {
             />
             <div className="att-legend att-legend--text">
               Klik kotak untuk pilih status · · Kosong · H Hadir · T Telat · I Izin · S Sakit · A
-              Absen · kolom merah = Minggu
+              Absen · kolom merah = Minggu · ring abu = hari ini
             </div>
             <div className="att-legend att-legend--chips" aria-label="Keterangan status">
               {ATTENDANCE_OPTIONS.map((opt) => {
@@ -1215,6 +1237,7 @@ function PayrollPageInner() {
                 );
               })}
               <span className="att-legend-chip att-legend-chip--sunday">Mg Minggu</span>
+              <span className="att-legend-chip att-legend-chip--today">Hari ini</span>
             </div>
           </div>
 
@@ -1243,14 +1266,20 @@ function PayrollPageInner() {
                       </th>
                       {dayHeaders.map((d) => {
                         const sunday = isSundayDate(d);
+                        const today = isTodayDate(d);
                         return (
                           <th
                             key={d}
+                            className={today ? 'att-desktop-th--today' : undefined}
                             style={{
                               textAlign: 'center',
                               minWidth: 44,
                               padding: '8px 4px',
-                              background: sunday ? 'rgba(244,63,94,0.12)' : undefined,
+                              background: today
+                                ? 'rgba(107,114,128,0.14)'
+                                : sunday
+                                  ? 'rgba(244,63,94,0.12)'
+                                  : undefined,
                             }}
                           >
                             <button
@@ -1259,18 +1288,30 @@ function PayrollPageInner() {
                               style={{
                                 fontSize: '0.75rem',
                                 padding: 2,
-                                color: sunday ? 'var(--rose)' : undefined,
-                                fontWeight: sunday ? 700 : undefined,
+                                color: today
+                                  ? 'var(--text-secondary)'
+                                  : sunday
+                                    ? 'var(--rose)'
+                                    : undefined,
+                                fontWeight: today || sunday ? 700 : undefined,
                               }}
                               title={
-                                sunday
-                                  ? 'Minggu — tandai semua hadir (lembur)'
-                                  : 'Tandai semua hadir'
+                                today
+                                  ? 'Hari ini — tandai semua hadir'
+                                  : sunday
+                                    ? 'Minggu — tandai semua hadir (lembur)'
+                                    : 'Tandai semua hadir'
                               }
                               onClick={() => markAllPresent(d)}
                             >
                               {d.slice(8)}
-                              {sunday ? (
+                              {today ? (
+                                <span
+                                  style={{ display: 'block', fontSize: '0.55rem', opacity: 0.9 }}
+                                >
+                                  Hari ini
+                                </span>
+                              ) : sunday ? (
                                 <span
                                   style={{ display: 'block', fontSize: '0.55rem', opacity: 0.85 }}
                                 >
@@ -1303,6 +1344,7 @@ function PayrollPageInner() {
                         {dayHeaders.map((d) => {
                           const cellKey = `${emp.id}:${d}`;
                           const sunday = isSundayDate(d);
+                          const today = isTodayDate(d);
                           return (
                             <td
                               key={d}
@@ -1311,7 +1353,11 @@ function PayrollPageInner() {
                                 padding: 4,
                                 verticalAlign: 'top',
                                 position: 'relative',
-                                background: sunday ? 'rgba(244,63,94,0.06)' : undefined,
+                                background: today
+                                  ? 'rgba(107,114,128,0.08)'
+                                  : sunday
+                                    ? 'rgba(244,63,94,0.06)'
+                                    : undefined,
                               }}
                             >
                               <AttendanceDayCell
@@ -1343,15 +1389,24 @@ function PayrollPageInner() {
                   <div className="att-mobile-markall__strip">
                     {dayHeaders.map((d) => {
                       const sunday = isSundayDate(d);
+                      const today = isTodayDate(d);
                       return (
                         <button
                           key={d}
                           type="button"
-                          className={`att-mobile-markall__day${sunday ? ' is-sunday' : ''}`}
+                          className={[
+                            'att-mobile-markall__day',
+                            sunday ? 'is-sunday' : '',
+                            today ? 'is-today' : '',
+                          ]
+                            .filter(Boolean)
+                            .join(' ')}
                           title={
-                            sunday
-                              ? 'Minggu — tandai semua hadir (lembur)'
-                              : 'Tandai semua hadir'
+                            today
+                              ? 'Hari ini — tandai semua hadir'
+                              : sunday
+                                ? 'Minggu — tandai semua hadir (lembur)'
+                                : 'Tandai semua hadir'
                           }
                           onClick={() => markAllPresent(d)}
                         >
