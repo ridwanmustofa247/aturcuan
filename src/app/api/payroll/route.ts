@@ -6,11 +6,10 @@ import {
   calculatePayrollAmounts,
   isPayRateType,
   periodDateRange,
-  payrollRunInclude,
-  serializePayrollRun,
   type AttendanceStatus,
   type PayRateType,
 } from '@/lib/payroll';
+import { payrollRunInclude, serializePayrollRun } from '@/lib/payroll-server';
 
 export async function GET() {
   try {

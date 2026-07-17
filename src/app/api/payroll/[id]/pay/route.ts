@@ -13,7 +13,7 @@ import {
   payrollRunInclude,
   resolvePayrollPocket,
   serializePayrollRun,
-} from '@/lib/payroll';
+} from '@/lib/payroll-server';
 
 export async function POST(
   req: Request,

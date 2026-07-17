@@ -4,10 +4,12 @@ import { requireCompanyAccess } from '@/lib/api-auth';
 import { requireFeature, subscriptionError } from '@/lib/subscription/enforce';
 import {
   finalizePayrollAmounts,
-  payrollRunInclude,
-  serializePayrollRun,
   type PayrollLineKind,
 } from '@/lib/payroll';
+import {
+  payrollRunInclude,
+  serializePayrollRun,
+} from '@/lib/payroll-server';
 import { removeLedgerForTransaction } from '@/lib/allocation-pockets';
 
 export async function GET(
