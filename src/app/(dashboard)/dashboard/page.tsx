@@ -463,7 +463,7 @@ export default function DashboardPage() {
         <div className="glass-card stat-card blue">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
             <div>
-              <div className="stat-card-label">Profit Bersih</div>
+              <div className="stat-card-label">Selisih</div>
               <div className="stat-card-value currency" style={{ color: 'var(--blue)' }}>
                 {formatCurrency(data.profit)}
               </div>
@@ -481,7 +481,7 @@ export default function DashboardPage() {
         <div className="glass-card stat-card purple">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
             <div>
-              <div className="stat-card-label">Margin Profit</div>
+              <div className="stat-card-label">Margin</div>
               <div className="stat-card-value currency" style={{ color: 'var(--purple)' }}>
                 {data.profitMargin.toFixed(1)}%
               </div>
@@ -1087,7 +1087,7 @@ export default function DashboardPage() {
                 <Legend iconType="circle" wrapperStyle={{ fontSize: '12px' }} />
                 <Line type="monotone" dataKey="income" name="Pemasukan" stroke="var(--emerald)" strokeWidth={3} dot={{ r: 4, fill: 'var(--bg-primary)', strokeWidth: 2 }} activeDot={{ r: 6 }} />
                 <Line type="monotone" dataKey="expense" name="Pengeluaran" stroke="var(--rose)" strokeWidth={3} dot={{ r: 4, fill: 'var(--bg-primary)', strokeWidth: 2 }} activeDot={{ r: 6 }} />
-                <Line type="monotone" dataKey="profit" name="Profit" stroke="var(--blue)" strokeWidth={3} dot={{ r: 4, fill: 'var(--bg-primary)', strokeWidth: 2 }} activeDot={{ r: 6 }} />
+                <Line type="monotone" dataKey="profit" name="Selisih" stroke="var(--blue)" strokeWidth={3} dot={{ r: 4, fill: 'var(--bg-primary)', strokeWidth: 2 }} activeDot={{ r: 6 }} />
               </LineChart>
             </ResponsiveContainer>
           </div>

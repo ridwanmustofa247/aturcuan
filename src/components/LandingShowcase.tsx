@@ -8,9 +8,9 @@ const SHOWCASES = [
   {
     id: 'dashboard',
     label: 'Dashboard',
-    title: 'Pantau kesehatan bisnis dalam satu layar',
+    title: 'Pantau keuangan dalam satu layar',
     description:
-      'Omzet, pengeluaran, laba bersih, dan margin profit tersaji real-time. Tren bulanan dan breakdown kategori membantu Anda ambil keputusan lebih cepat.',
+      'Pemasukan, pengeluaran, selisih, dan margin tersaji real-time. Tren bulanan dan breakdown kategori membantu Anda ambil keputusan lebih cepat.',
     image: '/images/feature-dashboard.png',
     alt: 'Screenshot dashboard AturCuan dengan logo brand',
   },
@@ -26,9 +26,9 @@ const SHOWCASES = [
   {
     id: 'budget',
     label: 'Alokasi Dana',
-    title: 'Bagi omzet ke kantong sesuai rencana',
+    title: 'Bagi dana ke kantong — termasuk tabungan',
     description:
-      'Tetapkan persentase untuk operasional, gaji, tabungan, dan profit. Sistem memberi peringatan otomatis saat alokasi melebihi anggaran.',
+      'Tetapkan persentase untuk operasional, belanja, tabungan, dan rencana lain. Cocok untuk usaha maupun keuangan pribadi, dengan peringatan otomatis saat alokasi melebihi anggaran.',
     image: '/images/feature-budget.png',
     alt: 'Screenshot alokasi dana dan budget AturCuan',
   },
@@ -37,7 +37,7 @@ const SHOWCASES = [
     label: 'Laporan',
     title: 'Laporan keuangan siap unduh kapan saja',
     description:
-      'Laba rugi dan arus kas otomatis tersusun. Export PDF atau Excel untuk bank, pajak, atau evaluasi internal.',
+      'Ringkasan dan arus kas otomatis tersusun. Export PDF atau Excel untuk bank, evaluasi usaha, atau cek tabungan pribadi.',
     image: '/images/feature-reports.png',
     alt: 'Screenshot laporan keuangan AturCuan',
   },
@@ -51,9 +51,9 @@ export default function LandingShowcase() {
     <div className="lp-showcase">
       <div className="lp-showcase-copy">
         <p className="lp-section-eyebrow">Fitur inti</p>
-        <h2>Semua yang dibutuhkan UMKM untuk mengatur cuan</h2>
+        <h2>Semua yang dibutuhkan untuk mengatur cuan — usaha, pribadi, dan tabungan</h2>
         <p className="lp-section-lead">
-          Dari pencatatan harian hingga laporan profesional — lihat langsung bagaimana AturCuan bekerja.
+          Dari pencatatan harian hingga laporan — lihat langsung bagaimana AturCuan bekerja.
         </p>
 
         <div className="lp-showcase-tabs" role="tablist" aria-label="Fitur produk">

@@ -3708,8 +3708,8 @@ select option:checked {
 
 .lp-pricing {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 1.25rem;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1rem;
   align-items: stretch;
 }
 
@@ -3726,6 +3726,13 @@ select option:checked {
   margin: 0;
   font-size: 1.15rem;
   font-weight: 700;
+}
+
+.lp-price-tagline {
+  margin: 0.4rem 0 0;
+  font-size: 0.85rem;
+  line-height: 1.4;
+  color: var(--text-secondary);
 }
 
 .lp-price-amount {
@@ -3897,6 +3904,12 @@ select option:checked {
   50% { transform: translateY(-8px); }
 }
 
+@media (max-width: 1100px) {
+  .lp-pricing {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 980px) {
   .lp-nav-center {
     display: none;
@@ -3905,8 +3918,7 @@ select option:checked {
   .lp-showcase,
   .lp-highlight-grid,
   .lp-steps,
-  .lp-gallery-grid,
-  .lp-pricing {
+  .lp-gallery-grid {
     grid-template-columns: 1fr;
   }
 
@@ -3924,6 +3936,10 @@ select option:checked {
 }
 
 @media (max-width: 640px) {
+  .lp-pricing {
+    grid-template-columns: 1fr;
+  }
+
   .lp-hero {
     padding-top: 104px;
   }

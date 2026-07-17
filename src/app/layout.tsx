@@ -4,9 +4,9 @@ import Providers from '@/components/Providers';
 import { ThemeProvider } from '@/components/ThemeProvider';
 
 export const metadata: Metadata = {
-  title: 'AturCuan - Laporan Keuangan UMKM',
+  title: 'AturCuan - Keuangan Usaha & Pribadi',
   description:
-    'Platform SaaS untuk manajemen dan pelaporan keuangan UMKM. Kelola omzet, pengeluaran, alokasi dana, dan laporan keuangan dalam satu platform.',
+    'Atur keuangan UMKM dan pribadi dalam satu platform. Catat pemasukan & pengeluaran, sisihkan tabungan lewat kantong dana, pantau rekening, dan unduh laporan.',
   manifest: '/site.webmanifest',
   icons: {
     icon: [

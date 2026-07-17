@@ -254,7 +254,7 @@ export default function AdminUserDashboardModal({
                   </div>
                 </div>
                 <div className="glass-card stat-card blue">
-                  <div className="stat-card-label">Profit</div>
+                  <div className="stat-card-label">Selisih</div>
                   <div className="stat-card-value currency" style={{ color: 'var(--blue)' }}>
                     {formatCurrency(dashboard.profit)}
                   </div>

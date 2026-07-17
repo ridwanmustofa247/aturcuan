@@ -21,8 +21,8 @@ import { PLAN_PRICES_IDR } from '@/lib/subscription/types';
 const STEPS = [
   {
     step: '01',
-    title: 'Daftar & siapin bisnis',
-    text: 'Buat akun dalam hitungan menit, isi profil UMKM, dan mulai dari workspace yang bersih.',
+    title: 'Daftar & siapkan workspace',
+    text: 'Buat akun dalam hitungan menit, pilih profil usaha atau pribadi (termasuk tujuan tabungan), lalu mulai dari workspace yang bersih.',
   },
   {
     step: '02',
@@ -32,7 +32,7 @@ const STEPS = [
   {
     step: '03',
     title: 'Alokasi, pantau, laporkan',
-    text: 'Atur kantong dana, jaga budget, lalu unduh laporan saat bank atau investor meminta.',
+    text: 'Atur kantong dana dan tabungan, jaga budget, lalu unduh laporan saat dibutuhkan.',
   },
 ];
 
@@ -40,7 +40,7 @@ const HIGHLIGHTS = [
   {
     icon: LayoutDashboard,
     title: 'Dashboard analitik',
-    text: 'Lihat omzet, beban, laba, dan tren bulanan tanpa buka spreadsheet.',
+    text: 'Lihat pemasukan, pengeluaran, selisih, dan tren bulanan tanpa buka spreadsheet.',
     color: 'teal',
   },
   {
@@ -77,8 +77,12 @@ const HIGHLIGHTS = [
 
 const FAQS = [
   {
-    q: 'Apakah AturCuan cocok untuk UMKM pemula?',
-    a: 'Ya. Antarmuka dirancang sederhana untuk pemilik usaha yang belum terbiasa akuntansi, tanpa mengorbankan kelengkapan laporan.',
+    q: 'Apakah AturCuan cocok untuk UMKM dan pemula keuangan pribadi?',
+    a: 'Ya. Antarmuka dirancang sederhana untuk pemilik usaha maupun siapa saja yang baru mulai mencatat keuangan, tanpa mengorbankan kelengkapan laporan.',
+  },
+  {
+    q: 'Bisa dipakai untuk keuangan pribadi / tabungan?',
+    a: 'Bisa. Buat workspace pribadi, catat pemasukan, sisihkan ke kantong tabungan, dan pantau saldo di beberapa rekening dalam satu tempat.',
   },
   {
     q: 'Apakah saya bisa mencoba Pro gratis?',
@@ -86,11 +90,11 @@ const FAQS = [
   },
   {
     q: 'Data keuangan saya aman?',
-    a: 'Kami menerapkan autentikasi berlapis, isolasi data per perusahaan, dan praktik keamanan standar untuk aplikasi keuangan online.',
+    a: 'Kami menerapkan autentikasi berlapis, isolasi data per workspace, dan praktik keamanan standar untuk aplikasi keuangan online.',
   },
   {
     q: 'Bisakah dipakai lebih dari satu usaha?',
-    a: 'Paket Business mendukung hingga 3 workspace sehingga Anda bisa mengelola beberapa UMKM dalam satu akun pemilik.',
+    a: 'Paket Business mendukung hingga 3 workspace sehingga Anda bisa mengelola beberapa UMKM atau tujuan keuangan dalam satu akun pemilik.',
   },
 ];
 
@@ -137,11 +141,11 @@ export default function LandingPage() {
               </h1>
             </div>
             <p className="lp-hero-headline">
-              Keuangan UMKM rapi, keputusan bisnis lebih tenang.
+              Keuangan usaha dan pribadi, lebih rapi.
             </p>
             <p className="lp-hero-support">
-              Catat omzet, kendalikan pengeluaran, alokasi dana otomatis, dan hasilkan laporan profesional —
-              semua dalam satu platform.
+              Catat pemasukan &amp; pengeluaran, sisihkan tabungan lewat kantong dana, pantau saldo rekening —
+              cocok untuk UMKM maupun keuangan harian.
             </p>
             <div className="lp-hero-actions">
               <Link href="/register" className="btn btn-primary btn-lg lp-btn-brand">
@@ -189,7 +193,7 @@ export default function LandingPage() {
       <section className="lp-section lp-section-tight">
         <div className="lp-section-head">
           <p className="lp-section-eyebrow">Kenapa AturCuan</p>
-          <h2>Dirancang untuk tempo kerja pemilik UMKM</h2>
+          <h2>Dirancang untuk pemilik usaha dan siapa saja yang ingin menabung serta mengatur keuangan lebih rapi</h2>
           <p className="lp-section-lead">
             Tanpa jargon akuntansi rumit — fokus pada kejelasan angka dan aksi yang bisa Anda ambil hari ini.
           </p>
@@ -237,8 +241,8 @@ export default function LandingPage() {
         <div className="lp-gallery-grid">
           {[
             { src: '/images/feature-transactions.png', label: 'Pencatatan transaksi', alt: 'Screenshot transaksi AturCuan' },
-            { src: '/images/feature-budget.png', label: 'Alokasi & budget', alt: 'Screenshot alokasi dana AturCuan' },
-            { src: '/images/feature-reports.png', label: 'Laporan laba rugi', alt: 'Screenshot laporan AturCuan' },
+            { src: '/images/feature-budget.png', label: 'Alokasi & tabungan', alt: 'Screenshot alokasi dana AturCuan' },
+            { src: '/images/feature-reports.png', label: 'Laporan keuangan', alt: 'Screenshot laporan AturCuan' },
           ].map((shot) => (
             <figure key={shot.src} className="lp-gallery-item">
               <div className="lp-window">
@@ -266,13 +270,17 @@ export default function LandingPage() {
       <section className="lp-section" id="harga">
         <div className="lp-section-head">
           <p className="lp-section-eyebrow">Harga transparan</p>
-          <h2>Mulai gratis, scale saat bisnis tumbuh</h2>
-          <p className="lp-section-lead">Tanpa biaya tersembunyi. Upgrade kapan saja sesuai kebutuhan.</p>
+          <h2>Mulai gratis, naik level saat kebutuhan tumbuh</h2>
+          <p className="lp-section-lead">
+            Satu harga untuk usaha maupun keuangan pribadi &amp; tabungan. Tanpa biaya tersembunyi —
+            upgrade kapan saja.
+          </p>
         </div>
 
         <div className="lp-pricing">
           <article className="lp-price-card">
             <h3>Free</h3>
+            <p className="lp-price-tagline">Mulai catat belanja &amp; sisihkan tabungan</p>
             <p className="lp-price-amount">
               Rp 0<span>/bulan</span>
             </p>
@@ -298,11 +306,44 @@ export default function LandingPage() {
             </Link>
           </article>
 
+          <article className="lp-price-card">
+            <h3>Basic</h3>
+            <p className="lp-price-tagline">Lebih longgar untuk pribadi &amp; usaha kecil</p>
+            <p className="lp-price-amount">
+              Rp {formatIDR(PLAN_PRICES_IDR.BASIC)}
+              <span>/bulan</span>
+            </p>
+            <ul>
+              <li>
+                <Check size={16} /> 500 transaksi/bulan
+              </li>
+              <li>
+                <Check size={16} /> 5 rekening · 1 anggota
+              </li>
+              <li>
+                <Check size={16} /> 10 kategori custom
+              </li>
+              <li>
+                <Check size={16} /> 4 kantong alokasi
+              </li>
+              <li>
+                <Check size={16} /> Export laporan
+              </li>
+              <li>
+                <Check size={16} /> Periode dashboard custom
+              </li>
+            </ul>
+            <Link href="/register" className="btn btn-secondary" style={{ width: '100%' }}>
+              Pilih Basic
+            </Link>
+          </article>
+
           <article className="lp-price-card lp-price-card-featured">
             <p className="lp-price-badge">
               <Sparkles size={14} /> Paling populer
             </p>
             <h3>Pro</h3>
+            <p className="lp-price-tagline">Untuk usaha kecil atau pribadi yang lebih aktif</p>
             <p className="lp-price-amount">
               Rp {formatIDR(PLAN_PRICES_IDR.PRO)}
               <span>/bulan</span>
@@ -315,10 +356,13 @@ export default function LandingPage() {
                 <Check size={16} /> 10 rekening · 2 anggota
               </li>
               <li>
-                <Check size={16} /> 5 kantong alokasi
+                <Check size={16} /> Utang &amp; piutang
               </li>
               <li>
-                <Check size={16} /> Export laporan & branding
+                <Check size={16} /> Gaji karyawan &amp; absensi
+              </li>
+              <li>
+                <Check size={16} /> Export, branding &amp; tipe bisnis
               </li>
               <li>
                 <Check size={16} /> Coba gratis 30 hari
@@ -331,6 +375,7 @@ export default function LandingPage() {
 
           <article className="lp-price-card">
             <h3>Business</h3>
+            <p className="lp-price-tagline">Multi workspace untuk beberapa usaha</p>
             <p className="lp-price-amount">
               Rp {formatIDR(PLAN_PRICES_IDR.BUSINESS)}
               <span>/bulan</span>
@@ -380,9 +425,9 @@ export default function LandingPage() {
             <BrandLogo size={56} />
             <ShieldCheck size={22} className="lp-final-shield" aria-hidden />
           </div>
-          <h2>Siap atur cuan bisnis Anda?</h2>
+          <h2>Siap atur cuan Anda?</h2>
           <p>
-            Bergabunglah dengan pemilik UMKM yang ingin keuangan lebih rapi tanpa spreadsheet berantakan.
+            Untuk usaha, keuangan pribadi, dan tabungan — rapi tanpa spreadsheet berantakan.
           </p>
           <div className="lp-hero-actions" style={{ justifyContent: 'center' }}>
             <Link href="/register" className="btn btn-primary btn-lg lp-btn-brand">
@@ -401,7 +446,7 @@ export default function LandingPage() {
           <BrandLogo size={32} />
           <div>
             <strong>AturCuan</strong>
-            <p>Platform keuangan untuk UMKM Indonesia.</p>
+            <p>Platform keuangan untuk UMKM dan pribadi di Indonesia.</p>
           </div>
         </div>
         <div className="legal-footer-links">
