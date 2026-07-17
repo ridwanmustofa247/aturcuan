@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
@@ -120,13 +120,17 @@ const emptyEmployeeForm = {
   notes: '',
 };
 
-const ATTENDANCE_OPTIONS: { value: AttendanceStatus; label: string }[] = [
-  { value: 'PRESENT', label: 'Hadir' },
-  { value: 'LATE', label: 'Telat' },
-  { value: 'LEAVE', label: 'Izin' },
-  { value: 'SICK', label: 'Sakit' },
-  { value: 'ABSENT', label: 'Absen' },
+const ATTENDANCE_OPTIONS: { value: AttendanceStatus; label: string; short: string }[] = [
+  { value: 'PRESENT', label: 'Hadir', short: 'H' },
+  { value: 'LATE', label: 'Telat', short: 'T' },
+  { value: 'LEAVE', label: 'Izin', short: 'I' },
+  { value: 'SICK', label: 'Sakit', short: 'S' },
+  { value: 'ABSENT', label: 'Absen', short: 'A' },
 ];
+
+function attendanceShort(status: string) {
+  return ATTENDANCE_OPTIONS.find((o) => o.value === status)?.short ?? '·';
+}
 
 function parseTab(value: string | null): PayrollTab {
   if (value === 'absensi' || value === 'gajian' || value === 'karyawan') return value;
@@ -202,6 +206,8 @@ function PayrollPageInner() {
   const [attEmployees, setAttEmployees] = useState<Employee[]>([]);
   const [records, setRecords] = useState<AttendanceRecord[]>([]);
   const [attLoading, setAttLoading] = useState(false);
+  const [openAttCell, setOpenAttCell] = useState<string | null>(null);
+  const attMenuRef = useRef<HTMLDivElement | null>(null);
 
   // Payroll
   const [runs, setRuns] = useState<PayrollRunSummary[]>([]);
@@ -313,6 +319,24 @@ function PayrollPageInner() {
       showFeedback('error', err instanceof Error ? err.message : 'Gagal memuat absensi')
     );
   }, [attPeriod, activeTab, canUsePayroll, fetchAttendance]);
+
+  useEffect(() => {
+    if (!openAttCell) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (attMenuRef.current && !attMenuRef.current.contains(e.target as Node)) {
+        setOpenAttCell(null);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenAttCell(null);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [openAttCell]);
 
   const recordMap = useMemo(() => {
     const map = new Map<string, AttendanceRecord>();
@@ -758,7 +782,7 @@ function PayrollPageInner() {
               style={{ maxWidth: 180 }}
             />
             <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-              Pilih status di dropdown · klik tanggal = tandai semua hadir
+              Klik kotak untuk pilih status · H Hadir · T Telat · I Izin · S Sakit · A Absen
             </div>
           </div>
 
@@ -769,15 +793,15 @@ function PayrollPageInner() {
               Belum ada karyawan aktif.
             </div>
           ) : (
-            <div className="glass-card" style={{ overflowX: 'auto' }}>
-              <table className="data-table" style={{ minWidth: 600 + dayHeaders.length * 88 }}>
+            <div className="glass-card" style={{ overflowX: 'auto', overflowY: 'visible' }}>
+              <table className="data-table" style={{ minWidth: 600 + dayHeaders.length * 48 }}>
                 <thead>
                   <tr>
                     <th style={{ position: 'sticky', left: 0, background: 'var(--bg-secondary)', zIndex: 1 }}>
                       Karyawan
                     </th>
                     {dayHeaders.map((d) => (
-                      <th key={d} style={{ textAlign: 'center', minWidth: 88, padding: '8px 4px' }}>
+                      <th key={d} style={{ textAlign: 'center', minWidth: 44, padding: '8px 4px' }}>
                         <button
                           type="button"
                           className="btn-ghost"
@@ -809,43 +833,122 @@ function PayrollPageInner() {
                         </div>
                       </td>
                       {dayHeaders.map((d) => {
-                        const rec = recordMap.get(`${emp.id}:${d}`);
+                        const cellKey = `${emp.id}:${d}`;
+                        const rec = recordMap.get(cellKey);
                         const st = (rec?.status as AttendanceStatus | '') || '';
                         const colors = statusColor(st);
+                        const isOpen = openAttCell === cellKey;
                         return (
-                          <td key={d} style={{ textAlign: 'center', padding: 4, verticalAlign: 'top' }}>
-                            <select
-                              className="form-input"
-                              value={st}
-                              aria-label={`Absensi ${emp.name} ${d}`}
-                              onChange={(e) =>
-                                setAttendanceStatus(
-                                  emp,
-                                  d,
-                                  e.target.value as AttendanceStatus | ''
-                                )
-                              }
-                              style={{
-                                width: '100%',
-                                minWidth: 78,
-                                maxWidth: 96,
-                                padding: '4px 6px',
-                                fontSize: '0.7rem',
-                                fontWeight: 600,
-                                borderRadius: 8,
-                                border: '1px solid var(--border)',
-                                background: st ? colors.bg : 'var(--bg-secondary)',
-                                color: st ? colors.color : 'var(--text-muted)',
-                                cursor: 'pointer',
-                              }}
+                          <td
+                            key={d}
+                            style={{
+                              textAlign: 'center',
+                              padding: 4,
+                              verticalAlign: 'top',
+                              position: 'relative',
+                              overflow: 'visible',
+                            }}
+                          >
+                            <div
+                              ref={isOpen ? attMenuRef : undefined}
+                              style={{ position: 'relative', display: 'inline-block' }}
                             >
-                              <option value="">—</option>
-                              {ATTENDANCE_OPTIONS.map((opt) => (
-                                <option key={opt.value} value={opt.value}>
-                                  {opt.label}
-                                </option>
-                              ))}
-                            </select>
+                              <button
+                                type="button"
+                                aria-haspopup="listbox"
+                                aria-expanded={isOpen}
+                                aria-label={`Absensi ${emp.name} ${d}`}
+                                title={
+                                  st
+                                    ? ATTENDANCE_OPTIONS.find((o) => o.value === st)?.label
+                                    : 'Pilih status'
+                                }
+                                onClick={() => setOpenAttCell(isOpen ? null : cellKey)}
+                                style={{
+                                  width: 34,
+                                  height: 34,
+                                  borderRadius: 8,
+                                  border: '1px solid var(--border)',
+                                  background: st ? colors.bg : 'transparent',
+                                  color: st ? colors.color : 'var(--text-muted)',
+                                  fontWeight: 700,
+                                  fontSize: '0.75rem',
+                                  cursor: 'pointer',
+                                }}
+                              >
+                                {attendanceShort(st)}
+                              </button>
+                              {isOpen && (
+                                <div
+                                  role="listbox"
+                                  style={{
+                                    position: 'absolute',
+                                    top: '100%',
+                                    left: '50%',
+                                    transform: 'translateX(-50%)',
+                                    marginTop: 4,
+                                    minWidth: 120,
+                                    zIndex: 40,
+                                    background: 'var(--bg-secondary)',
+                                    border: '1px solid var(--border)',
+                                    borderRadius: 10,
+                                    boxShadow: '0 10px 28px rgba(0,0,0,0.35)',
+                                    padding: 4,
+                                    textAlign: 'left',
+                                  }}
+                                >
+                                  {ATTENDANCE_OPTIONS.map((opt) => {
+                                    const optColors = statusColor(opt.value);
+                                    const selected = st === opt.value;
+                                    return (
+                                      <button
+                                        key={opt.value}
+                                        type="button"
+                                        role="option"
+                                        aria-selected={selected}
+                                        onClick={async () => {
+                                          setOpenAttCell(null);
+                                          await setAttendanceStatus(emp, d, opt.value);
+                                        }}
+                                        style={{
+                                          display: 'flex',
+                                          alignItems: 'center',
+                                          gap: 8,
+                                          width: '100%',
+                                          padding: '8px 10px',
+                                          border: 'none',
+                                          borderRadius: 8,
+                                          background: selected ? optColors.bg : 'transparent',
+                                          color: selected ? optColors.color : 'var(--text-primary)',
+                                          cursor: 'pointer',
+                                          fontSize: '0.8rem',
+                                          fontWeight: selected ? 700 : 500,
+                                        }}
+                                      >
+                                        <span
+                                          style={{
+                                            width: 22,
+                                            height: 22,
+                                            borderRadius: 6,
+                                            display: 'inline-flex',
+                                            alignItems: 'center',
+                                            justifyContent: 'center',
+                                            background: optColors.bg,
+                                            color: optColors.color,
+                                            fontWeight: 700,
+                                            fontSize: '0.7rem',
+                                            flexShrink: 0,
+                                          }}
+                                        >
+                                          {opt.short}
+                                        </span>
+                                        {opt.label}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </div>
                             {emp.payRateType === 'HOURLY' &&
                               (st === 'PRESENT' || st === 'LATE') && (
                                 <input
@@ -855,8 +958,7 @@ function PayrollPageInner() {
                                   step={0.5}
                                   className="form-input"
                                   style={{
-                                    width: '100%',
-                                    maxWidth: 96,
+                                    width: 42,
                                     marginTop: 4,
                                     padding: '2px 4px',
                                     fontSize: '0.65rem',
