@@ -121,7 +121,13 @@ const emptyEmployeeForm = {
   notes: '',
 };
 
-const ATTENDANCE_CYCLE: AttendanceStatus[] = ['PRESENT', 'LATE', 'LEAVE', 'SICK', 'ABSENT'];
+const ATTENDANCE_OPTIONS: { value: AttendanceStatus; label: string }[] = [
+  { value: 'PRESENT', label: 'Hadir' },
+  { value: 'LATE', label: 'Telat' },
+  { value: 'LEAVE', label: 'Izin' },
+  { value: 'SICK', label: 'Sakit' },
+  { value: 'ABSENT', label: 'Absen' },
+];
 
 function parseTab(value: string | null): PayrollTab {
   if (value === 'absensi' || value === 'gajian' || value === 'karyawan') return value;
@@ -409,15 +415,18 @@ function PayrollPageInner() {
     });
   };
 
-  const cycleAttendance = async (emp: Employee, date: string) => {
+  const setAttendanceStatus = async (
+    emp: Employee,
+    date: string,
+    status: AttendanceStatus | ''
+  ) => {
+    if (!status) return;
     const current = recordMap.get(`${emp.id}:${date}`);
-    const idx = current ? ATTENDANCE_CYCLE.indexOf(current.status as AttendanceStatus) : -1;
-    const next = ATTENDANCE_CYCLE[(idx + 1) % ATTENDANCE_CYCLE.length];
     const hours =
-      emp.payRateType === 'HOURLY' && (next === 'PRESENT' || next === 'LATE')
+      emp.payRateType === 'HOURLY' && (status === 'PRESENT' || status === 'LATE')
         ? current?.hoursWorked ?? emp.defaultHoursPerDay
         : null;
-    await upsertAttendance(emp.id, date, next, hours);
+    await upsertAttendance(emp.id, date, status, hours);
   };
 
   const markAllPresent = async (date: string) => {
@@ -750,7 +759,7 @@ function PayrollPageInner() {
               style={{ maxWidth: 180 }}
             />
             <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
-              Klik sel untuk ganti status · H = Hadir, T = Telat, I = Izin, S = Sakit, A = Absen
+              Pilih status di dropdown · klik tanggal = tandai semua hadir
             </div>
           </div>
 
@@ -762,14 +771,14 @@ function PayrollPageInner() {
             </div>
           ) : (
             <div className="glass-card" style={{ overflowX: 'auto' }}>
-              <table className="data-table" style={{ minWidth: 600 + dayHeaders.length * 42 }}>
+              <table className="data-table" style={{ minWidth: 600 + dayHeaders.length * 88 }}>
                 <thead>
                   <tr>
                     <th style={{ position: 'sticky', left: 0, background: 'var(--bg-secondary)', zIndex: 1 }}>
                       Karyawan
                     </th>
                     {dayHeaders.map((d) => (
-                      <th key={d} style={{ textAlign: 'center', minWidth: 42, padding: '8px 4px' }}>
+                      <th key={d} style={{ textAlign: 'center', minWidth: 88, padding: '8px 4px' }}>
                         <button
                           type="button"
                           className="btn-ghost"
@@ -802,40 +811,42 @@ function PayrollPageInner() {
                       </td>
                       {dayHeaders.map((d) => {
                         const rec = recordMap.get(`${emp.id}:${d}`);
-                        const st = rec?.status || '';
+                        const st = (rec?.status as AttendanceStatus | '') || '';
                         const colors = statusColor(st);
-                        const short =
-                          st === 'PRESENT'
-                            ? 'H'
-                            : st === 'LATE'
-                              ? 'T'
-                              : st === 'LEAVE'
-                                ? 'I'
-                                : st === 'SICK'
-                                  ? 'S'
-                                  : st === 'ABSENT'
-                                    ? 'A'
-                                    : '·';
                         return (
-                          <td key={d} style={{ textAlign: 'center', padding: 4 }}>
-                            <button
-                              type="button"
-                              onClick={() => cycleAttendance(emp, d)}
-                              title={st ? attendanceStatusLabel(st) : 'Belum diisi'}
+                          <td key={d} style={{ textAlign: 'center', padding: 4, verticalAlign: 'top' }}>
+                            <select
+                              className="form-input"
+                              value={st}
+                              aria-label={`Absensi ${emp.name} ${d}`}
+                              onChange={(e) =>
+                                setAttendanceStatus(
+                                  emp,
+                                  d,
+                                  e.target.value as AttendanceStatus | ''
+                                )
+                              }
                               style={{
-                                width: 34,
-                                height: 34,
+                                width: '100%',
+                                minWidth: 78,
+                                maxWidth: 96,
+                                padding: '4px 6px',
+                                fontSize: '0.7rem',
+                                fontWeight: 600,
                                 borderRadius: 8,
                                 border: '1px solid var(--border)',
-                                background: st ? colors.bg : 'transparent',
+                                background: st ? colors.bg : 'var(--bg-secondary)',
                                 color: st ? colors.color : 'var(--text-muted)',
-                                fontWeight: 700,
-                                fontSize: '0.75rem',
                                 cursor: 'pointer',
                               }}
                             >
-                              {short}
-                            </button>
+                              <option value="">—</option>
+                              {ATTENDANCE_OPTIONS.map((opt) => (
+                                <option key={opt.value} value={opt.value}>
+                                  {opt.label}
+                                </option>
+                              ))}
+                            </select>
                             {emp.payRateType === 'HOURLY' &&
                               (st === 'PRESENT' || st === 'LATE') && (
                                 <input
@@ -845,7 +856,8 @@ function PayrollPageInner() {
                                   step={0.5}
                                   className="form-input"
                                   style={{
-                                    width: 42,
+                                    width: '100%',
+                                    maxWidth: 96,
                                     marginTop: 4,
                                     padding: '2px 4px',
                                     fontSize: '0.65rem',
