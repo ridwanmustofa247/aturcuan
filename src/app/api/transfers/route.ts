@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
+import { computeAccountBalances } from '@/lib/accounts';
 import { requireCompanyAccess } from '@/lib/api-auth';
+import { formatCurrency } from '@/lib/utils';
 
 export async function GET() {
   try {
@@ -43,7 +45,7 @@ export async function POST(req: Request) {
     }
 
     const parsedAmount = parseFloat(amount);
-    if (parsedAmount <= 0) {
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
       return NextResponse.json({ error: 'Jumlah transfer harus lebih dari 0' }, { status: 400 });
     }
 
@@ -54,6 +56,18 @@ export async function POST(req: Request) {
 
     if (!fromAccount || !toAccount) {
       return NextResponse.json({ error: 'Rekening tidak valid' }, { status: 400 });
+    }
+
+    const balances = await computeAccountBalances(companyId);
+    const fromBalance = balances.find((a) => a.id === fromAccountId)?.balance ?? 0;
+    // Bandingkan dalam satuan rupiah bulat
+    if (Math.round(parsedAmount) > Math.round(fromBalance)) {
+      return NextResponse.json(
+        {
+          error: `Jumlah transfer melebihi saldo ${fromAccount.name} (${formatCurrency(fromBalance)})`,
+        },
+        { status: 400 }
+      );
     }
 
     const transfer = await prisma.accountTransfer.create({

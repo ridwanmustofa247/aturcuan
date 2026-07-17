@@ -307,6 +307,14 @@ export default function AccountsPage() {
 
   const handleTransfer = async (e: React.FormEvent) => {
     e.preventDefault();
+    const fromAcc = accounts.find((a) => a.id === transferForm.fromAccountId);
+    const amount = parseFloat(transferForm.amount);
+    if (fromAcc && Number.isFinite(amount) && Math.round(amount) > Math.round(fromAcc.balance)) {
+      alert(
+        `Jumlah transfer melebihi saldo ${fromAcc.name} (${formatCurrency(fromAcc.balance)})`
+      );
+      return;
+    }
     try {
       const res = await fetch('/api/transfers', {
         method: 'POST',
@@ -1154,6 +1162,22 @@ export default function AccountsPage() {
                     placeholder="0"
                     required
                   />
+                  {transferForm.fromAccountId &&
+                    (() => {
+                      const fromAcc = accounts.find((a) => a.id === transferForm.fromAccountId);
+                      if (!fromAcc) return null;
+                      return (
+                        <p
+                          style={{
+                            margin: '6px 0 0',
+                            fontSize: '0.75rem',
+                            color: 'var(--text-secondary)',
+                          }}
+                        >
+                          Maksimal: {formatCurrency(Math.max(0, fromAcc.balance))}
+                        </p>
+                      );
+                    })()}
                 </div>
                 <div className="form-group">
                   <label className="form-label">Keterangan</label>

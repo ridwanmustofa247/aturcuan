@@ -76,6 +76,8 @@ interface DashboardData {
     incomeTarget?: number;
     incomeNet?: number;
     incomeSelisih?: number;
+    allocationGroupId?: string | null;
+    group?: { id: string; name: string; color: string | null; sortOrder: number } | null;
   }[];
   totalAllocated: number;
   unallocated: number;
@@ -279,6 +281,42 @@ export default function DashboardPage() {
     );
   })();
   const ungroupedAccountsForDash = data.accountBalances.filter((a) => !a.accountGroupId);
+
+  const pocketGroupsForDash = (() => {
+    const byGroup = new Map<
+      string,
+      {
+        id: string;
+        name: string;
+        color: string | null;
+        sortOrder: number;
+        pockets: typeof data.omzetAllocations;
+        totalBalance: number;
+      }
+    >();
+    for (const alloc of data.omzetAllocations) {
+      if (!alloc.allocationGroupId || !alloc.group) continue;
+      const existing = byGroup.get(alloc.allocationGroupId);
+      const bal = alloc.pocketBalance ?? alloc.amount;
+      if (existing) {
+        existing.pockets.push(alloc);
+        existing.totalBalance += bal;
+      } else {
+        byGroup.set(alloc.allocationGroupId, {
+          id: alloc.group.id,
+          name: alloc.group.name,
+          color: alloc.group.color,
+          sortOrder: alloc.group.sortOrder,
+          pockets: [alloc],
+          totalBalance: bal,
+        });
+      }
+    }
+    return Array.from(byGroup.values()).sort(
+      (a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name)
+    );
+  })();
+  const ungroupedPocketsForDash = data.omzetAllocations.filter((a) => !a.allocationGroupId);
 
   return (
     <div>
@@ -795,14 +833,117 @@ export default function DashboardPage() {
                 </div>
               )}
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '0', marginBottom: '12px' }}>
-                {data.omzetAllocations.map((alloc, i) => {
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '12px', marginBottom: '12px' }}>
+                {pocketGroupsForDash.map((g) => (
+                  <div
+                    key={g.id}
+                    style={{
+                      padding: '12px',
+                      borderRadius: '10px',
+                      background: 'var(--bg-secondary)',
+                      borderLeft: `3px solid ${g.color || '#3b82f6'}`,
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: '12px',
+                        marginBottom: '8px',
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontWeight: 600 }}>{g.name}</div>
+                        <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                          {g.pockets.length} kantong
+                        </div>
+                      </div>
+                      <span
+                        className="currency"
+                        style={{
+                          fontWeight: 700,
+                          color: g.totalBalance < 0 ? 'var(--rose)' : 'var(--blue)',
+                        }}
+                      >
+                        {formatCurrency(g.totalBalance)}
+                      </span>
+                    </div>
+                    <div style={{ display: 'grid', gap: '0' }}>
+                      {g.pockets.map((alloc, i) => {
+                        const balance = alloc.pocketBalance ?? alloc.amount;
+                        return (
+                          <div
+                            key={alloc.id || i}
+                            style={{
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'flex-start',
+                              gap: '12px',
+                              padding: '8px 0',
+                              borderTop: '1px solid var(--border)',
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', minWidth: 0 }}>
+                              <div
+                                style={{
+                                  width: '8px',
+                                  height: '8px',
+                                  borderRadius: '50%',
+                                  background: alloc.color,
+                                  marginTop: '5px',
+                                  flexShrink: 0,
+                                }}
+                              />
+                              <div style={{ minWidth: 0 }}>
+                                <div>
+                                  <span style={{ fontSize: '0.875rem' }}>{alloc.name}</span>
+                                  <span
+                                    style={{
+                                      fontSize: '0.75rem',
+                                      color: 'var(--text-secondary)',
+                                      marginLeft: '6px',
+                                    }}
+                                  >
+                                    ({alloc.percentage || 0}%)
+                                  </span>
+                                </div>
+                                {alloc.accountName && (
+                                  <div
+                                    style={{
+                                      fontSize: '0.75rem',
+                                      color: 'var(--text-muted)',
+                                      marginTop: '2px',
+                                    }}
+                                  >
+                                    {alloc.accountName}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                            <span
+                              className="currency"
+                              style={{
+                                fontWeight: 600,
+                                flexShrink: 0,
+                                fontSize: '0.875rem',
+                                color: balance < 0 ? 'var(--rose)' : 'var(--blue)',
+                              }}
+                            >
+                              {formatCurrency(balance)}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+
+                {ungroupedPocketsForDash.map((alloc, i) => {
                   const balance = alloc.pocketBalance ?? alloc.amount;
-                  // Selisih vs % dari income periode (bukan dari total saldo rekening)
                   const target = alloc.incomeTarget ?? 0;
                   const selisih = alloc.incomeSelisih ?? 0;
-                  const hasSelisih =
-                    (data.totalIncome || 0) > 0 && Math.abs(selisih) >= 1;
+                  const hasSelisih = (data.totalIncome || 0) > 0 && Math.abs(selisih) >= 1;
                   return (
                     <div
                       key={alloc.id || i}
@@ -829,7 +970,13 @@ export default function DashboardPage() {
                         <div style={{ minWidth: 0 }}>
                           <div>
                             <span>{alloc.name}</span>
-                            <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginLeft: '6px' }}>
+                            <span
+                              style={{
+                                fontSize: '0.75rem',
+                                color: 'var(--text-secondary)',
+                                marginLeft: '6px',
+                              }}
+                            >
                               ({alloc.percentage || 0}%)
                             </span>
                           </div>
@@ -840,9 +987,7 @@ export default function DashboardPage() {
                           {alloc.accountName ? (
                             <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
                               {alloc.accountName}:{' '}
-                              <span className="currency">
-                                {formatCurrency(alloc.accountBalance ?? 0)}
-                              </span>
+                              <span className="currency">{formatCurrency(alloc.accountBalance ?? 0)}</span>
                             </div>
                           ) : (
                             <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '2px' }}>
@@ -863,7 +1008,9 @@ export default function DashboardPage() {
                                 {selisih > 0 ? '+' : ''}
                                 {formatCurrency(selisih)}
                               </span>
-                              <span style={{ fontWeight: 400, marginLeft: '4px', color: 'var(--text-muted)' }}>
+                              <span
+                                style={{ fontWeight: 400, marginLeft: '4px', color: 'var(--text-muted)' }}
+                              >
                                 (target income {formatCurrency(target)})
                               </span>
                             </div>

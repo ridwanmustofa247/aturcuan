@@ -100,6 +100,7 @@ Entitas penting:
 | `Transaction` | Pemasukan / pengeluaran |
 | `AccountTransfer` | Transfer antar rekening |
 | `AllocationCategory` + `BudgetAllocation` + `AllocationLedger` | Kantong: `sharePercent` tampilan + ledger income |
+| `AllocationGroup` | Grup tampilan kantong (opsional); Σ saldo di UI; terpisah dari `%` alokasi |
 | `Contact` + `Debt` + `DebtPayment` | Utang/piutang |
 | `WhatsAppLink` | Pairing nomor WA → user + company |
 | `WhatsAppSession` | Draft percakapan (konfirmasi / klarifikasi) |

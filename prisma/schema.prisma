@@ -63,6 +63,7 @@ model Company {
   transactions         Transaction[]
   budgets              BudgetAllocation[]
   allocationCategories AllocationCategory[]
+  allocationGroups     AllocationGroup[]
   accounts             Account[]
   accountGroups        AccountGroup[]
   transfers            AccountTransfer[]
@@ -73,6 +74,19 @@ model Company {
   debtPayments         DebtPayment[]
   whatsappLinks        WhatsAppLink[]
   whatsappSessions     WhatsAppSession[]
+}
+
+/// Display-only group of kantong (saldo grup = Σ displayBalance anggota). Terpisah dari aturan %.
+model AllocationGroup {
+  id                   String               @id @default(cuid())
+  name                 String
+  color                String?
+  sortOrder            Int                  @default(0)
+  companyId            String
+  company              Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  allocationCategories AllocationCategory[]
+
+  @@index([companyId])
 }
 
 /// Display-only group of accounts (saldo grup = Σ anggota). Terpisah dari kantong alokasi.
@@ -166,23 +180,28 @@ model Category {
 }
 
 model AllocationCategory {
-  id              String                     @id @default(cuid())
-  name            String
-  color           String?
-  icon            String?
-  sortOrder       Int                        @default(0)
+  id                String                     @id @default(cuid())
+  name              String
+  color             String?
+  icon              String?
+  sortOrder         Int                        @default(0)
   /// USER = normal pocket; UNALLOCATED = legacy system pocket (hidden in new UI)
-  kind            String                     @default("USER")
+  kind              String                     @default("USER")
   /// Share of linked account balance shown on this pocket (siblings on same account must sum to 100)
-  sharePercent    Float                      @default(100)
-  companyId       String
-  accountId       String?
-  company         Company                    @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  account         Account?                   @relation(fields: [accountId], references: [id], onDelete: SetNull)
-  budgets         BudgetAllocation[]
-  expenseLinks    AllocationExpenseCategory[]
-  ledgers         AllocationLedger[]
-  transactions    Transaction[]
+  sharePercent      Float                      @default(100)
+  companyId         String
+  accountId         String?
+  /// Grup tampilan opsional; satu kantong maksimal satu grup
+  allocationGroupId String?
+  company           Company                    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  account           Account?                   @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  allocationGroup   AllocationGroup?           @relation(fields: [allocationGroupId], references: [id], onDelete: SetNull)
+  budgets           BudgetAllocation[]
+  expenseLinks      AllocationExpenseCategory[]
+  ledgers           AllocationLedger[]
+  transactions      Transaction[]
+
+  @@index([allocationGroupId])
 }
 
 /// Many expense categories per allocation pos; each expense category links to at most one pos.

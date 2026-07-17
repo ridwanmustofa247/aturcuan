@@ -11,6 +11,7 @@ import {
   Trash2,
   X,
   Wallet,
+  FolderOpen,
 } from 'lucide-react';
 import { formatCurrency, getCurrentPeriod } from '@/lib/utils';
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip as RechartsTooltip } from 'recharts';
@@ -88,6 +89,17 @@ interface AllocationCategory {
   kind?: string;
   accountId?: string | null;
   account?: { id: string; name: string; color: string; type: string } | null;
+  allocationGroupId?: string | null;
+  allocationGroup?: { id: string; name: string; color: string; sortOrder: number } | null;
+}
+
+interface AllocationGroupRow {
+  id: string;
+  name: string;
+  color: string;
+  sortOrder: number;
+  allocationCategoryIds: string[];
+  totalBalance?: number;
 }
 
 interface PocketInfo {
@@ -105,6 +117,7 @@ export default function BudgetPage() {
   const guardedFetch = useGuardedFetch();
   const [period, setPeriod] = useState(getCurrentPeriod());
   const [categories, setCategories] = useState<AllocationCategory[]>([]);
+  const [groups, setGroups] = useState<AllocationGroupRow[]>([]);
   const [accounts, setAccounts] = useState<AccountOption[]>([]);
   const [rules, setRules] = useState<Record<string, number>>({});
   const [pockets, setPockets] = useState<Record<string, PocketInfo>>({});
@@ -112,12 +125,19 @@ export default function BudgetPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [isCatModalOpen, setIsCatModalOpen] = useState(false);
+  const [isGroupModalOpen, setIsGroupModalOpen] = useState(false);
   const [isReorderMode, setIsReorderMode] = useState(false);
   const [catForm, setCatForm] = useState({
     id: '',
     name: '',
     color: '#64748b',
     accountId: '',
+  });
+  const [groupForm, setGroupForm] = useState({
+    id: '',
+    name: '',
+    color: '#3b82f6',
+    allocationCategoryIds: [] as string[],
   });
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
@@ -138,10 +158,11 @@ export default function BudgetPage() {
   const fetchData = async () => {
     setIsLoading(true);
     try {
-      const [catRes, budgetRes, dashRes] = await Promise.all([
+      const [catRes, budgetRes, dashRes, groupRes] = await Promise.all([
         fetch('/api/allocation-categories'),
         fetch(`/api/budget?period=${period}`),
         fetch('/api/dashboard'),
+        fetch('/api/allocation-groups'),
       ]);
 
       if (catRes.ok) {
@@ -182,6 +203,10 @@ export default function BudgetPage() {
       if (dashRes.ok) {
         const dashData = await dashRes.json();
         setTotalIncome(dashData.totalIncome || 0);
+      }
+
+      if (groupRes.ok) {
+        setGroups(await groupRes.json());
       }
     } catch (error) {
       console.error('Error fetching data:', error);
@@ -308,10 +333,211 @@ export default function BudgetPage() {
     }
   };
 
+  const openGroupModal = (group?: AllocationGroupRow) => {
+    if (group) {
+      setGroupForm({
+        id: group.id,
+        name: group.name,
+        color: group.color || '#3b82f6',
+        allocationCategoryIds: group.allocationCategoryIds?.length
+          ? [...group.allocationCategoryIds]
+          : userCategories.filter((c) => c.allocationGroupId === group.id).map((c) => c.id),
+      });
+    } else {
+      setGroupForm({ id: '', name: '', color: '#3b82f6', allocationCategoryIds: [] });
+    }
+    setIsGroupModalOpen(true);
+  };
+
+  const toggleGroupCategory = (categoryId: string) => {
+    setGroupForm((prev) => {
+      const has = prev.allocationCategoryIds.includes(categoryId);
+      return {
+        ...prev,
+        allocationCategoryIds: has
+          ? prev.allocationCategoryIds.filter((id) => id !== categoryId)
+          : [...prev.allocationCategoryIds, categoryId],
+      };
+    });
+  };
+
+  const handleSaveGroup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (groupForm.allocationCategoryIds.length < 1) {
+      showFeedback('error', 'Pilih minimal satu kantong');
+      return;
+    }
+    try {
+      const isEdit = !!groupForm.id;
+      const res = await fetch(
+        isEdit ? `/api/allocation-groups/${groupForm.id}` : '/api/allocation-groups',
+        {
+          method: isEdit ? 'PUT' : 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: groupForm.name,
+            color: groupForm.color,
+            allocationCategoryIds: groupForm.allocationCategoryIds,
+          }),
+        }
+      );
+      if (res.ok) {
+        setIsGroupModalOpen(false);
+        showFeedback('success', isEdit ? 'Grup berhasil diperbarui' : 'Grup berhasil dibuat');
+        fetchData();
+      } else {
+        const data = await res.json().catch(() => null);
+        showFeedback('error', data?.error || 'Gagal menyimpan grup');
+      }
+    } catch (error) {
+      console.error('Error saving group:', error);
+      showFeedback('error', 'Gagal menyimpan grup');
+    }
+  };
+
+  const handleDeleteGroup = async (id: string) => {
+    if (!confirm('Hapus grup ini? Kantong tetap ada (tanpa grup).')) return;
+    try {
+      const res = await guardedFetch(`/api/allocation-groups/${id}`, { method: 'DELETE' });
+      if (res.ok) {
+        showFeedback('success', 'Grup berhasil dihapus');
+        fetchData();
+      } else {
+        const data = await res.json().catch(() => null);
+        showFeedback('error', data?.error || 'Gagal menghapus grup');
+      }
+    } catch (error) {
+      console.error('Error deleting group:', error);
+      showFeedback('error', 'Gagal menghapus grup');
+    }
+  };
+
   const totalPercentage = userCategories.reduce(
     (sum, c) => sum + (rules[c.id] || 0),
     0
   );
+
+  const ungroupedCategories = userCategories.filter((c) => !c.allocationGroupId);
+  const groupsWithMembers = groups.map((g) => {
+    const members = userCategories.filter((c) => c.allocationGroupId === g.id);
+    const totalBalance = members.reduce(
+      (s, c) => s + (pockets[c.id]?.displayBalance ?? pockets[c.id]?.balance ?? 0),
+      0
+    );
+    return { ...g, members, totalBalance };
+  });
+
+  const renderPocketCard = (cat: AllocationCategory, idx?: number, nested = false) => {
+    const percentage = rules[cat.id] || 0;
+    const pocket = pockets[cat.id];
+    const linkedAccountId = cat.accountId || cat.account?.id || null;
+    const displayShare = pocket?.sharePercent ?? (percentage || 100);
+
+    return (
+      <div
+        key={cat.id}
+        className="glass-card budget-card"
+        style={
+          nested
+            ? {
+                padding: '12px 14px',
+                background: 'var(--bg-secondary)',
+              }
+            : undefined
+        }
+      >
+        <div className="budget-card-header">
+          <div className="budget-category">
+            <div
+              className="budget-category-icon"
+              style={{ background: `${cat.color}20`, color: cat.color }}
+            >
+              <Wallet size={20} />
+            </div>
+            <div>
+              <div style={{ fontWeight: 500 }}>{cat.name}</div>
+              <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                {cat.account?.name
+                  ? `Rekening: ${cat.account.name} · bagian tampilan ~${displayShare.toFixed(0)}%`
+                  : 'Belum dikaitkan ke rekening'}
+              </div>
+            </div>
+          </div>
+          <div
+            style={{ display: 'flex', alignItems: 'center', gap: '8px' }}
+            data-tour={idx === 0 ? 'budget-percent-input' : undefined}
+          >
+            <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>%</span>
+            <input
+              type="number"
+              className="form-input"
+              style={{ width: '80px', textAlign: 'right' }}
+              value={percentage}
+              onChange={(e) => updatePercentage(cat.id, e.target.value)}
+              min="0"
+              max="100"
+              step="0.1"
+              title="% alokasi (income + tampilan)"
+            />
+            <button
+              className="btn-ghost"
+              onClick={() => {
+                setCatForm({
+                  id: cat.id,
+                  name: cat.name,
+                  color: cat.color,
+                  accountId: linkedAccountId || '',
+                });
+                setIsCatModalOpen(true);
+              }}
+            >
+              <Edit2 size={16} />
+            </button>
+            <button
+              className="btn-ghost"
+              style={{ color: 'var(--rose)' }}
+              onClick={() => handleDeleteCategory(cat.id)}
+            >
+              <Trash2 size={16} />
+            </button>
+          </div>
+        </div>
+
+        <div
+          className="budget-amounts"
+          style={{
+            marginTop: '14px',
+            paddingTop: '12px',
+            borderTop: '1px solid var(--border)',
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: '12px 20px',
+          }}
+        >
+          <div>
+            Saldo terkait:{' '}
+            <span className="currency" style={{ fontWeight: 700, color: 'var(--blue)' }}>
+              {formatCurrency(pocket?.displayBalance ?? pocket?.balance ?? 0)}
+            </span>
+          </div>
+          <div style={{ color: 'var(--text-secondary)' }}>
+            Pemasukan masuk:{' '}
+            <span className="currency">{formatCurrency(pocket?.monthIn ?? 0)}</span>
+          </div>
+          <div style={{ color: 'var(--text-secondary)' }}>
+            Keluar bulan ini:{' '}
+            <span className="currency">{formatCurrency(pocket?.monthOut ?? 0)}</span>
+          </div>
+          {pocket?.accountBalance != null && (
+            <div>
+              Saldo rekening:{' '}
+              <span className="currency">{formatCurrency(pocket.accountBalance)}</span>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  };
 
   const pieChartData = (() => {
     const rows = userCategories
@@ -431,6 +657,14 @@ export default function BudgetPage() {
                 {isReorderMode ? 'Selesai' : 'Edit Posisi'}
               </button>
               <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => openGroupModal()}
+                disabled={userCategories.length < 1}
+              >
+                <FolderOpen size={16} /> Buat Grup
+              </button>
+              <button
                 className="btn btn-secondary btn-sm"
                 data-tour="budget-add"
                 onClick={() => {
@@ -458,113 +692,99 @@ export default function BudgetPage() {
               <div className="empty-state glass-card">
                 <p>Belum ada kantong. Tambahkan kantong dan kaitkan ke rekening.</p>
               </div>
-            ) : (
+            ) : isReorderMode ? (
               <SortableList
                 items={userCategories}
                 onReorder={handleReorderCategories}
                 disabled={!isReorderMode}
                 style={{ display: 'grid', gap: '12px' }}
-                renderItem={(cat, idx) => {
-                  const percentage = rules[cat.id] || 0;
-                  const pocket = pockets[cat.id];
-                  const linkedAccountId = cat.accountId || cat.account?.id || null;
-                  const displayShare = pocket?.sharePercent ?? (percentage || 100);
-
-                  return (
-                    <div className="glass-card budget-card">
-                      <div className="budget-card-header">
-                        <div className="budget-category">
-                          <div
-                            className="budget-category-icon"
-                            style={{ background: `${cat.color}20`, color: cat.color }}
-                          >
-                            <Wallet size={20} />
-                          </div>
-                          <div>
-                            <div style={{ fontWeight: 500 }}>{cat.name}</div>
-                            <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
-                              {cat.account?.name
-                                ? `Rekening: ${cat.account.name} · bagian tampilan ~${displayShare.toFixed(0)}%`
-                                : 'Belum dikaitkan ke rekening'}
-                            </div>
-                          </div>
-                        </div>
-                        <div
-                          style={{ display: 'flex', alignItems: 'center', gap: '8px' }}
-                          data-tour={idx === 0 ? 'budget-percent-input' : undefined}
-                        >
-                          <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>%</span>
-                          <input
-                            type="number"
-                            className="form-input"
-                            style={{ width: '80px', textAlign: 'right' }}
-                            value={percentage}
-                            onChange={(e) => updatePercentage(cat.id, e.target.value)}
-                            min="0"
-                            max="100"
-                            step="0.1"
-                            title="% alokasi (income + tampilan)"
-                          />
-                          <button
-                            className="btn-ghost"
-                            onClick={() => {
-                              setCatForm({
-                                id: cat.id,
-                                name: cat.name,
-                                color: cat.color,
-                                accountId: linkedAccountId || '',
-                              });
-                              setIsCatModalOpen(true);
-                            }}
-                          >
-                            <Edit2 size={16} />
-                          </button>
-                          <button
-                            className="btn-ghost"
-                            style={{ color: 'var(--rose)' }}
-                            onClick={() => handleDeleteCategory(cat.id)}
-                          >
-                            <Trash2 size={16} />
-                          </button>
-                        </div>
-                      </div>
-
-                      <div
-                        className="budget-amounts"
-                        style={{
-                          marginTop: '14px',
-                          paddingTop: '12px',
-                          borderTop: '1px solid var(--border)',
-                          display: 'flex',
-                          flexWrap: 'wrap',
-                          gap: '12px 20px',
-                        }}
-                      >
-                        <div>
-                          Saldo terkait:{' '}
-                          <span className="currency" style={{ fontWeight: 700, color: 'var(--blue)' }}>
-                            {formatCurrency(pocket?.displayBalance ?? pocket?.balance ?? 0)}
+                renderItem={(cat, idx) => renderPocketCard(cat, idx)}
+              />
+            ) : (
+              <div style={{ display: 'grid', gap: '16px' }}>
+                {groupsWithMembers.map((g) => (
+                  <div
+                    key={g.id}
+                    className="glass-card"
+                    style={{
+                      padding: '16px 18px',
+                      borderLeft: `3px solid ${g.color || '#3b82f6'}`,
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'flex-start',
+                        gap: '12px',
+                        marginBottom: '12px',
+                      }}
+                    >
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <FolderOpen size={16} style={{ color: g.color || '#3b82f6', flexShrink: 0 }} />
+                          <span style={{ fontWeight: 700 }}>{g.name}</span>
+                          <span style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+                            {g.members.length} kantong
                           </span>
                         </div>
-                        <div style={{ color: 'var(--text-secondary)' }}>
-                          Pemasukan masuk:{' '}
-                          <span className="currency">{formatCurrency(pocket?.monthIn ?? 0)}</span>
+                        <div
+                          className="currency"
+                          style={{
+                            fontSize: '1.35rem',
+                            fontWeight: 700,
+                            marginTop: '6px',
+                            color: g.totalBalance >= 0 ? 'var(--blue)' : 'var(--rose)',
+                          }}
+                        >
+                          {formatCurrency(g.totalBalance)}
                         </div>
-                        <div style={{ color: 'var(--text-secondary)' }}>
-                          Keluar bulan ini:{' '}
-                          <span className="currency">{formatCurrency(pocket?.monthOut ?? 0)}</span>
-                        </div>
-                        {pocket?.accountBalance != null && (
-                          <div>
-                            Saldo rekening:{' '}
-                            <span className="currency">{formatCurrency(pocket.accountBalance)}</span>
-                          </div>
-                        )}
+                      </div>
+                      <div style={{ display: 'flex', gap: '4px', flexShrink: 0 }}>
+                        <button className="btn-ghost" onClick={() => openGroupModal(g)} title="Edit grup">
+                          <Edit2 size={16} />
+                        </button>
+                        <button
+                          className="btn-ghost"
+                          style={{ color: 'var(--rose)' }}
+                          onClick={() => handleDeleteGroup(g.id)}
+                          title="Hapus grup"
+                        >
+                          <Trash2 size={16} />
+                        </button>
                       </div>
                     </div>
-                  );
-                }}
-              />
+                    <div style={{ display: 'grid', gap: '10px' }}>
+                      {g.members.map((cat) => renderPocketCard(cat, undefined, true))}
+                      {g.members.length === 0 && (
+                        <p style={{ margin: 0, fontSize: '0.8125rem', color: 'var(--text-muted)' }}>
+                          Belum ada kantong di grup ini.
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                ))}
+
+                {ungroupedCategories.length > 0 && (
+                  <div>
+                    {groupsWithMembers.length > 0 && (
+                      <h4
+                        style={{
+                          margin: '0 0 10px',
+                          fontSize: '0.875rem',
+                          color: 'var(--text-secondary)',
+                          fontWeight: 600,
+                        }}
+                      >
+                        Tanpa grup
+                      </h4>
+                    )}
+                    <div style={{ display: 'grid', gap: '12px' }}>
+                      {ungroupedCategories.map((cat) => renderPocketCard(cat))}
+                    </div>
+                  </div>
+                )}
+              </div>
             )}
           </div>
         </div>
@@ -782,6 +1002,116 @@ export default function BudgetPage() {
                   Batal
                 </button>
                 <button type="submit" className="btn btn-primary">
+                  Simpan
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {isGroupModalOpen && (
+        <div className="modal-overlay">
+          <div className="modal-content">
+            <div className="modal-header">
+              <h2>{groupForm.id ? 'Edit Grup' : 'Buat Grup Kantong'}</h2>
+              <button className="btn-ghost" onClick={() => setIsGroupModalOpen(false)}>
+                <X size={20} />
+              </button>
+            </div>
+            <form onSubmit={handleSaveGroup}>
+              <div className="modal-body">
+                <p style={{ margin: '0 0 16px', fontSize: '0.8125rem', color: 'var(--text-secondary)' }}>
+                  Grup hanya untuk tampilan. Saldo grup = jumlah saldo terkait kantong anggota. Tidak
+                  mengubah aturan %.
+                </p>
+                <div className="form-group">
+                  <label className="form-label">Nama Grup</label>
+                  <input
+                    type="text"
+                    className="form-input"
+                    value={groupForm.name}
+                    onChange={(e) => setGroupForm({ ...groupForm, name: e.target.value })}
+                    placeholder="Mis. Operasional, Tabungan"
+                    required
+                  />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Warna</label>
+                  <input
+                    type="color"
+                    className="form-input"
+                    value={groupForm.color}
+                    onChange={(e) => setGroupForm({ ...groupForm, color: e.target.value })}
+                    style={{ height: '44px', padding: '4px' }}
+                  />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Kantong anggota</label>
+                  <div style={{ display: 'grid', gap: '8px' }}>
+                    {userCategories.map((c) => {
+                      const checked = groupForm.allocationCategoryIds.includes(c.id);
+                      const otherGroup =
+                        c.allocationGroupId && c.allocationGroupId !== groupForm.id
+                          ? c.allocationGroup?.name || 'grup lain'
+                          : null;
+                      return (
+                        <label
+                          key={c.id}
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '10px',
+                            padding: '10px 12px',
+                            background: 'var(--bg-secondary)',
+                            borderRadius: '8px',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleGroupCategory(c.id)}
+                          />
+                          <span style={{ flex: 1 }}>
+                            {c.name}
+                            <span
+                              style={{
+                                marginLeft: '8px',
+                                fontSize: '0.75rem',
+                                color: 'var(--text-muted)',
+                              }}
+                            >
+                              {formatCurrency(
+                                pockets[c.id]?.displayBalance ?? pockets[c.id]?.balance ?? 0
+                              )}
+                              {otherGroup ? ` · sekarang di ${otherGroup}` : ''}
+                            </span>
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                  {groupForm.allocationCategoryIds.length < 1 && (
+                    <p style={{ margin: '8px 0 0', fontSize: '0.75rem', color: 'var(--rose)' }}>
+                      Pilih minimal satu kantong
+                    </p>
+                  )}
+                </div>
+              </div>
+              <div className="modal-footer">
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setIsGroupModalOpen(false)}
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={groupForm.allocationCategoryIds.length < 1}
+                >
                   Simpan
                 </button>
               </div>

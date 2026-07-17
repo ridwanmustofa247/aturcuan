@@ -240,6 +240,8 @@ export async function getCompanyDashboardData(
       incomeTarget,
       incomeNet,
       incomeSelisih,
+      allocationGroupId: p.allocationGroupId,
+      group: p.group,
     };
   });
 

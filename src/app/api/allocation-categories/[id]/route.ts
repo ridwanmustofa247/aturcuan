@@ -8,6 +8,7 @@ const accountSelect = { id: true, name: true, color: true, type: true };
 
 const includeRelations = {
   account: { select: accountSelect },
+  allocationGroup: { select: { id: true, name: true, color: true, sortOrder: true } },
 };
 
 export async function PUT(

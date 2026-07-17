@@ -37,6 +37,8 @@ export type PocketBalance = {
   monthOut: number;
   percentage: number;
   difference: number | null;
+  allocationGroupId: string | null;
+  group: { id: string; name: string; color: string | null; sortOrder: number } | null;
 };
 
 const EPS = 0.01;
@@ -317,6 +319,7 @@ export async function getPocketBalances(
     },
     include: {
       account: { select: { id: true, name: true, color: true } },
+      allocationGroup: { select: { id: true, name: true, color: true, sortOrder: true } },
       budgets: { where: { period } },
     },
     orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
@@ -414,6 +417,15 @@ export async function getPocketBalances(
       monthOut: monthOutMap.get(cat.id) || 0,
       percentage,
       difference: accountBalance != null ? accountBalance - displayBalance : null,
+      allocationGroupId: cat.allocationGroupId,
+      group: cat.allocationGroup
+        ? {
+            id: cat.allocationGroup.id,
+            name: cat.allocationGroup.name,
+            color: cat.allocationGroup.color,
+            sortOrder: cat.allocationGroup.sortOrder,
+          }
+        : null,
     };
   });
 }

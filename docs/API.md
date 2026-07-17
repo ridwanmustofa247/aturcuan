@@ -80,6 +80,8 @@ Jika email gagal & user baru, `temporaryPassword` diisi agar UI bisa menampilkan
 | PUT/DELETE | `/api/accounts/[id]` | (jika ada) |
 | GET/POST | `/api/account-groups` | Grup tampilan rekening (`accountIds[]`); saldo grup = Σ anggota |
 | PUT/DELETE | `/api/account-groups/[id]` | Update membership / hapus grup |
+| GET/POST | `/api/allocation-groups` | Grup tampilan kantong (`allocationCategoryIds[]`); saldo grup = Σ displayBalance |
+| PUT/DELETE | `/api/allocation-groups/[id]` | Update membership / hapus grup kantong |
 | GET/POST | `/api/transfers` | Transfer antar rekening |
 | GET/POST | `/api/categories` | Kategori |
 | PUT/DELETE | `/api/categories/[id]` | Edit/hapus |
