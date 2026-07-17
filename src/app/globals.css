@@ -940,14 +940,16 @@ select option:checked {
   line-height: 1.5;
 }
 
-.debts-locked-preview {
+.debts-locked-preview,
+.feature-locked-preview {
   padding: var(--space-8);
   text-align: center;
   max-width: 520px;
   margin: 0 auto;
 }
 
-.debts-locked-preview-icon {
+.debts-locked-preview-icon,
+.feature-locked-preview-icon {
   width: 56px;
   height: 56px;
   margin: 0 auto var(--space-4);
@@ -959,20 +961,23 @@ select option:checked {
   border: 1px solid color-mix(in srgb, var(--emerald) 28%, var(--border));
 }
 
-.debts-locked-preview h2 {
+.debts-locked-preview h2,
+.feature-locked-preview h2 {
   margin: 0 0 var(--space-2);
   font-size: 1.125rem;
   font-weight: 600;
 }
 
-.debts-locked-preview p {
+.debts-locked-preview p,
+.feature-locked-preview p {
   margin: 0 0 var(--space-5);
   color: var(--text-secondary);
   line-height: 1.55;
   font-size: 0.9rem;
 }
 
-.debts-locked-preview ul {
+.debts-locked-preview ul,
+.feature-locked-preview ul {
   margin: 0;
   padding: 0;
   list-style: none;
@@ -982,7 +987,8 @@ select option:checked {
   text-align: left;
 }
 
-.debts-locked-preview li {
+.debts-locked-preview li,
+.feature-locked-preview li {
   padding: 10px 14px;
   border-radius: var(--radius-sm);
   background: var(--surface);

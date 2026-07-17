@@ -852,6 +852,7 @@ export default function SettingsPage() {
                     <img
                       src={avatarPreview}
                       alt="Preview foto profil"
+                      referrerPolicy="no-referrer"
                       style={{ width: '100%', height: '100%', objectFit: 'cover' }}
                     />
                   ) : (

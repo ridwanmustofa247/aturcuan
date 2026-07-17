@@ -129,7 +129,14 @@ export const authOptions: NextAuthOptions = {
           include: {
             members: {
               include: {
-                company: true,
+                company: {
+                  select: {
+                    id: true,
+                    name: true,
+                    logo: true,
+                    accountType: true,
+                  },
+                },
               },
             },
           },
@@ -188,7 +195,16 @@ export const authOptions: NextAuthOptions = {
           where: { id: user.id },
           include: {
             members: {
-              include: { company: true },
+              include: {
+                company: {
+                  select: {
+                    id: true,
+                    name: true,
+                    logo: true,
+                    accountType: true,
+                  },
+                },
+              },
               orderBy: { id: 'asc' },
             },
           },

@@ -135,6 +135,15 @@ function roundMoney(n: number) {
   return Math.round(n * 100) / 100;
 }
 
+function formatPlainIdr(amount: number) {
+  return new Intl.NumberFormat('id-ID', {
+    style: 'currency',
+    currency: 'IDR',
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 0,
+  }).format(amount);
+}
+
 export function calculatePayrollAmounts(input: PayrollCalcInput): PayrollCalcResult {
   const workingDays = workingDaysInPeriod(input.period);
   const workingKeys = new Set(workingDays.map(dateKey));
@@ -186,9 +195,14 @@ export function calculatePayrollAmounts(input: PayrollCalcInput): PayrollCalcRes
   if (input.payRateType === 'MONTHLY') {
     earnedAmount = input.rateAmount;
     if (absentDays > 0 && workingDays.length > 0) {
-      const deduction = roundMoney((input.rateAmount / workingDays.length) * absentDays);
+      const perDay = roundMoney(input.rateAmount / workingDays.length);
+      const deduction = roundMoney(perDay * absentDays);
       if (deduction > 0) {
-        lines.push({ kind: 'DEDUCTION', name: 'Potongan absen', amount: deduction });
+        lines.push({
+          kind: 'DEDUCTION',
+          name: `Potongan absen (${absentDays} hari x ${formatPlainIdr(perDay)})`,
+          amount: deduction,
+        });
       }
     }
     const transport = Number(input.dailyTransportAllowance) || 0;
@@ -196,14 +210,14 @@ export function calculatePayrollAmounts(input: PayrollCalcInput): PayrollCalcRes
     if (transport > 0 && attendanceDays > 0) {
       lines.push({
         kind: 'ALLOWANCE',
-        name: 'Tunjangan transport',
+        name: `Tunjangan transport (${attendanceDays} hari x ${formatPlainIdr(transport)})`,
         amount: roundMoney(transport * attendanceDays),
       });
     }
     if (meal > 0 && attendanceDays > 0) {
       lines.push({
         kind: 'ALLOWANCE',
-        name: 'Tunjangan makan',
+        name: `Tunjangan makan (${attendanceDays} hari x ${formatPlainIdr(meal)})`,
         amount: roundMoney(meal * attendanceDays),
       });
     }

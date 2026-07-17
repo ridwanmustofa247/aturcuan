@@ -49,6 +49,14 @@ export async function getCompanyDashboardData(
 
   const company = await prisma.company.findUnique({
     where: { id: companyId },
+    select: {
+      id: true,
+      name: true,
+      accountType: true,
+      address: true,
+      phone: true,
+      logo: true,
+    },
   });
 
   const ownerMember = company

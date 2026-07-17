@@ -17,6 +17,10 @@ import {
   CreditCard,
   CheckCircle,
   AlertTriangle,
+  Settings,
+  Upload,
+  ImageIcon,
+  PenLine,
 } from 'lucide-react';
 import { formatCurrency, formatPeriod, getCurrentPeriod } from '@/lib/utils';
 import CurrencyInput from '@/components/CurrencyInput';
@@ -29,7 +33,16 @@ import {
 } from '@/lib/payroll-ui';
 import { isSundayDate } from '@/lib/payroll';
 
-type PayrollTab = 'karyawan' | 'absensi' | 'gajian';
+type PayrollTab = 'karyawan' | 'absensi' | 'gajian' | 'pengaturan';
+
+interface PayslipSettings {
+  name: string;
+  address?: string | null;
+  phone?: string | null;
+  logo: string | null;
+  payslipSignature: string | null;
+  payslipSignerName: string | null;
+}
 
 interface Employee {
   id: string;
@@ -140,7 +153,9 @@ function attendanceShort(status: string) {
 }
 
 function parseTab(value: string | null): PayrollTab {
-  if (value === 'absensi' || value === 'gajian' || value === 'karyawan') return value;
+  if (value === 'absensi' || value === 'gajian' || value === 'karyawan' || value === 'pengaturan') {
+    return value;
+  }
   return 'karyawan';
 }
 
@@ -183,7 +198,7 @@ function rateAmountLabel(type: PayRateType | string) {
 
 function PayrollPageInner() {
   const guardedFetch = useGuardedFetch();
-  const { data: session, status: sessionStatus } = useSession();
+  const { data: session, status: sessionStatus, update: updateSession } = useSession();
   const searchParams = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
@@ -191,6 +206,8 @@ function PayrollPageInner() {
     (session?.user as { effectivePlan?: string } | undefined)?.effectivePlan ?? 'FREE';
   const companyName =
     (session?.user as { companyName?: string } | undefined)?.companyName ?? null;
+  const userRole = (session?.user as { role?: string } | undefined)?.role;
+  const isOwnerOrAdmin = userRole === 'OWNER' || userRole === 'ADMIN';
   const canUsePayroll = effectivePlan === 'PRO' || effectivePlan === 'BUSINESS';
 
   const [activeTab, setActiveTab] = useState<PayrollTab>(() => parseTab(searchParams.get('tab')));
@@ -236,6 +253,20 @@ function PayrollPageInner() {
   const [lineDrafts, setLineDrafts] = useState<PayrollLine[]>([]);
   const [earnedDraft, setEarnedDraft] = useState('');
   const [savingRun, setSavingRun] = useState(false);
+
+  // Payslip settings
+  const [payslipSettings, setPayslipSettings] = useState<PayslipSettings | null>(null);
+  const [signerNameDraft, setSignerNameDraft] = useState('');
+  const [logoFile, setLogoFile] = useState<File | null>(null);
+  const [logoPreview, setLogoPreview] = useState<string | null>(null);
+  const [removeLogo, setRemoveLogo] = useState(false);
+  const [signatureFile, setSignatureFile] = useState<File | null>(null);
+  const [signaturePreview, setSignaturePreview] = useState<string | null>(null);
+  const [removeSignature, setRemoveSignature] = useState(false);
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [settingsLoading, setSettingsLoading] = useState(false);
+  const logoInputRef = useRef<HTMLInputElement | null>(null);
+  const signatureInputRef = useRef<HTMLInputElement | null>(null);
 
   const showFeedback = (type: 'success' | 'error', message: string) => {
     setFeedback({ type, message });
@@ -306,16 +337,45 @@ function PayrollPageInner() {
     }
   }, []);
 
+  const applyPayslipSettings = useCallback((data: PayslipSettings) => {
+    setPayslipSettings(data);
+    setSignerNameDraft(data.payslipSignerName || '');
+    setLogoFile(null);
+    setSignatureFile(null);
+    setRemoveLogo(false);
+    setRemoveSignature(false);
+    setLogoPreview(data.logo);
+    setSignaturePreview(data.payslipSignature);
+  }, []);
+
+  const fetchPayslipSettings = useCallback(async () => {
+    setSettingsLoading(true);
+    try {
+      const res = await fetch('/api/payroll/settings');
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error || 'Gagal memuat pengaturan');
+      applyPayslipSettings(data as PayslipSettings);
+    } finally {
+      setSettingsLoading(false);
+    }
+  }, [applyPayslipSettings]);
+
   const fetchAll = useCallback(async () => {
     setIsLoading(true);
     try {
-      await Promise.all([fetchEmployees(), fetchRuns(), fetchMeta(), fetchAttendance(attPeriod)]);
+      await Promise.all([
+        fetchEmployees(),
+        fetchRuns(),
+        fetchMeta(),
+        fetchAttendance(attPeriod),
+        fetchPayslipSettings().catch(() => undefined),
+      ]);
     } catch (err) {
       showFeedback('error', err instanceof Error ? err.message : 'Gagal memuat data');
     } finally {
       setIsLoading(false);
     }
-  }, [fetchEmployees, fetchRuns, fetchMeta, fetchAttendance, attPeriod]);
+  }, [fetchEmployees, fetchRuns, fetchMeta, fetchAttendance, fetchPayslipSettings, attPeriod]);
 
   useEffect(() => {
     if (sessionStatus === 'loading') return;
@@ -332,6 +392,14 @@ function PayrollPageInner() {
       showFeedback('error', err instanceof Error ? err.message : 'Gagal memuat absensi')
     );
   }, [attPeriod, activeTab, canUsePayroll, fetchAttendance]);
+
+  useEffect(() => {
+    if (!canUsePayroll || activeTab !== 'pengaturan') return;
+    if (payslipSettings) return;
+    fetchPayslipSettings().catch((err) =>
+      showFeedback('error', err instanceof Error ? err.message : 'Gagal memuat pengaturan')
+    );
+  }, [activeTab, canUsePayroll, payslipSettings, fetchPayslipSettings]);
 
   const placeAttMenu = useCallback(() => {
     const el = attTriggerRef.current;
@@ -652,9 +720,27 @@ function PayrollPageInner() {
 
   const downloadPayslip = async (item: PayrollItem) => {
     if (!selectedRun) return;
+    let settings = payslipSettings;
+    if (!settings) {
+      try {
+        const res = await fetch('/api/payroll/settings');
+        const data = await res.json().catch(() => null);
+        if (res.ok && data) {
+          applyPayslipSettings(data as PayslipSettings);
+          settings = data as PayslipSettings;
+        }
+      } catch {
+        /* ignore — slip still downloads without contact info */
+      }
+    }
     const { exportPayslipPdf } = await import('@/lib/payroll-payslip');
-    exportPayslipPdf({
-      companyName,
+    await exportPayslipPdf({
+      companyName: settings?.name || companyName,
+      companyAddress: settings?.address || null,
+      companyPhone: settings?.phone || null,
+      companyLogoUrl: settings?.logo || null,
+      signatureUrl: settings?.payslipSignature || null,
+      signerName: settings?.payslipSignerName || null,
       employeeName: item.employee.name,
       roleTitle: item.employee.roleTitle,
       period: selectedRun.period,
@@ -673,6 +759,66 @@ function PayrollPageInner() {
     });
   };
 
+  const onLogoPicked = (file: File | null) => {
+    if (!file) return;
+    setLogoFile(file);
+    setRemoveLogo(false);
+    const url = URL.createObjectURL(file);
+    setLogoPreview(url);
+  };
+
+  const onSignaturePicked = (file: File | null) => {
+    if (!file) return;
+    setSignatureFile(file);
+    setRemoveSignature(false);
+    const url = URL.createObjectURL(file);
+    setSignaturePreview(url);
+  };
+
+  const clearLogo = () => {
+    setLogoFile(null);
+    setLogoPreview(null);
+    setRemoveLogo(true);
+    if (logoInputRef.current) logoInputRef.current.value = '';
+  };
+
+  const clearSignature = () => {
+    setSignatureFile(null);
+    setSignaturePreview(null);
+    setRemoveSignature(true);
+    if (signatureInputRef.current) signatureInputRef.current.value = '';
+  };
+
+  const savePayslipSettings = async () => {
+    if (!isOwnerOrAdmin) {
+      showFeedback('error', 'Hanya Admin/Owner yang dapat mengubah pengaturan');
+      return;
+    }
+    setSavingSettings(true);
+    try {
+      const formData = new FormData();
+      formData.set('payslipSignerName', signerNameDraft);
+      if (logoFile) formData.set('logo', logoFile);
+      if (removeLogo) formData.set('removeLogo', 'true');
+      if (signatureFile) formData.set('signature', signatureFile);
+      if (removeSignature) formData.set('removeSignature', 'true');
+
+      const res = await guardedFetch('/api/payroll/settings', {
+        method: 'PUT',
+        body: formData,
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(data?.error || 'Gagal menyimpan pengaturan');
+      applyPayslipSettings(data as PayslipSettings);
+      await updateSession({});
+      showFeedback('success', 'Pengaturan slip gaji disimpan');
+    } catch (err) {
+      showFeedback('error', err instanceof Error ? err.message : 'Gagal menyimpan');
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
   if (sessionStatus === 'loading' || isLoading) {
     return <div className="page-subtitle">Memuat…</div>;
   }
@@ -686,7 +832,23 @@ function PayrollPageInner() {
             <p className="page-subtitle">Kelola karyawan, absensi, dan slip gaji</p>
           </div>
         </div>
-        <UpgradePrompt message="Fitur gaji karyawan tersedia di plan Pro dan Business." />
+        <UpgradePrompt message="Fitur gaji karyawan tersedia di plan Pro dan Business. Upgrade untuk mengelola karyawan, absensi, penggajian, dan slip gaji PDF." />
+        <div className="glass-card feature-locked-preview">
+          <div className="feature-locked-preview-icon" aria-hidden="true">
+            <Users size={28} />
+          </div>
+          <h2>Kelola gaji karyawan dari satu tempat</h2>
+          <p>
+            Catat data karyawan, absensi harian, hitung gaji bulanan secara otomatis, lalu
+            unduh slip gaji PDF siap cetak untuk setiap karyawan.
+          </p>
+          <ul>
+            <li>Data karyawan (bulanan, harian, atau per jam)</li>
+            <li>Absensi & tunjangan harian (transport / makan)</li>
+            <li>Generate gajian + unduh slip gaji PDF (A5)</li>
+            <li>Logo & tanda tangan perusahaan di slip gaji</li>
+          </ul>
+        </div>
       </div>
     );
   }
@@ -733,6 +895,13 @@ function PayrollPageInner() {
           onClick={() => switchTab('gajian')}
         >
           <Wallet size={16} style={{ marginRight: 6 }} /> Gajian
+        </button>
+        <button
+          type="button"
+          className={`tab ${activeTab === 'pengaturan' ? 'active' : ''}`}
+          onClick={() => switchTab('pengaturan')}
+        >
+          <Settings size={16} style={{ marginRight: 6 }} /> Pengaturan
         </button>
       </div>
 
@@ -1377,6 +1546,183 @@ function PayrollPageInner() {
               )}
             </div>
           </div>
+        </div>
+      )}
+
+      {activeTab === 'pengaturan' && (
+        <div className="glass-card" style={{ padding: 24, maxWidth: 640 }}>
+          <h2 style={{ fontSize: '1.05rem', fontWeight: 700, marginBottom: 6 }}>
+            Pengaturan slip gaji
+          </h2>
+          <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: 24 }}>
+            Logo dan tanda tangan akan ditampilkan saat mengunduh slip gaji (PDF A5).
+          </p>
+
+          {settingsLoading && !payslipSettings ? (
+            <p className="page-subtitle">Memuat pengaturan…</p>
+          ) : (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void savePayslipSettings();
+              }}
+            >
+              <div className="form-group">
+                <label className="form-label">Logo perusahaan</label>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
+                  <div
+                    style={{
+                      width: 72,
+                      height: 72,
+                      borderRadius: 14,
+                      background: 'var(--surface, var(--bg-secondary))',
+                      border: '1px solid var(--border)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      overflow: 'hidden',
+                      color: 'var(--text-secondary)',
+                    }}
+                  >
+                    {logoPreview ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={logoPreview}
+                        alt="Preview logo"
+                        style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                      />
+                    ) : (
+                      <ImageIcon size={28} />
+                    )}
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <input
+                      ref={logoInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/gif"
+                      disabled={!isOwnerOrAdmin}
+                      style={{ display: 'none' }}
+                      onChange={(e) => onLogoPicked(e.target.files?.[0] || null)}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={!isOwnerOrAdmin}
+                      onClick={() => logoInputRef.current?.click()}
+                    >
+                      <Upload size={16} /> {logoPreview ? 'Ganti Logo' : 'Upload Logo'}
+                    </button>
+                    {logoPreview && isOwnerOrAdmin && (
+                      <button
+                        type="button"
+                        className="btn-ghost"
+                        style={{ color: 'var(--rose)', justifyContent: 'flex-start' }}
+                        onClick={clearLogo}
+                      >
+                        Hapus Logo
+                      </button>
+                    )}
+                    <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', margin: 0 }}>
+                      JPG, PNG, WEBP, atau GIF. Maksimal 2MB.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="form-group" style={{ marginTop: 20 }}>
+                <label className="form-label">Tanda tangan</label>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
+                  <div
+                    style={{
+                      width: 140,
+                      height: 72,
+                      borderRadius: 14,
+                      background: 'var(--surface, var(--bg-secondary))',
+                      border: '1px solid var(--border)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      overflow: 'hidden',
+                      color: 'var(--text-secondary)',
+                      padding: 8,
+                    }}
+                  >
+                    {signaturePreview ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={signaturePreview}
+                        alt="Preview tanda tangan"
+                        style={{ width: '100%', height: '100%', objectFit: 'contain' }}
+                      />
+                    ) : (
+                      <PenLine size={28} />
+                    )}
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <input
+                      ref={signatureInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/gif"
+                      disabled={!isOwnerOrAdmin}
+                      style={{ display: 'none' }}
+                      onChange={(e) => onSignaturePicked(e.target.files?.[0] || null)}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-secondary btn-sm"
+                      disabled={!isOwnerOrAdmin}
+                      onClick={() => signatureInputRef.current?.click()}
+                    >
+                      <Upload size={16} />{' '}
+                      {signaturePreview ? 'Ganti Tanda Tangan' : 'Upload Tanda Tangan'}
+                    </button>
+                    {signaturePreview && isOwnerOrAdmin && (
+                      <button
+                        type="button"
+                        className="btn-ghost"
+                        style={{ color: 'var(--rose)', justifyContent: 'flex-start' }}
+                        onClick={clearSignature}
+                      >
+                        Hapus Tanda Tangan
+                      </button>
+                    )}
+                    <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', margin: 0 }}>
+                      Disarankan PNG transparan. Maksimal 2MB.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="form-group" style={{ marginTop: 20 }}>
+                <label className="form-label">
+                  Nama penandatangan
+                  <span className="form-label-optional">opsional</span>
+                </label>
+                <input
+                  type="text"
+                  className="form-input"
+                  value={signerNameDraft}
+                  disabled={!isOwnerOrAdmin}
+                  placeholder="Contoh: Budi Santoso"
+                  onChange={(e) => setSignerNameDraft(e.target.value)}
+                />
+              </div>
+
+              <button
+                type="submit"
+                className="btn btn-primary"
+                style={{ marginTop: 16 }}
+                disabled={!isOwnerOrAdmin || savingSettings}
+              >
+                <Save size={18} /> {savingSettings ? 'Menyimpan…' : 'Simpan Pengaturan'}
+              </button>
+              {!isOwnerOrAdmin && (
+                <p style={{ fontSize: '0.8125rem', color: 'var(--amber)', marginTop: 8 }}>
+                  Hanya Admin/Owner yang dapat mengubah pengaturan.
+                </p>
+              )}
+            </form>
+          )}
         </div>
       )}
 

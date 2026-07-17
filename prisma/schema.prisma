@@ -54,6 +54,10 @@ model Company {
   address              String?
   phone                String?
   logo                 String?
+  /// Tanda tangan digital untuk slip gaji (path upload)
+  payslipSignature     String?
+  /// Nama penandatangan di slip gaji (opsional)
+  payslipSignerName    String?
   fiscalYearStart      Int                  @default(1)
   /// SETUP | ALLOCATION | CATEGORIES | INCOME | EXPENSE | DASHBOARD | DONE
   tutorialStep         String               @default("SETUP")

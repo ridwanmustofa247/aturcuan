@@ -62,9 +62,18 @@ type BootstrapInput = {
   avatar?: string | null;
 };
 
+const companySessionSelect = {
+  id: true,
+  name: true,
+  logo: true,
+  accountType: true,
+} satisfies Prisma.CompanySelect;
+
 const userWithMembershipInclude = {
   members: {
-    include: { company: true },
+    include: {
+      company: { select: companySessionSelect },
+    },
     orderBy: { id: 'asc' as const },
   },
 } satisfies Prisma.UserInclude;

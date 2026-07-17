@@ -14,6 +14,17 @@ export async function GET() {
 
     const company = await prisma.company.findUnique({
       where: { id: companyId },
+      select: {
+        id: true,
+        name: true,
+        accountType: true,
+        address: true,
+        phone: true,
+        logo: true,
+        fiscalYearStart: true,
+        tutorialStep: true,
+        createdAt: true,
+      },
     });
 
     return NextResponse.json(company);
@@ -98,6 +109,17 @@ export async function PUT(req: Request) {
         address: address ?? null,
         phone: phone ?? null,
         ...(logoPath !== undefined ? { logo: logoPath } : {}),
+      },
+      select: {
+        id: true,
+        name: true,
+        accountType: true,
+        address: true,
+        phone: true,
+        logo: true,
+        fiscalYearStart: true,
+        tutorialStep: true,
+        createdAt: true,
       },
     });
 

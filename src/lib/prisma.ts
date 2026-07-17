@@ -2,7 +2,7 @@ import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 
 /** Bump when adding models so HMR drops a stale PrismaClient. */
-const PRISMA_SCHEMA_VERSION = 9;
+const PRISMA_SCHEMA_VERSION = 11;
 
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
@@ -15,7 +15,17 @@ function createPrismaClient() {
     throw new Error('DATABASE_URL is not set');
   }
   const adapter = new PrismaPg({ connectionString });
-  return new PrismaClient({ adapter });
+  return new PrismaClient({
+    adapter,
+    // Slip-gaji fields only needed via explicit select (payroll settings).
+    // Omitting avoids breaking login/dashboard if DB lags behind schema.
+    omit: {
+      company: {
+        payslipSignature: true,
+        payslipSignerName: true,
+      },
+    },
+  });
 }
 
 function getPrismaClient() {
