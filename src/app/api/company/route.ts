@@ -1,10 +1,9 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { mkdir, writeFile, unlink } from 'fs/promises';
-import path from 'path';
 import { requireFeature, subscriptionError } from '@/lib/subscription/enforce';
 import { requireCompanyAccess } from '@/lib/api-auth';
 import { validateImageUpload } from '@/lib/image-upload';
+import { removeUploadByUrl, saveUpload } from '@/lib/uploads';
 
 export async function GET() {
   try {
@@ -64,31 +63,21 @@ export async function PUT(req: Request) {
           return NextResponse.json({ error: validated.error }, { status: 400 });
         }
 
-        const uploadDir = path.join(process.cwd(), 'public', 'uploads', 'logos');
-        await mkdir(uploadDir, { recursive: true });
-
         const existing = await prisma.company.findUnique({
           where: { id: companyId },
           select: { logo: true },
         });
 
-        if (existing?.logo?.startsWith('/uploads/logos/')) {
-          const oldPath = path.join(process.cwd(), 'public', existing.logo);
-          await unlink(oldPath).catch(() => undefined);
-        }
+        await removeUploadByUrl(existing?.logo);
 
         const filename = `${companyId}-${Date.now()}.${validated.image.ext}`;
-        await writeFile(path.join(uploadDir, filename), validated.image.buffer);
-        logoPath = `/uploads/logos/${filename}`;
+        logoPath = await saveUpload('logos', filename, validated.image.buffer);
       } else if (removeLogo) {
         const existing = await prisma.company.findUnique({
           where: { id: companyId },
           select: { logo: true },
         });
-        if (existing?.logo?.startsWith('/uploads/logos/')) {
-          const oldPath = path.join(process.cwd(), 'public', existing.logo);
-          await unlink(oldPath).catch(() => undefined);
-        }
+        await removeUploadByUrl(existing?.logo);
         logoPath = null;
       }
     } else {

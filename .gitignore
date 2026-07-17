@@ -20,8 +20,9 @@
 # production
 /build
 
-# uploads
+# uploads (legacy public + durable storage)
 /public/uploads
+/storage/uploads
 
 
 # debug

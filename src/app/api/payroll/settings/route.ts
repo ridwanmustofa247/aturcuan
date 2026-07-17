@@ -1,16 +1,9 @@
 import { NextResponse } from 'next/server';
-import { mkdir, unlink, writeFile } from 'fs/promises';
-import path from 'path';
 import { prisma } from '@/lib/prisma';
 import { requireCompanyAccess } from '@/lib/api-auth';
 import { requireFeature, subscriptionError } from '@/lib/subscription/enforce';
 import { validateImageUpload } from '@/lib/image-upload';
-
-async function removeUploadIfLocal(filePath: string | null | undefined, prefix: string) {
-  if (!filePath?.startsWith(prefix)) return;
-  const oldPath = path.join(process.cwd(), 'public', filePath);
-  await unlink(oldPath).catch(() => undefined);
-}
+import { removeUploadByUrl, saveUpload } from '@/lib/uploads';
 
 /** Ensure payslip columns exist on whatever DB this process is connected to. */
 async function ensurePayslipColumns() {
@@ -97,15 +90,12 @@ export async function PUT(req: Request) {
         return NextResponse.json({ error: validated.error }, { status: 400 });
       }
 
-      const uploadDir = path.join(process.cwd(), 'public', 'uploads', 'logos');
-      await mkdir(uploadDir, { recursive: true });
-      await removeUploadIfLocal(existing?.logo, '/uploads/logos/');
+      await removeUploadByUrl(existing?.logo);
 
       const filename = `${companyId}-${Date.now()}.${validated.image.ext}`;
-      await writeFile(path.join(uploadDir, filename), validated.image.buffer);
-      logoPath = `/uploads/logos/${filename}`;
+      logoPath = await saveUpload('logos', filename, validated.image.buffer);
     } else if (removeLogo) {
-      await removeUploadIfLocal(existing?.logo, '/uploads/logos/');
+      await removeUploadByUrl(existing?.logo);
       logoPath = null;
     }
 
@@ -116,15 +106,12 @@ export async function PUT(req: Request) {
         return NextResponse.json({ error: validated.error }, { status: 400 });
       }
 
-      const uploadDir = path.join(process.cwd(), 'public', 'uploads', 'signatures');
-      await mkdir(uploadDir, { recursive: true });
-      await removeUploadIfLocal(existing?.payslipSignature, '/uploads/signatures/');
+      await removeUploadByUrl(existing?.payslipSignature);
 
       const filename = `${companyId}-${Date.now()}.${validated.image.ext}`;
-      await writeFile(path.join(uploadDir, filename), validated.image.buffer);
-      signaturePath = `/uploads/signatures/${filename}`;
+      signaturePath = await saveUpload('signatures', filename, validated.image.buffer);
     } else if (removeSignature) {
-      await removeUploadIfLocal(existing?.payslipSignature, '/uploads/signatures/');
+      await removeUploadByUrl(existing?.payslipSignature);
       signaturePath = null;
     }
 

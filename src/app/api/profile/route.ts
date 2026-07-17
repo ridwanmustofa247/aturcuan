@@ -1,18 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { mkdir, writeFile, unlink } from 'fs/promises';
-import path from 'path';
 import { prisma } from '@/lib/prisma';
 import { requireSession } from '@/lib/api-auth';
 import { validateImageUpload } from '@/lib/image-upload';
+import { removeUploadByUrl, saveUpload } from '@/lib/uploads';
 
 const ALLOWED_GENDERS = new Set(['MALE', 'FEMALE']);
-
-async function removeAvatarFile(avatarPath: string | null | undefined) {
-  if (avatarPath?.startsWith('/uploads/avatars/')) {
-    const oldPath = path.join(process.cwd(), 'public', avatarPath);
-    await unlink(oldPath).catch(() => undefined);
-  }
-}
 
 function normalizeGender(value: unknown): string | null {
   if (typeof value !== 'string') return null;
@@ -98,24 +90,20 @@ export async function PUT(req: NextRequest) {
           return NextResponse.json({ error: validated.error }, { status: 400 });
         }
 
-        const uploadDir = path.join(process.cwd(), 'public', 'uploads', 'avatars');
-        await mkdir(uploadDir, { recursive: true });
-
         const existing = await prisma.user.findUnique({
           where: { id: userId },
           select: { avatar: true },
         });
-        await removeAvatarFile(existing?.avatar);
+        await removeUploadByUrl(existing?.avatar);
 
         const filename = `${userId}-${Date.now()}.${validated.image.ext}`;
-        await writeFile(path.join(uploadDir, filename), validated.image.buffer);
-        avatarPath = `/uploads/avatars/${filename}`;
+        avatarPath = await saveUpload('avatars', filename, validated.image.buffer);
       } else if (removeAvatar) {
         const existing = await prisma.user.findUnique({
           where: { id: userId },
           select: { avatar: true },
         });
-        await removeAvatarFile(existing?.avatar);
+        await removeUploadByUrl(existing?.avatar);
         avatarPath = null;
       }
     } else {

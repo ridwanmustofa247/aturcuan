@@ -57,6 +57,13 @@ fi
 
 echo "-> DATABASE_URL OK (host: $(echo "$DATABASE_URL" | sed -E 's#.*@([^/?]+).*#\1#'))"
 
+echo "-> memastikan folder upload persisten"
+mkdir -p storage/uploads/logos storage/uploads/avatars storage/uploads/signatures
+# Pindahkan logo lama dari public/uploads (jika masih ada) ke storage/
+if [ -d public/uploads ]; then
+  cp -an public/uploads/. storage/uploads/ 2>/dev/null || true
+fi
+
 echo "-> npm install"
 npm install
 
