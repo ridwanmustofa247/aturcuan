@@ -8,7 +8,6 @@ import {
   LayoutDashboard,
   TrendingUp,
   TrendingDown,
-  PieChart,
   FileBarChart,
   Settings,
   X,
@@ -80,13 +79,12 @@ function DashboardSidebar({
           icon: HandCoins,
           badge: canUseDebts ? undefined : 'Pro',
         },
-        { name: 'Rekening', path: '/accounts', icon: Wallet },
+        { name: 'Rekening & Kantong', path: '/accounts', icon: Wallet },
       ],
     },
     {
       section: 'ANALISIS',
       items: [
-        { name: 'Kantong Alokasi', path: '/budget', icon: PieChart },
         { name: 'Laporan', path: '/reports', icon: FileBarChart },
       ],
     },

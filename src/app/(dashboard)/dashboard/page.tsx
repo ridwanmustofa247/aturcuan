@@ -713,7 +713,7 @@ export default function DashboardPage() {
         <div className="glass-card chart-card" data-tour="dash-pockets">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
             <h3 className="chart-card-title" style={{ margin: 0 }}>Kantong Alokasi</h3>
-            <Link href="/budget" className="btn btn-secondary btn-sm">
+            <Link href="/accounts?tab=kantong" className="btn btn-secondary btn-sm">
               Atur Kantong
             </Link>
           </div>
@@ -828,7 +828,7 @@ export default function DashboardPage() {
                     {formatCurrency(data.unallocated)}
                   </div>
                   <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '4px' }}>
-                    Kaitkan ke kantong di halaman Kantong Alokasi agar saldo tampil di sana
+                    Kaitkan ke kantong di tab Kantong Alokasi agar saldo tampil di sana
                   </div>
                 </div>
               )}
@@ -1066,7 +1066,7 @@ export default function DashboardPage() {
           ) : (
             <div className="empty-state" style={{ padding: '40px 0' }}>
               <p>Belum ada kantong alokasi.</p>
-              <Link href="/budget" className="btn btn-primary btn-sm" style={{ marginTop: '12px' }}>
+              <Link href="/accounts?tab=kantong" className="btn btn-primary btn-sm" style={{ marginTop: '12px' }}>
                 Atur Kantong
               </Link>
             </div>

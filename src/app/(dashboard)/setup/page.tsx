@@ -80,7 +80,7 @@ export default function SetupPage() {
             return;
           }
           if (data.tutorialStep === 'ALLOCATION') {
-            router.replace('/budget?tour=1');
+            router.replace('/accounts?tab=kantong&tour=1');
             return;
           }
           if (data.tutorialStep === 'CATEGORIES') {

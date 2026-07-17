@@ -23,7 +23,7 @@ export const PAGE_TOURS: Record<Exclude<TutorialStep, 'SETUP' | 'DONE'>, PageTou
   ACCOUNTS: {
     phase: 'ACCOUNTS',
     completeStep: 'ALLOCATION',
-    completeHref: '/budget?tour=1',
+    completeHref: '/accounts?tab=kantong&tour=1',
     completeLabel: 'Lanjut ke kantong',
     beats: [
       {
