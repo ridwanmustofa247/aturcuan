@@ -67,6 +67,12 @@
   /* Sidebar */
   --sidebar-width: 260px;
   --sidebar-collapsed-width: 76px;
+
+  /* iOS / PWA safe areas (notch + status bar + home indicator) */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
 }
 
 /* Invoice editor items */
@@ -2510,7 +2516,7 @@ div[id^='snap-'],
 }
 
 .sidebar-header {
-  padding: var(--space-5) var(--space-4);
+  padding: calc(var(--space-5) + var(--safe-top)) var(--space-4) var(--space-5);
   border-bottom: 1px solid var(--border);
   display: flex;
   align-items: center;
@@ -3526,7 +3532,7 @@ div[id^='snap-'],
   left: 0;
   right: 0;
   z-index: 100;
-  padding: var(--space-4) var(--space-8);
+  padding: calc(var(--space-4) + var(--safe-top)) var(--space-8) var(--space-4);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -3641,7 +3647,7 @@ div[id^='snap-'],
 .lp-hero {
   position: relative;
   min-height: 100vh;
-  padding: 120px 0 0;
+  padding: calc(120px + var(--safe-top)) 0 0;
   display: flex;
   flex-direction: column;
 }
@@ -5030,7 +5036,7 @@ div[id^='snap-'],
   }
 
   .lp-hero {
-    padding-top: 104px;
+    padding-top: calc(104px + var(--safe-top));
   }
 
   .lp-hero-brand {
@@ -5144,10 +5150,12 @@ div[id^='snap-'],
 /* ===== AUTH PAGES ===== */
 .auth-page {
   min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: var(--space-4);
+  padding: calc(var(--space-4) + var(--safe-top)) calc(var(--space-4) + var(--safe-right))
+    calc(var(--space-4) + var(--safe-bottom)) calc(var(--space-4) + var(--safe-left));
   background: var(--bg-primary);
   position: relative;
 }
@@ -5166,8 +5174,8 @@ div[id^='snap-'],
 
 .auth-theme-toggle {
   position: fixed;
-  top: var(--space-4);
-  right: var(--space-4);
+  top: calc(var(--space-4) + var(--safe-top));
+  right: calc(var(--space-4) + var(--safe-right));
   z-index: 50;
 }
 
@@ -5247,9 +5255,11 @@ div[id^='snap-'],
 /* ===== AUTH SHELL (split layout) ===== */
 .auth-shell {
   min-height: 100vh;
+  min-height: 100dvh;
   display: grid;
   grid-template-columns: minmax(280px, 0.9fr) minmax(320px, 1.1fr);
   background: var(--bg-primary);
+  padding: var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
 }
 
 .auth-shell-brand {
@@ -5818,8 +5828,8 @@ div[id^='snap-'],
 .mobile-menu-btn {
   display: none;
   position: fixed;
-  top: var(--space-4);
-  left: var(--space-4);
+  top: calc(var(--space-4) + var(--safe-top));
+  left: calc(var(--space-4) + var(--safe-left));
   z-index: 150;
   width: 40px;
   height: 40px;
@@ -5853,7 +5863,7 @@ div[id^='snap-'],
     top: 0;
     z-index: 120;
     min-height: 56px;
-    padding: var(--space-3) var(--space-4);
+    padding: calc(var(--space-3) + var(--safe-top)) var(--space-4) var(--space-3);
     background: var(--nav-bg);
     backdrop-filter: blur(20px);
     border-bottom: 1px solid var(--border);
@@ -6594,7 +6604,7 @@ div[id^='snap-'],
 }
 
 .lp-root section[id] {
-  scroll-margin-top: 92px;
+  scroll-margin-top: calc(92px + var(--safe-top));
 }
 
 .lp-skip-link {
@@ -6619,6 +6629,7 @@ div[id^='snap-'],
   position: fixed;
   inset: 0 0 auto;
   z-index: 100;
+  padding-top: var(--safe-top);
   background: color-mix(in srgb, var(--bg-primary) 80%, transparent);
   border-bottom: 1px solid color-mix(in srgb, var(--border) 76%, transparent);
   backdrop-filter: blur(18px) saturate(140%);
@@ -7342,7 +7353,7 @@ div[id^='snap-'],
 
   .lp-mobile-menu {
     position: fixed;
-    inset: 72px 0 0;
+    inset: calc(72px + var(--safe-top)) 0 0;
     z-index: 99;
     display: block;
     visibility: hidden;
@@ -8694,8 +8705,8 @@ div[id^='snap-'],
 
 .dashboard-page .dashboard-page-header {
   position: fixed;
-  top: 11px;
-  right: clamp(1.1rem, 1.8vw, 1.75rem);
+  top: calc(11px + var(--safe-top));
+  right: calc(clamp(1.1rem, 1.8vw, 1.75rem) + var(--safe-right));
   z-index: 90;
   justify-content: flex-end;
   width: auto;
@@ -9225,7 +9236,7 @@ div[id^='snap-'],
   position: fixed;
   left: 16px;
   right: 16px;
-  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(16px + var(--safe-bottom));
   z-index: 11000;
   display: flex;
   align-items: flex-start;
