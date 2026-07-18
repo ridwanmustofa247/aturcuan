@@ -13,6 +13,7 @@ export type SubscriptionFeature =
   | 'business_account_type'
   | 'company_branding'
   | 'debts'
+  | 'invoicing'
   | 'payroll';
 
 export type SubscriptionResource =

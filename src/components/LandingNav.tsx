@@ -32,6 +32,7 @@ export default function LandingNav() {
   const isDark = !mounted || resolvedTheme === 'dark';
 
   return (
+    <>
     <header className="lp-header">
       <nav className="landing-nav lp-nav" aria-label="Navigasi utama">
         <Link href="/" className="landing-nav-brand" aria-label="AturCuan beranda">
@@ -77,7 +78,10 @@ export default function LandingNav() {
           </button>
         </div>
       </nav>
+    </header>
 
+      {/* Outside the header: backdrop-filter on .lp-header makes it the containing
+          block for fixed descendants on iOS Safari, breaking full-screen overlay. */}
       <div id="lp-mobile-menu" className={`lp-mobile-menu${menuOpen ? ' is-open' : ''}`}>
         <div className="lp-mobile-menu-inner">
           <p>Jelajahi AturCuan</p>
@@ -97,6 +101,6 @@ export default function LandingNav() {
           </div>
         </div>
       </div>
-    </header>
+    </>
   );
 }

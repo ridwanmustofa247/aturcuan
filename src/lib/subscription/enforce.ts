@@ -49,6 +49,7 @@ export async function requireFeature(
       business_account_type: 'Tipe akun bisnis hanya tersedia di plan Pro ke atas.',
       company_branding: 'Logo perusahaan hanya tersedia di plan Pro ke atas.',
       debts: 'Utang & piutang hanya tersedia di plan Pro dan Business.',
+      invoicing: 'Invoice, pelanggan, dan produk hanya tersedia di plan Pro dan Business.',
       payroll: 'Gaji karyawan hanya tersedia di plan Pro dan Business.',
     };
     return {

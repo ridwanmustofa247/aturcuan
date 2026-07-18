@@ -180,6 +180,7 @@ export function upgradePlanForFeature(
     | 'business_account_type'
     | 'company_branding'
     | 'debts'
+    | 'invoicing'
     | 'payroll'
 ): SubscriptionPlan {
   if (feature === 'custom_dashboard_period' || feature === 'export_reports') return 'BASIC';

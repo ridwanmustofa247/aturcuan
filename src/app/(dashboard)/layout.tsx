@@ -19,6 +19,7 @@ import {
   Building2,
   HandCoins,
   Users,
+  FileText,
 } from 'lucide-react';
 import UserAccountMenu from '@/components/UserAccountMenu';
 import BrandLogo from '@/components/BrandLogo';
@@ -89,6 +90,7 @@ function DashboardSidebar({
   const effectivePlan = user?.effectivePlan || 'FREE';
   const canUseDebts = effectivePlan === 'PRO' || effectivePlan === 'BUSINESS';
   const canUsePayroll = canUseDebts;
+  const canUseInvoicing = canUseDebts;
 
   const navItems = [
     {
@@ -97,6 +99,12 @@ function DashboardSidebar({
         { name: 'Dashboard', path: '/dashboard', icon: LayoutDashboard },
         { name: 'Pemasukan', path: '/income', icon: TrendingUp },
         { name: 'Pengeluaran', path: '/expenses', icon: TrendingDown },
+        {
+          name: 'Invoice',
+          path: '/invoices',
+          icon: FileText,
+          badge: canUseInvoicing ? undefined : 'Pro',
+        },
         {
           name: 'Utang Piutang',
           path: '/debts',

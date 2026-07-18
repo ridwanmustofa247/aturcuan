@@ -3,6 +3,8 @@ import { getServerSession, type Session } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
 import { TWO_FACTOR_REQUIRED } from '@/lib/two-factor-constants';
+import { requireFeature, subscriptionError } from '@/lib/subscription/enforce';
+import type { SubscriptionFeature } from '@/lib/subscription/types';
 
 export type MemberRole = 'OWNER' | 'ADMIN' | 'STAFF' | 'VIEWER';
 
@@ -32,6 +34,8 @@ type CompanyOptions = SessionOptions & {
   write?: boolean;
   /** If set, membership role must be one of these. */
   roles?: MemberRole[];
+  /** Require an enabled subscription feature after membership is verified. */
+  feature?: SubscriptionFeature;
 };
 
 function unauthorized(message = 'Unauthorized') {
@@ -143,6 +147,13 @@ export async function requireCompanyAccess(
 
   if (options.roles && !options.roles.includes(membership.role)) {
     return { ok: false, response: forbidden() };
+  }
+
+  if (options.feature) {
+    const violation = await requireFeature(membership.companyId, options.feature);
+    if (violation) {
+      return { ok: false, response: subscriptionError(violation) };
+    }
   }
 
   // Keep activeCompanyId aligned if it was missing or stale

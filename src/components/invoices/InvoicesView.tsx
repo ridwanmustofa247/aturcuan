@@ -1,0 +1,217 @@
+'use client';
+
+import Link from 'next/link';
+import { useCallback, useEffect, useState } from 'react';
+import { Edit2, Eye, FileText, Plus, Search, WalletCards } from 'lucide-react';
+import { formatCurrency } from '@/lib/utils';
+
+type Invoice = {
+  id: string;
+  invoiceNumber: string;
+  status: string;
+  issueDate: string;
+  dueDate: string;
+  customerName: string;
+  totalAmount: string;
+  paidAmount: string;
+  balanceDue: string;
+};
+
+type Summary = {
+  count: number;
+  totalAmount: string;
+  paidAmount: string;
+  balanceDue: string;
+};
+
+const statusLabels: Record<string, string> = {
+  DRAFT: 'Draft',
+  SENT: 'Terkirim',
+  PARTIAL: 'Dibayar sebagian',
+  PAID: 'Lunas',
+  OVERDUE: 'Jatuh tempo',
+  CANCELED: 'Dibatalkan',
+};
+
+const statusClasses: Record<string, string> = {
+  PAID: 'badge-emerald',
+  PARTIAL: 'badge-amber',
+  OVERDUE: 'badge-rose',
+  CANCELED: '',
+};
+
+function displayDate(value: string) {
+  return new Intl.DateTimeFormat('id-ID', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(new Date(value));
+}
+
+function invoiceHref(invoice: Invoice) {
+  return invoice.status === 'DRAFT'
+    ? `/invoices/${invoice.id}/edit`
+    : `/invoices/${invoice.id}`;
+}
+
+export default function InvoicesView() {
+  const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [summary, setSummary] = useState<Summary>({
+    count: 0,
+    totalAmount: '0',
+    paidAmount: '0',
+    balanceDue: '0',
+  });
+  const [status, setStatus] = useState('all');
+  const [search, setSearch] = useState('');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const loadInvoices = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const query = new URLSearchParams();
+      if (status !== 'all') query.set('status', status);
+      if (search.trim()) query.set('search', search.trim());
+      if (from) query.set('from', from);
+      if (to) query.set('to', to);
+      const response = await fetch(`/api/invoices?${query}`);
+      const data = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(data?.error || 'Gagal memuat invoice');
+      setInvoices(data.invoices || []);
+      setSummary(
+        data.summary || { count: 0, totalAmount: '0', paidAmount: '0', balanceDue: '0' }
+      );
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Gagal memuat invoice');
+    } finally {
+      setLoading(false);
+    }
+  }, [from, search, status, to]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => void loadInvoices(), 250);
+    return () => window.clearTimeout(timer);
+  }, [loadInvoices]);
+
+  const cards = [
+    { label: 'Total invoice', value: summary.totalAmount, icon: FileText },
+    { label: 'Sudah diterima', value: summary.paidAmount, icon: WalletCards },
+    { label: 'Sisa tagihan', value: summary.balanceDue, icon: WalletCards },
+  ];
+
+  return (
+    <div>
+      {error && <div className="alert alert-danger" style={{ marginBottom: 16 }}>{error}</div>}
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 14, marginBottom: 18 }}>
+        {cards.map(({ label, value, icon: Icon }) => (
+          <div className="glass-card-static" style={{ padding: 18 }} key={label}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--text-secondary)', marginBottom: 8 }}><span>{label}</span><Icon size={18} /></div>
+            <div style={{ fontSize: '1.35rem', fontWeight: 700 }}>{formatCurrency(Number(value))}</div>
+            {label === 'Total invoice' && (
+              <div style={{ color: 'var(--text-secondary)', fontSize: '0.78rem', marginTop: 4 }}>
+                {summary.count} invoice aktif
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+
+      <div className="filter-bar" style={{ flexWrap: 'wrap' }}>
+        <div className="search-wrapper">
+          <Search size={18} />
+          <input className="search-input" placeholder="Cari nomor atau pelanggan…" value={search} onChange={(event) => setSearch(event.target.value)} />
+        </div>
+        <select className="form-input" style={{ width: 'auto', minWidth: 160 }} value={status} onChange={(event) => setStatus(event.target.value)}>
+          <option value="all">Semua status</option>
+          {Object.entries(statusLabels).map(([value, label]) => <option value={value} key={value}>{label}</option>)}
+        </select>
+        <input type="date" className="form-input" style={{ width: 'auto' }} value={from} onChange={(event) => setFrom(event.target.value)} aria-label="Tanggal mulai" />
+        <input type="date" className="form-input" style={{ width: 'auto' }} value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} aria-label="Tanggal akhir" />
+        <Link href="/invoices/new" className="btn btn-primary" style={{ marginLeft: 'auto' }}>
+          <Plus size={18} /> Buat Invoice
+        </Link>
+      </div>
+
+      <div className="table-container glass-card-static">
+        {loading ? (
+          <div className="empty-state">Memuat invoice…</div>
+        ) : invoices.length === 0 ? (
+          <div className="empty-state">Belum ada invoice yang sesuai filter.</div>
+        ) : (
+          <table className="data-table" style={{ minWidth: 920 }}>
+            <thead>
+              <tr>
+                <th>Nomor</th>
+                <th>Pelanggan</th>
+                <th>Terbit</th>
+                <th>Jatuh tempo</th>
+                <th>Status</th>
+                <th style={{ textAlign: 'right' }}>Total</th>
+                <th style={{ textAlign: 'right' }}>Sisa</th>
+                <th style={{ textAlign: 'center' }}>Aksi</th>
+              </tr>
+            </thead>
+            <tbody>
+              {invoices.map((invoice) => {
+                const href = invoiceHref(invoice);
+                const isDraft = invoice.status === 'DRAFT';
+                return (
+                  <tr key={invoice.id}>
+                    <td>
+                      <Link
+                        href={href}
+                        style={{ fontWeight: 700, color: 'var(--primary)', textDecoration: 'underline' }}
+                      >
+                        {invoice.invoiceNumber}
+                      </Link>
+                      {isDraft && (
+                        <div style={{ color: 'var(--text-secondary)', fontSize: '0.75rem', marginTop: 2 }}>
+                          Klik untuk edit draft
+                        </div>
+                      )}
+                    </td>
+                    <td>{invoice.customerName}</td>
+                    <td>{displayDate(invoice.issueDate)}</td>
+                    <td>{displayDate(invoice.dueDate)}</td>
+                    <td>
+                      <span className={`badge ${statusClasses[invoice.status] || ''}`}>
+                        {statusLabels[invoice.status] || invoice.status}
+                      </span>
+                    </td>
+                    <td className="currency" style={{ textAlign: 'right' }}>
+                      {formatCurrency(Number(invoice.totalAmount))}
+                    </td>
+                    <td className="currency" style={{ textAlign: 'right' }}>
+                      {formatCurrency(Number(invoice.balanceDue))}
+                    </td>
+                    <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
+                      <Link
+                        href={href}
+                        className="btn btn-secondary btn-sm"
+                        title={isDraft ? 'Edit draft' : 'Lihat invoice'}
+                        aria-label={
+                          isDraft
+                            ? `Edit draft ${invoice.invoiceNumber}`
+                            : `Lihat ${invoice.invoiceNumber}`
+                        }
+                      >
+                        {isDraft ? <Edit2 size={14} /> : <Eye size={14} />}
+                        {isDraft ? 'Edit' : 'Lihat'}
+                      </Link>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </div>
+  );
+}

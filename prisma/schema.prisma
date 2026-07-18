@@ -6,82 +6,98 @@ datasource db {
   provider = "postgresql"
 }
 
+enum InvoiceStatus {
+  DRAFT
+  SENT
+  PARTIAL
+  PAID
+  OVERDUE
+  CANCELED
+}
+
 model User {
-  id                   String         @id @default(cuid())
-  email                String         @unique
-  password             String?
-  name                 String
-  avatar               String?
-  gender               String?
-  phone                String?
-  isSuperAdmin         Boolean        @default(false)
+  id                      String          @id @default(cuid())
+  email                   String          @unique
+  password                String?
+  name                    String
+  avatar                  String?
+  gender                  String?
+  phone                   String?
+  isSuperAdmin            Boolean         @default(false)
   /// Last workspace the user switched to; JWT company claims sync from this (membership-validated).
-  activeCompanyId      String?
-  emailVerified        DateTime?
-  emailVerifyToken     String?        @unique
-  emailVerifyExpires   DateTime?
-  passwordResetCode    String?
-  passwordResetExpires DateTime?
-  twoFactorEnabled     Boolean        @default(false)
-  twoFactorCode        String?
-  twoFactorExpires     DateTime?
+  activeCompanyId         String?
+  emailVerified           DateTime?
+  emailVerifyToken        String?         @unique
+  emailVerifyExpires      DateTime?
+  passwordResetCode       String?
+  passwordResetExpires    DateTime?
+  twoFactorEnabled        Boolean         @default(false)
+  twoFactorCode           String?
+  twoFactorExpires        DateTime?
   twoFactorSensitiveUntil DateTime?
   /// Set after successful login/Google OTP; cleared on Google sign-in when 2FA is on.
-  twoFactorVerifiedAt  DateTime?
-  createdAt            DateTime       @default(now())
-  members              Member[]
-  whatsappLinks        WhatsAppLink[]
-  deviceSessions       DeviceSession[]
+  twoFactorVerifiedAt     DateTime?
+  createdAt               DateTime        @default(now())
+  members                 Member[]
+  whatsappLinks           WhatsAppLink[]
+  deviceSessions          DeviceSession[]
 }
 
 model DeviceSession {
-  id          String    @id @default(cuid())
-  userId      String
-  deviceLabel String
-  userAgent   String?
-  lastActiveAt DateTime @default(now())
-  createdAt   DateTime  @default(now())
-  revokedAt   DateTime?
-  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id           String    @id @default(cuid())
+  userId       String
+  deviceLabel  String
+  userAgent    String?
+  lastActiveAt DateTime  @default(now())
+  createdAt    DateTime  @default(now())
+  revokedAt    DateTime?
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
 }
 
 model Company {
-  id                   String               @id @default(cuid())
-  name                 String
-  accountType          String               @default("BUSINESS")
-  address              String?
-  phone                String?
-  logo                 String?
+  id                        String                     @id @default(cuid())
+  name                      String
+  accountType               String                     @default("BUSINESS")
+  address                   String?
+  phone                     String?
+  logo                      String?
   /// Tanda tangan digital untuk slip gaji (path upload)
-  payslipSignature     String?
+  payslipSignature          String?
   /// Nama penandatangan di slip gaji (opsional)
-  payslipSignerName    String?
-  fiscalYearStart      Int                  @default(1)
+  payslipSignerName         String?
+  fiscalYearStart           Int                        @default(1)
   /// SETUP | ALLOCATION | CATEGORIES | INCOME | EXPENSE | DASHBOARD | DONE
-  tutorialStep         String               @default("SETUP")
-  createdAt            DateTime             @default(now())
-  members              Member[]
-  categories           Category[]
-  transactions         Transaction[]
-  budgets              BudgetAllocation[]
-  allocationCategories AllocationCategory[]
-  allocationGroups     AllocationGroup[]
-  accounts             Account[]
-  accountGroups        AccountGroup[]
-  transfers            AccountTransfer[]
-  allocationLedgers    AllocationLedger[]
-  subscription         Subscription?
-  contacts             Contact[]
-  debts                Debt[]
-  debtPayments         DebtPayment[]
-  employees            Employee[]
-  attendanceRecords    AttendanceRecord[]
-  payrollRuns          PayrollRun[]
-  payrollItems         PayrollItem[]
-  whatsappLinks        WhatsAppLink[]
-  whatsappSessions     WhatsAppSession[]
+  tutorialStep              String                     @default("SETUP")
+  createdAt                 DateTime                   @default(now())
+  members                   Member[]
+  categories                Category[]
+  transactions              Transaction[]
+  budgets                   BudgetAllocation[]
+  allocationCategories      AllocationCategory[]
+  allocationGroups          AllocationGroup[]
+  accounts                  Account[]
+  accountGroups             AccountGroup[]
+  transfers                 AccountTransfer[]
+  allocationLedgers         AllocationLedger[]
+  subscription              Subscription?
+  contacts                  Contact[]
+  debts                     Debt[]
+  debtPayments              DebtPayment[]
+  employees                 Employee[]
+  attendanceRecords         AttendanceRecord[]
+  payrollRuns               PayrollRun[]
+  payrollItems              PayrollItem[]
+  whatsappLinks             WhatsAppLink[]
+  whatsappSessions          WhatsAppSession[]
+  customers                 Customer[]
+  products                  Product[]
+  invoices                  Invoice[]
+  invoiceItems              InvoiceItem[]
+  invoicePayments           InvoicePayment[]
+  invoicePaymentAllocations InvoicePaymentAllocation[]
+  invoiceReminderLogs       InvoiceReminderLog[]
 }
 
 /// Display-only group of kantong (saldo grup = Σ displayBalance anggota). Terpisah dari aturan %.
@@ -112,18 +128,18 @@ model AccountGroup {
 
 /// Links a WhatsApp phone number to a user + active company workspace.
 model WhatsAppLink {
-  id               String    @id @default(cuid())
-  phoneE164        String    @unique
+  id               String            @id @default(cuid())
+  phoneE164        String            @unique
   userId           String
   companyId        String
-  status           String    @default("PENDING") // PENDING | ACTIVE | REVOKED
+  status           String            @default("PENDING") // PENDING | ACTIVE | REVOKED
   pairingCode      String?
   pairingExpiresAt DateTime?
   verifiedAt       DateTime?
-  createdAt        DateTime  @default(now())
-  updatedAt        DateTime  @updatedAt
-  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  company          Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  company          Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
   sessions         WhatsAppSession[]
 
   @@index([userId, companyId])
@@ -132,15 +148,15 @@ model WhatsAppLink {
 
 /// Short-lived conversation state for confirm/clarify flows.
 model WhatsAppSession {
-  id        String   @id @default(cuid())
+  id        String        @id @default(cuid())
   phoneE164 String
   linkId    String?
   companyId String?
-  state     String   @default("IDLE") // IDLE | AWAITING_CONFIRM | AWAITING_CLARIFY
+  state     String        @default("IDLE") // IDLE | AWAITING_CONFIRM | AWAITING_CLARIFY
   draftJson String? // JSON draft transaction / pending fields
   expiresAt DateTime
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
   link      WhatsAppLink? @relation(fields: [linkId], references: [id], onDelete: SetNull)
   company   Company?      @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
@@ -175,40 +191,41 @@ model Member {
 }
 
 model Category {
-  id               String                     @id @default(cuid())
-  name             String
-  type             String
-  icon             String?
-  color            String?
-  sortOrder        Int                        @default(0)
-  companyId        String
-  company          Company                    @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  transactions     Transaction[]
-  allocationLinks  AllocationExpenseCategory[]
+  id              String                      @id @default(cuid())
+  name            String
+  type            String
+  icon            String?
+  color           String?
+  sortOrder       Int                         @default(0)
+  companyId       String
+  company         Company                     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  transactions    Transaction[]
+  allocationLinks AllocationExpenseCategory[]
 }
 
 model AllocationCategory {
-  id                String                     @id @default(cuid())
+  id                String                      @id @default(cuid())
   name              String
   color             String?
   icon              String?
-  sortOrder         Int                        @default(0)
+  sortOrder         Int                         @default(0)
   /// USER = normal pocket; UNALLOCATED = legacy system pocket (hidden in new UI)
-  kind              String                     @default("USER")
+  kind              String                      @default("USER")
   /// Share of linked account balance shown on this pocket (siblings on same account must sum to 100)
-  sharePercent      Float                      @default(100)
+  sharePercent      Float                       @default(100)
   companyId         String
   accountId         String?
   /// Grup tampilan opsional; satu kantong maksimal satu grup
   allocationGroupId String?
-  company           Company                    @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  account           Account?                   @relation(fields: [accountId], references: [id], onDelete: SetNull)
-  allocationGroup   AllocationGroup?           @relation(fields: [allocationGroupId], references: [id], onDelete: SetNull)
+  company           Company                     @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  account           Account?                    @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  allocationGroup   AllocationGroup?            @relation(fields: [allocationGroupId], references: [id], onDelete: SetNull)
   budgets           BudgetAllocation[]
   expenseLinks      AllocationExpenseCategory[]
   ledgers           AllocationLedger[]
   transactions      Transaction[]
   payrollRuns       PayrollRun[]
+  invoicePayments   InvoicePayment[]
 
   @@index([allocationGroupId])
 }
@@ -244,6 +261,7 @@ model Account {
   debtPayments         DebtPayment[]
   debts                Debt[]
   payrollRuns          PayrollRun[]
+  invoicePayments      InvoicePayment[]
 
   @@index([accountGroupId])
 }
@@ -283,6 +301,7 @@ model Transaction {
   debtPayment          DebtPayment?
   debtAsOpening        Debt?               @relation("DebtOpeningTransaction")
   payrollItem          PayrollItem?
+  invoicePayment       InvoicePayment?
 }
 
 model Contact {
@@ -298,32 +317,197 @@ model Contact {
   @@index([companyId])
 }
 
+model Customer {
+  id        String    @id @default(cuid())
+  companyId String
+  name      String
+  email     String?
+  phone     String?
+  address   String?
+  taxId     String?
+  isActive  Boolean   @default(true)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  company   Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  invoices  Invoice[]
+
+  @@index([companyId, isActive, name])
+  @@index([companyId, email])
+}
+
+model Product {
+  id           String        @id @default(cuid())
+  companyId    String
+  sku          String?
+  name         String
+  description  String?
+  unit         String?
+  unitPrice    Decimal       @default(0) @db.Decimal(19, 2)
+  taxRate      Decimal       @default(0) @db.Decimal(9, 4)
+  isActive     Boolean       @default(true)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  company      Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  invoiceItems InvoiceItem[]
+
+  @@unique([companyId, sku])
+  @@index([companyId, isActive, name])
+}
+
+model Invoice {
+  id                 String                     @id @default(cuid())
+  companyId          String
+  customerId         String?
+  invoiceNumber      String
+  status             InvoiceStatus              @default(DRAFT)
+  issueDate          DateTime
+  dueDate            DateTime
+  currency           String                     @default("IDR")
+  customerName       String
+  customerEmail      String?
+  customerPhone      String?
+  customerAddress    String?
+  customerTaxId      String?
+  subtotal           Decimal                    @default(0) @db.Decimal(19, 2)
+  discountAmount     Decimal                    @default(0) @db.Decimal(19, 2)
+  taxAmount          Decimal                    @default(0) @db.Decimal(19, 2)
+  totalAmount        Decimal                    @default(0) @db.Decimal(19, 2)
+  paidAmount         Decimal                    @default(0) @db.Decimal(19, 2)
+  balanceDue         Decimal                    @default(0) @db.Decimal(19, 2)
+  notes              String?
+  terms              String?
+  sentAt             DateTime?
+  paidAt             DateTime?
+  canceledAt         DateTime?
+  version            Int                        @default(0)
+  createdById        String
+  createdAt          DateTime                   @default(now())
+  updatedAt          DateTime                   @updatedAt
+  company            Company                    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  customer           Customer?                  @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  items              InvoiceItem[]
+  paymentAllocations InvoicePaymentAllocation[]
+  reminderLogs       InvoiceReminderLog[]
+
+  @@unique([companyId, invoiceNumber])
+  @@index([companyId, status, dueDate])
+  @@index([companyId, customerId])
+  @@index([companyId, issueDate])
+}
+
+model InvoiceItem {
+  id             String   @id @default(cuid())
+  companyId      String
+  invoiceId      String
+  productId      String?
+  lineNumber     Int
+  productName    String
+  productSku     String?
+  description    String?
+  unit           String?
+  quantity       Decimal  @db.Decimal(19, 4)
+  unitPrice      Decimal  @db.Decimal(19, 2)
+  discountAmount Decimal  @default(0) @db.Decimal(19, 2)
+  taxRate        Decimal  @default(0) @db.Decimal(9, 4)
+  taxAmount      Decimal  @default(0) @db.Decimal(19, 2)
+  lineTotal      Decimal  @db.Decimal(19, 2)
+  createdAt      DateTime @default(now())
+  company        Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  invoice        Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  product        Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+
+  @@unique([invoiceId, lineNumber])
+  @@index([companyId, invoiceId])
+  @@index([companyId, productId])
+}
+
+model InvoicePayment {
+  id                   String                     @id @default(cuid())
+  companyId            String
+  amount               Decimal                    @db.Decimal(19, 2)
+  paymentDate          DateTime
+  method               String?
+  reference            String?
+  note                 String?
+  idempotencyKey       String?
+  accountId            String
+  allocationCategoryId String?
+  transactionId        String?                    @unique
+  createdById          String
+  createdAt            DateTime                   @default(now())
+  company              Company                    @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  account              Account                    @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  allocationCategory   AllocationCategory?        @relation(fields: [allocationCategoryId], references: [id], onDelete: SetNull)
+  transaction          Transaction?               @relation(fields: [transactionId], references: [id], onDelete: SetNull)
+  allocations          InvoicePaymentAllocation[]
+
+  @@unique([companyId, idempotencyKey])
+  @@index([companyId, paymentDate])
+  @@index([companyId, accountId])
+  @@index([allocationCategoryId])
+}
+
+model InvoicePaymentAllocation {
+  id        String         @id @default(cuid())
+  companyId String
+  paymentId String
+  invoiceId String
+  amount    Decimal        @db.Decimal(19, 2)
+  createdAt DateTime       @default(now())
+  company   Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  payment   InvoicePayment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  invoice   Invoice        @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+
+  @@unique([paymentId, invoiceId])
+  @@index([companyId, invoiceId])
+}
+
+model InvoiceReminderLog {
+  id             String    @id @default(cuid())
+  companyId      String
+  invoiceId      String
+  kind           String
+  channel        String
+  recipient      String
+  status         String
+  idempotencyKey String
+  sentAt         DateTime?
+  errorMessage   String?
+  createdAt      DateTime  @default(now())
+  company        Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  invoice        Invoice   @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, idempotencyKey])
+  @@index([companyId, invoiceId, createdAt])
+  @@index([companyId, status])
+}
+
 model Debt {
-  id                     String            @id @default(cuid())
-  companyId              String
-  contactId              String
-  type                   String // UTANG | PIUTANG
-  title                  String
-  description            String            @default("")
-  amount                 Float // pokok
-  tenorMonths            Int?
-  interestRatePercent    Float             @default(0)
-  interestPeriod         String            @default("MONTHLY") // DAILY | MONTHLY | YEARLY
-  totalInterest          Float             @default(0)
-  totalPayable           Float             @default(0) // pokok + bunga (snapshot)
-  issueDate              DateTime
-  dueDate                DateTime?
-  status                 String            @default("OPEN") // OPEN | PARTIAL | PAID | CANCELED
-  accountId              String?
-  openingTransactionId   String?           @unique
-  createdById            String
-  createdAt              DateTime          @default(now())
-  company                Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  contact                Contact           @relation(fields: [contactId], references: [id], onDelete: Restrict)
-  account                Account?          @relation(fields: [accountId], references: [id])
-  openingTransaction     Transaction?      @relation("DebtOpeningTransaction", fields: [openingTransactionId], references: [id], onDelete: SetNull)
-  payments               DebtPayment[]
-  installments           DebtInstallment[]
+  id                   String            @id @default(cuid())
+  companyId            String
+  contactId            String
+  type                 String // UTANG | PIUTANG
+  title                String
+  description          String            @default("")
+  amount               Float // pokok
+  tenorMonths          Int?
+  interestRatePercent  Float             @default(0)
+  interestPeriod       String            @default("MONTHLY") // DAILY | MONTHLY | YEARLY
+  totalInterest        Float             @default(0)
+  totalPayable         Float             @default(0) // pokok + bunga (snapshot)
+  issueDate            DateTime
+  dueDate              DateTime?
+  status               String            @default("OPEN") // OPEN | PARTIAL | PAID | CANCELED
+  accountId            String?
+  openingTransactionId String?           @unique
+  createdById          String
+  createdAt            DateTime          @default(now())
+  company              Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  contact              Contact           @relation(fields: [contactId], references: [id], onDelete: Restrict)
+  account              Account?          @relation(fields: [accountId], references: [id])
+  openingTransaction   Transaction?      @relation("DebtOpeningTransaction", fields: [openingTransactionId], references: [id], onDelete: SetNull)
+  payments             DebtPayment[]
+  installments         DebtInstallment[]
 
   @@index([companyId, type, status])
   @@index([contactId])
@@ -331,17 +515,17 @@ model Debt {
 }
 
 model DebtInstallment {
-  id            String        @id @default(cuid())
-  debtId        String
-  sequence      Int
-  dueDate       DateTime
-  principalDue  Float
-  interestDue   Float
-  amountDue     Float
-  paidAmount    Float         @default(0)
-  status        String        @default("OPEN") // OPEN | PARTIAL | PAID
-  payments      DebtPayment[]
-  debt          Debt          @relation(fields: [debtId], references: [id], onDelete: Cascade)
+  id           String        @id @default(cuid())
+  debtId       String
+  sequence     Int
+  dueDate      DateTime
+  principalDue Float
+  interestDue  Float
+  amountDue    Float
+  paidAmount   Float         @default(0)
+  status       String        @default("OPEN") // OPEN | PARTIAL | PAID
+  payments     DebtPayment[]
+  debt         Debt          @relation(fields: [debtId], references: [id], onDelete: Cascade)
 
   @@unique([debtId, sequence])
   @@index([debtId, status])
@@ -387,28 +571,28 @@ model BudgetAllocation {
 
 /// HR employee master (bukan Member login).
 model Employee {
-  id                 String             @id @default(cuid())
-  companyId          String
-  name               String
-  phone              String?
-  roleTitle          String?
+  id                      String             @id @default(cuid())
+  companyId               String
+  name                    String
+  phone                   String?
+  roleTitle               String?
   /// MONTHLY | DAILY | HOURLY
-  payRateType        String             @default("MONTHLY")
-  rateAmount         Float              @default(0)
+  payRateType             String             @default("MONTHLY")
+  rateAmount              Float              @default(0)
   /// Digunakan HOURLY jika jam absensi kosong
-  defaultHoursPerDay Float              @default(8)
+  defaultHoursPerDay      Float              @default(8)
   /// Tunjangan harian (untuk MONTHLY) × hari hadir
-  dailyTransportAllowance Float         @default(0)
-  dailyMealAllowance     Float          @default(0)
-  bankAccount        String?
+  dailyTransportAllowance Float              @default(0)
+  dailyMealAllowance      Float              @default(0)
+  bankAccount             String?
   /// ACTIVE | INACTIVE
-  status             String             @default("ACTIVE")
-  joinDate           DateTime?
-  notes              String?
-  createdAt          DateTime           @default(now())
-  company            Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  attendanceRecords  AttendanceRecord[]
-  payrollItems       PayrollItem[]
+  status                  String             @default("ACTIVE")
+  joinDate                DateTime?
+  notes                   String?
+  createdAt               DateTime           @default(now())
+  company                 Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  attendanceRecords       AttendanceRecord[]
+  payrollItems            PayrollItem[]
 
   @@index([companyId, status])
 }
@@ -433,20 +617,20 @@ model AttendanceRecord {
 }
 
 model PayrollRun {
-  id                     String              @id @default(cuid())
-  companyId              String
-  period                 String
-  payDate                DateTime
+  id                   String              @id @default(cuid())
+  companyId            String
+  period               String
+  payDate              DateTime
   /// DRAFT | PAID | CANCELED
-  status                 String              @default("DRAFT")
-  accountId              String?
-  allocationCategoryId   String?
-  createdById            String
-  createdAt              DateTime            @default(now())
-  company                Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  account                Account?            @relation(fields: [accountId], references: [id], onDelete: SetNull)
-  allocationCategory     AllocationCategory? @relation(fields: [allocationCategoryId], references: [id], onDelete: SetNull)
-  items                  PayrollItem[]
+  status               String              @default("DRAFT")
+  accountId            String?
+  allocationCategoryId String?
+  createdById          String
+  createdAt            DateTime            @default(now())
+  company              Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  account              Account?            @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  allocationCategory   AllocationCategory? @relation(fields: [allocationCategoryId], references: [id], onDelete: SetNull)
+  items                PayrollItem[]
 
   @@unique([companyId, period])
   @@index([companyId, status])
