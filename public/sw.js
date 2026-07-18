@@ -1,14 +1,17 @@
-/* AturCuan service worker — offline shell + static asset cache */
-const CACHE_VERSION = 'aturcuan-pwa-v1';
+/* AturCuan service worker — static asset cache only (never cache HTML/auth pages) */
+const CACHE_VERSION = 'aturcuan-pwa-v3';
 const PRECACHE_URLS = [
-  '/',
   '/site.webmanifest',
   '/favicon.ico',
-  '/favicon.svg',
+  '/favicon-16x16.png',
+  '/favicon-32x32.png',
   '/favicon-96x96.png',
   '/apple-touch-icon.png',
+  '/android-chrome-192x192.png',
+  '/android-chrome-512x512.png',
   '/web-app-manifest-192x192.png',
   '/web-app-manifest-512x512.png',
+  '/logo-aturcuan.png',
 ];
 
 self.addEventListener('install', (event) => {
@@ -47,25 +50,6 @@ function isStaticAsset(url) {
   );
 }
 
-async function networkFirst(request) {
-  const cache = await caches.open(CACHE_VERSION);
-  try {
-    const response = await fetch(request);
-    if (response && response.ok && request.method === 'GET') {
-      cache.put(request, response.clone());
-    }
-    return response;
-  } catch {
-    const cached = await cache.match(request);
-    if (cached) return cached;
-    if (request.mode === 'navigate') {
-      const fallback = await cache.match('/');
-      if (fallback) return fallback;
-    }
-    throw new Error('Network unavailable');
-  }
-}
-
 async function cacheFirst(request) {
   const cache = await caches.open(CACHE_VERSION);
   const cached = await cache.match(request);
@@ -84,12 +68,9 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-  if (isApiRequest(url)) return;
 
-  if (request.mode === 'navigate') {
-    event.respondWith(networkFirst(request));
-    return;
-  }
+  // Never intercept navigations or API — keeps auth/session pages fresh.
+  if (request.mode === 'navigate' || isApiRequest(url)) return;
 
   if (isStaticAsset(url)) {
     event.respondWith(cacheFirst(request));

@@ -200,8 +200,7 @@ function DashboardSidebar({
           {isOpen && (
             <button
               type="button"
-              className="mobile-menu-btn sidebar-close-mobile"
-              style={{ position: 'relative', top: 0, left: 'auto', marginLeft: 'auto', border: 'none' }}
+              className="sidebar-close-mobile"
               onClick={() => setIsOpen(false)}
               aria-label="Tutup menu navigasi"
             >

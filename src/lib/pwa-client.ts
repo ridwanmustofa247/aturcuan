@@ -4,14 +4,68 @@ export type BeforeInstallPromptEvent = Event & {
 };
 
 export const PWA_DISMISS_KEY = 'aturcuan-pwa-install-dismissed';
+export const PWA_INSTALLED_KEY = 'aturcuan-pwa-installed';
 export const PWA_DISMISS_DAYS = 14;
 
 export function isStandaloneDisplay() {
   if (typeof window === 'undefined') return false;
   const mediaStandalone = window.matchMedia('(display-mode: standalone)').matches;
+  const mediaMinimal = window.matchMedia('(display-mode: minimal-ui)').matches;
+  const mediaWindowControls = window.matchMedia('(display-mode: window-controls-overlay)').matches;
   const iosStandalone =
     'standalone' in navigator && Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
-  return mediaStandalone || iosStandalone;
+  return mediaStandalone || mediaMinimal || mediaWindowControls || iosStandalone;
+}
+
+export function markPwaInstalled() {
+  try {
+    localStorage.setItem(PWA_INSTALLED_KEY, '1');
+  } catch {
+    /* ignore */
+  }
+}
+
+export function clearPwaInstalledMark() {
+  try {
+    localStorage.removeItem(PWA_INSTALLED_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
+export function isMarkedPwaInstalled() {
+  try {
+    return localStorage.getItem(PWA_INSTALLED_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Best-effort installed detection for Chrome/Edge (browser tab after install).
+ * Does NOT trust localStorage alone — that flag goes stale after uninstall.
+ */
+export async function detectPwaInstalled(): Promise<boolean> {
+  if (typeof window === 'undefined') return false;
+  if (isStandaloneDisplay()) return true;
+
+  const nav = navigator as Navigator & {
+    getInstalledRelatedApps?: () => Promise<Array<{ platform?: string; url?: string }>>;
+  };
+  if (typeof nav.getInstalledRelatedApps !== 'function') return false;
+
+  try {
+    const apps = await nav.getInstalledRelatedApps();
+    if (!apps?.length) return false;
+    const manifestUrl = new URL('/site.webmanifest', window.location.origin).href;
+    return apps.some(
+      (app) =>
+        app.platform === 'webapp' &&
+        (!app.url || app.url === manifestUrl || app.url.startsWith(window.location.origin)),
+    );
+  } catch {
+    return false;
+  }
 }
 
 export function isDesktopViewport() {
@@ -56,6 +110,14 @@ export function isDismissedRecently() {
 export function dismissPwaPrompt() {
   try {
     localStorage.setItem(PWA_DISMISS_KEY, String(Date.now()));
+  } catch {
+    /* ignore */
+  }
+}
+
+export function clearPwaPromptDismiss() {
+  try {
+    localStorage.removeItem(PWA_DISMISS_KEY);
   } catch {
     /* ignore */
   }

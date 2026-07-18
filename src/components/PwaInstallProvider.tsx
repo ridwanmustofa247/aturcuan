@@ -10,12 +10,16 @@ import {
 import PwaInstallPrompt from '@/components/PwaInstallPrompt';
 import type { PwaInstallMode } from '@/lib/pwa-install-types';
 import {
+  clearPwaInstalledMark,
+  clearPwaPromptDismiss,
+  detectPwaInstalled,
   dismissPwaPrompt,
   getPwaPlatform,
   isDesktopViewport,
   isDismissedRecently,
   isPwaBannerRoute,
   isStandaloneDisplay,
+  markPwaInstalled,
   type BeforeInstallPromptEvent,
 } from '@/lib/pwa-client';
 
@@ -37,10 +41,31 @@ export default function PwaInstallProvider({ children }: { children: ReactNode }
   const [isInstalled, setIsInstalled] = useState(false);
   const [isDesktop, setIsDesktop] = useState(false);
   const canShowBannerRef = useRef(canShowBanner);
+  const isInstalledRef = useRef(false);
 
   useEffect(() => {
     canShowBannerRef.current = canShowBanner;
   }, [canShowBanner]);
+
+  useEffect(() => {
+    isInstalledRef.current = isInstalled;
+  }, [isInstalled]);
+
+  const setInstalled = useCallback((installed: boolean) => {
+    if (installed) {
+      markPwaInstalled();
+    } else {
+      clearPwaInstalledMark();
+    }
+    isInstalledRef.current = installed;
+    setIsInstalled(installed);
+    if (installed) {
+      setPromptVisible(false);
+      setDeferredPrompt(null);
+      deferredPromptRef.current = null;
+      setMode(null);
+    }
+  }, []);
 
   const hidePrompt = useCallback((dismiss = true) => {
     if (dismiss) dismissPwaPrompt();
@@ -48,17 +73,31 @@ export default function PwaInstallProvider({ children }: { children: ReactNode }
   }, []);
 
   const showPrompt = useCallback(() => {
-    if (!canShowBannerRef.current || isStandaloneDisplay()) return;
+    if (!canShowBannerRef.current || isInstalledRef.current || isStandaloneDisplay()) return;
+    if (!deferredPromptRef.current) {
+      const platform = getPwaPlatform();
+      if (platform === 'ios') setMode('ios');
+      else if (platform === 'ios-chrome') setMode('ios-chrome');
+      else if (platform === 'macos-safari') setMode('macos-safari');
+      else setMode('desktop-guide');
+    }
     setPromptVisible(true);
   }, []);
 
   const maybeShowPrompt = useCallback(() => {
-    if (!canShowBannerRef.current || isDismissedRecently() || isStandaloneDisplay()) return;
+    if (
+      !canShowBannerRef.current ||
+      isInstalledRef.current ||
+      isDismissedRecently() ||
+      isStandaloneDisplay()
+    ) {
+      return;
+    }
     setPromptVisible(true);
   }, []);
 
   const install = useCallback(async () => {
-    if (!canShowBannerRef.current) return;
+    if (!canShowBannerRef.current || isInstalledRef.current) return;
 
     if (!deferredPrompt) {
       showPrompt();
@@ -68,45 +107,67 @@ export default function PwaInstallProvider({ children }: { children: ReactNode }
     setInstalling(true);
     try {
       await deferredPrompt.prompt();
-      await deferredPrompt.userChoice;
+      const choice = await deferredPrompt.userChoice;
       deferredPromptRef.current = null;
       setDeferredPrompt(null);
       setPromptVisible(false);
-      setIsInstalled(true);
+      if (choice.outcome === 'accepted') {
+        setInstalled(true);
+      }
     } catch {
       /* user dismissed native prompt */
     } finally {
       setInstalling(false);
     }
-  }, [deferredPrompt, showPrompt]);
+  }, [deferredPrompt, setInstalled, showPrompt]);
 
-  // Capture install capability on all pages; only show banner inside the app after login.
   useEffect(() => {
-    if (isStandaloneDisplay()) {
-      setIsInstalled(true);
-      return;
-    }
+    let cancelled = false;
 
-    const platform = getPwaPlatform();
-    setIsDesktop(isDesktopViewport() || platform === 'desktop' || platform === 'macos-safari');
+    const bootstrap = async () => {
+      // Currently running as installed app window.
+      if (isStandaloneDisplay()) {
+        setInstalled(true);
+        return;
+      }
 
-    if (platform === 'ios') {
-      setMode('ios');
-      return;
-    }
+      const relatedInstalled = await detectPwaInstalled();
+      if (cancelled) return;
 
-    if (platform === 'ios-chrome') {
-      setMode('ios-chrome');
-      return;
-    }
+      if (relatedInstalled) {
+        setInstalled(true);
+        return;
+      }
 
-    if (platform === 'macos-safari') {
-      setMode('macos-safari');
-      return;
-    }
+      // Browser says app is not installed — clear stale flag from a previous install.
+      setInstalled(false);
+
+      const platform = getPwaPlatform();
+      setIsDesktop(isDesktopViewport() || platform === 'desktop' || platform === 'macos-safari');
+
+      if (platform === 'ios') {
+        setMode('ios');
+        return;
+      }
+      if (platform === 'ios-chrome') {
+        setMode('ios-chrome');
+        return;
+      }
+      if (platform === 'macos-safari') {
+        setMode('macos-safari');
+      }
+    };
+
+    void bootstrap();
 
     const onBeforeInstallPrompt = (event: Event) => {
+      // Installable again (e.g. after uninstall) — reset state and show banner.
       event.preventDefault();
+      clearPwaInstalledMark();
+      clearPwaPromptDismiss();
+      isInstalledRef.current = false;
+      setIsInstalled(false);
+
       const promptEvent = event as BeforeInstallPromptEvent;
       deferredPromptRef.current = promptEvent;
       setDeferredPrompt(promptEvent);
@@ -115,23 +176,11 @@ export default function PwaInstallProvider({ children }: { children: ReactNode }
     };
 
     const onInstalled = () => {
-      setIsInstalled(true);
-      deferredPromptRef.current = null;
-      setDeferredPrompt(null);
-      setPromptVisible(false);
-      setMode(null);
+      setInstalled(true);
     };
 
     window.addEventListener('beforeinstallprompt', onBeforeInstallPrompt);
     window.addEventListener('appinstalled', onInstalled);
-
-    const desktopFallback = window.setTimeout(() => {
-      if (deferredPromptRef.current || isDismissedRecently() || isStandaloneDisplay()) return;
-      if (isDesktopViewport() || platform === 'desktop') {
-        setMode((current) => current ?? 'desktop-guide');
-        maybeShowPrompt();
-      }
-    }, 3500);
 
     const onResize = () => {
       const nextPlatform = getPwaPlatform();
@@ -141,32 +190,36 @@ export default function PwaInstallProvider({ children }: { children: ReactNode }
     };
     window.addEventListener('resize', onResize);
 
+    // After uninstall, Chrome may fire beforeinstallprompt a bit late.
+    // If it arrives, the listener above will show the banner.
+    // If user previously dismissed, respect dismiss window.
+
     return () => {
-      window.clearTimeout(desktopFallback);
+      cancelled = true;
       window.removeEventListener('beforeinstallprompt', onBeforeInstallPrompt);
       window.removeEventListener('appinstalled', onInstalled);
       window.removeEventListener('resize', onResize);
     };
-  }, [maybeShowPrompt]);
+  }, [maybeShowPrompt, setInstalled]);
 
-  // Show/hide banner when auth or route changes.
   useEffect(() => {
-    if (!canShowBanner) {
+    if (!canShowBanner || isInstalled) {
       setPromptVisible(false);
       return;
     }
 
-    if (isInstalled || isStandaloneDisplay() || isDismissedRecently() || !mode) return;
+    if (isStandaloneDisplay() || isDismissedRecently() || !mode) return;
+    if (mode === 'desktop-guide') return;
     setPromptVisible(true);
   }, [canShowBanner, isInstalled, mode]);
 
   const value = useMemo<PwaInstallContextValue>(
     () => ({
-      canPromptInstall: Boolean(deferredPrompt) && canShowBanner,
+      canPromptInstall: Boolean(deferredPrompt) && canShowBanner && !isInstalled,
       isDesktop,
       isInstalled,
       mode,
-      promptVisible: promptVisible && canShowBanner,
+      promptVisible: promptVisible && canShowBanner && !isInstalled,
       installing,
       install,
       showPrompt,
@@ -189,7 +242,7 @@ export default function PwaInstallProvider({ children }: { children: ReactNode }
   return (
     <PwaInstallContext.Provider value={value}>
       {children}
-      {canShowBanner ? <PwaInstallPrompt /> : null}
+      {canShowBanner && !isInstalled ? <PwaInstallPrompt /> : null}
     </PwaInstallContext.Provider>
   );
 }

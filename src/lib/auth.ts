@@ -4,7 +4,12 @@ import GoogleProvider from 'next-auth/providers/google';
 // @ts-ignore
 import bcrypt from 'bcryptjs';
 import { prisma } from './prisma';
-import { ensureGoogleUser, findUserWithMembership, mapUserToSession } from './bootstrap-company';
+import {
+  ensureGoogleUser,
+  findUserWithMembership,
+  findUserWithMembershipById,
+  mapUserToSession,
+} from './bootstrap-company';
 import { ensureSuperAdminFlag } from './admin';
 import { isEmailVerified } from './email-verification';
 import { getCompanySubscription } from './subscription/service';
@@ -19,6 +24,7 @@ import {
 } from './two-factor';
 import { isDeviceSessionActive } from './device-session';
 import { checkRateLimit, RATE_LIMITS } from './rate-limit';
+import { verifyPwaHandoffToken } from './pwa-handoff';
 
 function looksLikeDatabaseId(id: unknown): boolean {
   return typeof id === 'string' && id.length >= 20 && /^c[a-z0-9]+$/i.test(id);
@@ -101,6 +107,37 @@ export const authOptions: NextAuthOptions = {
     GoogleProvider({
       clientId: process.env.GOOGLE_CLIENT_ID || '',
       clientSecret: process.env.GOOGLE_CLIENT_SECRET || '',
+    }),
+    // One-time handoff so iOS PWAs can inherit a browser login (cookies are sandboxed).
+    CredentialsProvider({
+      id: 'pwa-handoff',
+      name: 'PWA Handoff',
+      credentials: {
+        token: { label: 'Token', type: 'text' },
+      },
+      async authorize(credentials) {
+        const parsed = verifyPwaHandoffToken(
+          typeof credentials?.token === 'string' ? credentials.token : '',
+        );
+        if (!parsed) {
+          throw new Error('Sesi PWA tidak valid atau sudah kedaluwarsa. Silakan login lagi.');
+        }
+
+        const dbUser = await findUserWithMembershipById(parsed.userId);
+        if (!dbUser) {
+          throw new Error('Pengguna tidak ditemukan');
+        }
+
+        await ensureSuperAdminFlag(dbUser.id, dbUser.email);
+        const sessionUser = mapUserToSession(dbUser, dbUser.activeCompanyId);
+        return {
+          ...sessionUser,
+          twoFactorEnabled: Boolean(dbUser.twoFactorEnabled),
+          // Browser already completed 2FA for this session transfer.
+          twoFactorVerified: true,
+          sensitiveUntil: dbUser.twoFactorSensitiveUntil?.toISOString() ?? getSensitiveUntilISO(),
+        };
+      },
     }),
     CredentialsProvider({
       name: 'credentials',
