@@ -99,7 +99,7 @@ Jika email gagal & user baru, `temporaryPassword` diisi agar UI bisa menampilkan
 | GET | `/api/whatsapp/webhook` | Verifikasi Meta (`hub.verify_token`) |
 | POST | `/api/whatsapp/webhook` | Pesan masuk (signature + AI parse) |
 | GET | `/api/whatsapp/link` | Status link nomor user/workspace |
-| POST | `/api/whatsapp/link` | Mulai pairing `{ phone }` → kode 6 digit |
+| POST | `/api/whatsapp/link` | Mulai pairing user-initiated → kode + QR / `wa.me` |
 | DELETE | `/api/whatsapp/link` | Putuskan / revoke link |
 
 Logic: `src/lib/whatsapp/bot.ts`, create tx: `src/lib/transactions/create.ts`.

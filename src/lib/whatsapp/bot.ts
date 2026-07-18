@@ -81,22 +81,59 @@ function featureForIntent(intent: AiParseResult['intent']) {
   return operationalFeature(intent) || payrollFeature(intent);
 }
 
-async function tryPairing(_phoneE164: string, text: string): Promise<string | null> {
+async function tryPairing(phoneE164: string, text: string): Promise<string | null> {
   const trimmed = text.trim();
-
-  // Pairing sekarang diverifikasi di web (OTP). Arahkan user jika masih pakai alur lama.
-  if (
-    /^(hubungkan|pair|kode|link)\b/i.test(trimmed) ||
-    (/^\d{6}$/.test(trimmed) &&
-      (await prisma.whatsAppLink.findFirst({
-        where: { pairingCode: trimmed, status: 'PENDING' },
-        select: { id: true },
-      })))
-  ) {
-    return 'Pairing WhatsApp sekarang diverifikasi di web.\n\n1. Buka AturCuan → Pengaturan → WhatsApp\n2. Masukkan nomor Anda, lalu kirim kode\n3. Masukkan kode 6 digit dari chat ini di halaman web';
+  const match = trimmed.match(/^(?:daftar|hubungkan|pair|link|kode)\s*[:\-]?\s*(\d{6})$/i);
+  if (!match) {
+    if (/^(daftar|hubungkan|pair|link|kode)\b/i.test(trimmed)) {
+      return 'Format pairing: *DAFTAR 123456*\n\nKode didapat di AturCuan → Pengaturan → WhatsApp (QR / tautan).';
+    }
+    return null;
   }
 
-  return null;
+  const pairingCode = match[1];
+  const pending = await prisma.whatsAppLink.findFirst({
+    where: {
+      pairingCode,
+      status: 'PENDING',
+      pairingExpiresAt: { gt: new Date() },
+    },
+  });
+
+  if (!pending) {
+    return 'Kode tidak valid atau sudah kedaluwarsa. Buat kode baru di AturCuan → Pengaturan → WhatsApp.';
+  }
+
+  const conflict = await prisma.whatsAppLink.findFirst({
+    where: {
+      phoneE164,
+      status: 'ACTIVE',
+      id: { not: pending.id },
+    },
+  });
+  if (conflict) {
+    return 'Nomor ini sudah terhubung ke akun/workspace lain. Putuskan dulu di Pengaturan → WhatsApp.';
+  }
+
+  const existingSamePhone = await prisma.whatsAppLink.findUnique({
+    where: { phoneE164 },
+  });
+  if (existingSamePhone && existingSamePhone.id !== pending.id) {
+    await prisma.whatsAppLink.delete({ where: { id: existingSamePhone.id } });
+  }
+
+  await prisma.whatsAppLink.update({
+    where: { id: pending.id },
+    data: {
+      phoneE164,
+      status: 'ACTIVE',
+      verifiedAt: new Date(),
+      pairingCode: null,
+      pairingExpiresAt: null,
+    },
+  });
+
+  return 'Nomor WhatsApp Anda berhasil terhubung ke AturCuan.\n\nContoh: "beli kopi 15rb" atau ketik *bantuan*.';
 }
 
 async function buildDraftFromParse(

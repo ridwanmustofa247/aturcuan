@@ -1,14 +1,41 @@
 import { NextResponse } from 'next/server';
+import QRCode from 'qrcode';
 import { prisma } from '@/lib/prisma';
-import { isWhatsAppConfigured, sendWhatsAppText } from '@/lib/whatsapp/client';
-import { generatePairingCode, normalizePhoneE164 } from '@/lib/whatsapp/types';
+import {
+  buildPairingDeepLink,
+  getWhatsAppBotDisplayNumber,
+  isWhatsAppConfigured,
+} from '@/lib/whatsapp/client';
+import { generatePairingCode } from '@/lib/whatsapp/types';
 import { requireSensitiveAccessForUser } from '@/lib/two-factor';
 import { requireCompanyAccess } from '@/lib/api-auth';
 import { checkRateLimit, RATE_LIMITS, rateLimitResponse } from '@/lib/rate-limit';
 import { canUseFeature } from '@/lib/subscription/plans';
 import { getEffectivePlanForCompany } from '@/lib/subscription/service';
 
-function serializeLink(
+function pendingPhoneKey(userId: string, companyId: string) {
+  return `pending:${userId}:${companyId}`;
+}
+
+async function buildPairingAssets(pairingCode: string | null | undefined) {
+  if (!pairingCode || !/^\d{6}$/.test(pairingCode)) {
+    return { deepLink: null as string | null, qrDataUrl: null as string | null };
+  }
+  const deepLink = buildPairingDeepLink(pairingCode);
+  if (!deepLink) return { deepLink: null, qrDataUrl: null };
+  try {
+    const qrDataUrl = await QRCode.toDataURL(deepLink, {
+      width: 220,
+      margin: 2,
+      errorCorrectionLevel: 'M',
+    });
+    return { deepLink, qrDataUrl };
+  } catch {
+    return { deepLink, qrDataUrl: null };
+  }
+}
+
+async function serializeLink(
   link: {
     id: string;
     phoneE164: string;
@@ -19,13 +46,18 @@ function serializeLink(
   } | null
 ) {
   if (!link) return null;
+  const isPending = link.status === 'PENDING';
+  const assets = isPending ? await buildPairingAssets(link.pairingCode) : { deepLink: null, qrDataUrl: null };
   return {
     id: link.id,
     phoneE164: link.phoneE164.startsWith('pending:') ? null : link.phoneE164,
     status: link.status,
-    hasPendingCode: link.status === 'PENDING' && Boolean(link.pairingCode),
+    pairingCode: isPending ? link.pairingCode : null,
+    hasPendingCode: isPending && Boolean(link.pairingCode),
     pairingExpiresAt: link.pairingExpiresAt,
     verifiedAt: link.verifiedAt,
+    deepLink: assets.deepLink,
+    qrDataUrl: assets.qrDataUrl,
   };
 }
 
@@ -50,12 +82,13 @@ export async function GET() {
     configured: isWhatsAppConfigured(),
     featureEnabled,
     upgradePlan: featureEnabled ? null : 'PRO',
-    link: serializeLink(link),
+    botDisplayNumber: getWhatsAppBotDisplayNumber() || null,
+    link: await serializeLink(link),
   });
 }
 
-/** Start pairing: body { phone: "08..." } — OTP dikirim ke WhatsApp, diverifikasi di web. */
-export async function POST(req: Request) {
+/** Start user-initiated pairing: create code + wa.me / QR (no outbound WhatsApp message). */
+export async function POST() {
   const authResult = await requireCompanyAccess({ write: true, feature: 'whatsapp' });
   if (!authResult.ok) return authResult.response;
   const { companyId, userId } = authResult.auth;
@@ -63,45 +96,40 @@ export async function POST(req: Request) {
   const sendLimit = checkRateLimit(`whatsapp-pair-send:${userId}`, RATE_LIMITS.otpSend);
   if (!sendLimit.ok) return rateLimitResponse(sendLimit);
 
-  const body = await req.json().catch(() => ({}));
-  const phoneE164 = normalizePhoneE164(String(body.phone || ''));
-  if (!phoneE164) {
-    return NextResponse.json({ error: 'Nomor WhatsApp tidak valid' }, { status: 400 });
-  }
-
-  const existingActive = await prisma.whatsAppLink.findFirst({
-    where: { phoneE164, status: 'ACTIVE', NOT: { userId, companyId } },
-  });
-  if (existingActive) {
+  if (!isWhatsAppConfigured()) {
     return NextResponse.json(
-      { error: 'Nomor ini sudah terhubung ke akun/workspace lain.' },
-      { status: 409 }
+      { error: 'WhatsApp Cloud API belum dikonfigurasi. Tidak dapat memulai pairing.' },
+      { status: 503 }
     );
   }
 
-  if (!isWhatsAppConfigured()) {
+  if (!getWhatsAppBotDisplayNumber()) {
     return NextResponse.json(
-      { error: 'WhatsApp Cloud API belum dikonfigurasi. Tidak dapat mengirim kode OTP.' },
+      {
+        error:
+          'Nomor bot belum dikonfigurasi. Set WHATSAPP_DISPLAY_NUMBER (atau BUSINESS_WHATSAPP) di environment.',
+      },
       { status: 503 }
     );
   }
 
   const pairingCode = generatePairingCode();
   const pairingExpiresAt = new Date(Date.now() + 15 * 60 * 1000);
+  const pendingKey = pendingPhoneKey(userId, companyId);
 
   await prisma.whatsAppLink.updateMany({
-    where: { userId, companyId, status: { in: ['PENDING', 'ACTIVE'] } },
+    where: { userId, companyId, status: { in: ['PENDING', 'ACTIVE'] }, phoneE164: { not: pendingKey } },
     data: { status: 'REVOKED', pairingCode: null, pairingExpiresAt: null },
   });
 
-  const existingSamePhone = await prisma.whatsAppLink.findFirst({
-    where: { phoneE164 },
+  const existingPending = await prisma.whatsAppLink.findUnique({
+    where: { phoneE164: pendingKey },
   });
 
   let link;
-  if (existingSamePhone) {
+  if (existingPending) {
     link = await prisma.whatsAppLink.update({
-      where: { id: existingSamePhone.id },
+      where: { id: existingPending.id },
       data: {
         userId,
         companyId,
@@ -114,7 +142,7 @@ export async function POST(req: Request) {
   } else {
     link = await prisma.whatsAppLink.create({
       data: {
-        phoneE164,
+        phoneE164: pendingKey,
         userId,
         companyId,
         status: 'PENDING',
@@ -124,104 +152,21 @@ export async function POST(req: Request) {
     });
   }
 
-  const sent = await sendWhatsAppText(
-    phoneE164,
-    `Kode verifikasi AturCuan: *${pairingCode}*\n\nMasukkan kode ini di Pengaturan → WhatsApp pada aplikasi web.\n\nJangan bagikan kode ini. Berlaku 15 menit.`
-  );
-
-  if (!sent) {
-    return NextResponse.json(
-      {
-        error:
-          'Gagal mengirim kode ke WhatsApp. Pastikan nomor benar dan jendela percakapan dengan bot masih aktif (atau gunakan template pesan resmi).',
-        link: serializeLink(link),
-      },
-      { status: 502 }
-    );
-  }
-
   return NextResponse.json({
-    link: serializeLink(link),
-    hint: 'Kode OTP telah dikirim ke WhatsApp. Masukkan kode di halaman ini.',
+    link: await serializeLink(link),
+    hint: 'Scan QR atau buka tautan WhatsApp, lalu kirim pesan yang sudah terisi.',
   });
 }
 
-/** Verify OTP from web: body { code: "123456" } */
-export async function PUT(req: Request) {
-  const authResult = await requireCompanyAccess({ write: true, feature: 'whatsapp' });
-  if (!authResult.ok) return authResult.response;
-  const { companyId, userId } = authResult.auth;
-
-  const verifyLimit = checkRateLimit(`whatsapp-pair-verify:${userId}`, RATE_LIMITS.otpVerify);
-  if (!verifyLimit.ok) return rateLimitResponse(verifyLimit);
-
-  const body = await req.json().catch(() => ({}));
-  const code = String(body.code || '').trim();
-  if (!/^\d{6}$/.test(code)) {
-    return NextResponse.json({ error: 'Kode harus 6 digit angka' }, { status: 400 });
-  }
-
-  const pending = await prisma.whatsAppLink.findFirst({
-    where: {
-      userId,
-      companyId,
-      status: 'PENDING',
-      pairingCode: code,
-      pairingExpiresAt: { gt: new Date() },
+/** @deprecated Web OTP verify — pairing now completes when user sends DAFTAR <code> via WhatsApp. */
+export async function PUT() {
+  return NextResponse.json(
+    {
+      error:
+        'Pairing sekarang via WhatsApp. Scan QR atau buka tautan, lalu kirim pesan DAFTAR beserta kode.',
     },
-  });
-
-  if (!pending) {
-    return NextResponse.json(
-      { error: 'Kode tidak valid atau sudah kedaluwarsa. Kirim ulang kode baru.' },
-      { status: 400 }
-    );
-  }
-
-  const conflict = await prisma.whatsAppLink.findFirst({
-    where: {
-      phoneE164: pending.phoneE164,
-      status: 'ACTIVE',
-      id: { not: pending.id },
-    },
-  });
-  if (conflict) {
-    return NextResponse.json(
-      { error: 'Nomor ini sudah terhubung ke akun/workspace lain.' },
-      { status: 409 }
-    );
-  }
-
-  await prisma.whatsAppLink.updateMany({
-    where: {
-      phoneE164: pending.phoneE164,
-      id: { not: pending.id },
-      status: { in: ['PENDING', 'ACTIVE'] },
-    },
-    data: { status: 'REVOKED', pairingCode: null, pairingExpiresAt: null },
-  });
-
-  const link = await prisma.whatsAppLink.update({
-    where: { id: pending.id },
-    data: {
-      status: 'ACTIVE',
-      verifiedAt: new Date(),
-      pairingCode: null,
-      pairingExpiresAt: null,
-    },
-  });
-
-  if (isWhatsAppConfigured()) {
-    await sendWhatsAppText(
-      link.phoneE164,
-      'Nomor WhatsApp Anda berhasil terhubung ke AturCuan.\n\nContoh: "beli kopi 15rb" atau ketik *bantuan*.'
-    );
-  }
-
-  return NextResponse.json({
-    link: serializeLink(link),
-    message: 'WhatsApp berhasil terhubung',
-  });
+    { status: 410 }
+  );
 }
 
 /** Unlink WhatsApp for current user+company. */

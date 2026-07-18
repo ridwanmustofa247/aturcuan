@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Building2, Tag, Users, Plus, Edit2, Trash2, X, Save, Mail, Upload, ImageIcon, CheckCircle, AlertTriangle, Palette, MessageCircle, User, KeyRound, ShieldCheck, Shield, Monitor, LogOut } from 'lucide-react';
+import { Building2, Tag, Users, Plus, Edit2, Trash2, X, Save, Mail, Upload, ImageIcon, CheckCircle, AlertTriangle, Palette, MessageCircle, User, KeyRound, ShieldCheck, Shield, Monitor, LogOut, ExternalLink } from 'lucide-react';
 import { signOut, useSession } from 'next-auth/react';
 import SortableList from '@/components/SortableList';
 import ThemeSelect from '@/components/ThemeSelect';
@@ -17,9 +17,12 @@ type WhatsAppLink = {
   id: string;
   phoneE164: string | null;
   status: 'ACTIVE' | 'PENDING';
+  pairingCode?: string | null;
   hasPendingCode?: boolean;
   pairingExpiresAt: string | null;
   verifiedAt: string | null;
+  deepLink?: string | null;
+  qrDataUrl?: string | null;
 };
 
 function parseSettingsTab(value: string | null): SettingsTab | null {
@@ -111,8 +114,6 @@ export default function SettingsPage() {
   const [whatsAppConfigured, setWhatsAppConfigured] = useState(false);
   const [whatsAppFeatureEnabled, setWhatsAppFeatureEnabled] = useState(true);
   const [whatsAppLink, setWhatsAppLink] = useState<WhatsAppLink | null>(null);
-  const [whatsAppPhone, setWhatsAppPhone] = useState('');
-  const [whatsAppOtp, setWhatsAppOtp] = useState('');
   const [whatsAppBusy, setWhatsAppBusy] = useState(false);
 
   // Modals state
@@ -257,10 +258,17 @@ export default function SettingsPage() {
     setWhatsAppConfigured(Boolean(data.configured));
     setWhatsAppFeatureEnabled(data.featureEnabled !== false);
     setWhatsAppLink(data.link || null);
-    if (data.link?.phoneE164) {
-      setWhatsAppPhone(data.link.phoneE164);
-    }
   };
+
+  useEffect(() => {
+    if (activeTab !== 'whatsapp' || whatsAppLink?.status !== 'PENDING') return;
+    const timer = window.setInterval(() => {
+      void fetchWhatsAppData().catch(() => {
+        /* ignore transient poll errors */
+      });
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [activeTab, whatsAppLink?.status, whatsAppLink?.id]);
 
   const fetchData = async () => {
     setIsLoading(true);
@@ -737,54 +745,22 @@ export default function SettingsPage() {
     }
   };
 
-  const handleStartWhatsAppPairing = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleStartWhatsAppPairing = async () => {
     setWhatsAppBusy(true);
     setFeedback(null);
     try {
-      const res = await fetch('/api/whatsapp/link', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone: whatsAppPhone }),
-      });
+      const res = await fetch('/api/whatsapp/link', { method: 'POST' });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        showFeedback('error', data.error || 'Gagal mengirim kode WhatsApp');
+        showFeedback('error', data.error || 'Gagal membuat kode pairing');
         if (data.link) setWhatsAppLink(data.link);
         return;
       }
 
       setWhatsAppLink(data.link || null);
-      setWhatsAppOtp('');
-      showFeedback('success', data.hint || 'Kode OTP telah dikirim ke WhatsApp Anda.');
+      showFeedback('success', data.hint || 'Kode pairing siap. Scan QR atau buka tautan WhatsApp.');
     } catch {
-      showFeedback('error', 'Gagal mengirim kode WhatsApp');
-    } finally {
-      setWhatsAppBusy(false);
-    }
-  };
-
-  const handleVerifyWhatsAppOtp = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setWhatsAppBusy(true);
-    setFeedback(null);
-    try {
-      const res = await fetch('/api/whatsapp/link', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: whatsAppOtp.trim() }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        showFeedback('error', data.error || 'Kode OTP tidak valid');
-        return;
-      }
-
-      setWhatsAppLink(data.link || null);
-      setWhatsAppOtp('');
-      showFeedback('success', data.message || 'WhatsApp berhasil terhubung');
-    } catch {
-      showFeedback('error', 'Gagal memverifikasi kode OTP');
+      showFeedback('error', 'Gagal membuat kode pairing');
     } finally {
       setWhatsAppBusy(false);
     }
@@ -819,8 +795,6 @@ export default function SettingsPage() {
       }
 
       setWhatsAppLink(null);
-      setWhatsAppPhone('');
-      setWhatsAppOtp('');
       showFeedback('success', 'Nomor WhatsApp berhasil diputuskan');
     } catch {
       showFeedback('error', 'Gagal memutuskan WhatsApp');
@@ -1674,7 +1648,7 @@ export default function SettingsPage() {
                 : whatsAppLink?.status === 'ACTIVE'
                   ? 'Terhubung'
                   : whatsAppLink?.status === 'PENDING'
-                    ? 'Menunggu OTP'
+                    ? 'Menunggu chat'
                     : 'Belum terhubung'}
             </span>
           </div>
@@ -1759,38 +1733,59 @@ export default function SettingsPage() {
                 </button>
               </div>
             </div>
-          ) : (
+          ) : whatsAppLink?.status === 'PENDING' && whatsAppLink.pairingCode ? (
             <div className="settings-wa">
-              <form onSubmit={handleStartWhatsAppPairing} className="auth-form">
-                <div className="form-group">
-                  <label className="form-label" htmlFor="settings-whatsapp-phone">
-                    Nomor WhatsApp
-                  </label>
-                  <input
-                    id="settings-whatsapp-phone"
-                    className="form-input"
-                    type="tel"
-                    inputMode="tel"
-                    placeholder="Contoh: 081234567890"
-                    value={whatsAppPhone}
-                    onChange={(e) => setWhatsAppPhone(e.target.value)}
-                    required
-                  />
-                  <p className="settings-wa-hint">
-                    Kode OTP dikirim ke nomor ini, lalu dimasukkan di bawah untuk menyelesaikan
-                    pairing.
-                  </p>
+              <div className="settings-wa-pair">
+                <div className="settings-wa-qr">
+                  {whatsAppLink.qrDataUrl ? (
+                    <img
+                      src={whatsAppLink.qrDataUrl}
+                      alt="QR code pairing WhatsApp"
+                      width={220}
+                      height={220}
+                    />
+                  ) : (
+                    <div className="settings-wa-qr-fallback" aria-hidden>
+                      QR
+                    </div>
+                  )}
                 </div>
-
-                <div className="settings-wa-actions">
-                  <button type="submit" className="btn btn-primary" disabled={whatsAppBusy}>
-                    {whatsAppBusy
-                      ? 'Mengirim...'
-                      : whatsAppLink?.status === 'PENDING'
-                        ? 'Kirim ulang kode'
-                        : 'Kirim kode OTP'}
-                  </button>
-                  {whatsAppLink?.status === 'PENDING' && (
+                <div className="settings-wa-pair-body">
+                  <p className="settings-wa-pair-title">Scan QR atau buka tautan</p>
+                  <p className="settings-wa-meta">
+                    Pesan <strong>DAFTAR {whatsAppLink.pairingCode}</strong> akan terisi otomatis.
+                    Kirim dari nomor WhatsApp Anda — gratis, tanpa OTP dari bot.
+                  </p>
+                  <p className="settings-wa-hint" style={{ marginTop: 8 }}>
+                    Berlaku sampai{' '}
+                    {whatsAppLink.pairingExpiresAt
+                      ? new Date(whatsAppLink.pairingExpiresAt).toLocaleString('id-ID')
+                      : '15 menit'}
+                    . Halaman ini memeriksa status otomatis.
+                  </p>
+                  <div className="settings-wa-code" aria-label="Kode pairing">
+                    {whatsAppLink.pairingCode}
+                  </div>
+                  <div className="settings-wa-actions">
+                    {whatsAppLink.deepLink ? (
+                      <a
+                        className="btn btn-primary"
+                        href={whatsAppLink.deepLink}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        <ExternalLink size={16} />
+                        Buka WhatsApp
+                      </a>
+                    ) : null}
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={handleStartWhatsAppPairing}
+                      disabled={whatsAppBusy}
+                    >
+                      {whatsAppBusy ? 'Memuat...' : 'Buat kode baru'}
+                    </button>
                     <button
                       type="button"
                       className="btn btn-secondary"
@@ -1799,65 +1794,26 @@ export default function SettingsPage() {
                     >
                       Perbarui status
                     </button>
-                  )}
-                </div>
-              </form>
-
-              {whatsAppLink?.status === 'PENDING' && (
-                <form onSubmit={handleVerifyWhatsAppOtp} className="auth-form">
-                  <div className="settings-wa-otp-box">
-                    <div>
-                      <p style={{ margin: '0 0 6px', color: 'var(--text-secondary)' }}>
-                        Masukkan kode 6 digit dari WhatsApp
-                        {whatsAppLink.phoneE164
-                          ? ` (${
-                              whatsAppLink.phoneE164.startsWith('62')
-                                ? `+${whatsAppLink.phoneE164}`
-                                : whatsAppLink.phoneE164
-                            })`
-                          : ''}
-                        .
-                      </p>
-                      <p className="settings-wa-hint" style={{ marginTop: 0 }}>
-                        Berlaku sampai{' '}
-                        {whatsAppLink.pairingExpiresAt
-                          ? new Date(whatsAppLink.pairingExpiresAt).toLocaleString('id-ID')
-                          : '15 menit setelah dikirim'}
-                        .
-                      </p>
-                    </div>
-                    <div className="form-group" style={{ marginBottom: 0 }}>
-                      <label className="form-label" htmlFor="settings-whatsapp-otp">
-                        Kode OTP
-                      </label>
-                      <input
-                        id="settings-whatsapp-otp"
-                        className="form-input"
-                        type="text"
-                        inputMode="numeric"
-                        autoComplete="one-time-code"
-                        pattern="\d{6}"
-                        maxLength={6}
-                        placeholder="123456"
-                        value={whatsAppOtp}
-                        onChange={(e) =>
-                          setWhatsAppOtp(e.target.value.replace(/\D/g, '').slice(0, 6))
-                        }
-                        required
-                      />
-                    </div>
-                    <div className="settings-wa-actions">
-                      <button
-                        type="submit"
-                        className="btn btn-primary"
-                        disabled={whatsAppBusy || whatsAppOtp.length !== 6}
-                      >
-                        {whatsAppBusy ? 'Memverifikasi...' : 'Verifikasi & hubungkan'}
-                      </button>
-                    </div>
                   </div>
-                </form>
-              )}
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="settings-wa">
+              <p className="settings-wa-meta" style={{ margin: 0 }}>
+                Hubungkan dengan scan QR atau tautan WhatsApp. Anda yang mengirim pesan duluan,
+                jadi tidak ada biaya template Meta.
+              </p>
+              <div className="settings-wa-actions">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={handleStartWhatsAppPairing}
+                  disabled={whatsAppBusy || !whatsAppConfigured}
+                >
+                  {whatsAppBusy ? 'Menyiapkan...' : 'Buat QR & tautan'}
+                </button>
+              </div>
             </div>
           )}
             </>

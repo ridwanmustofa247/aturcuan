@@ -233,8 +233,8 @@ Billing bersifat **per owner**, bukan per workspace secara terisolasi.
 
 ### WhatsApp + AI (ringkas)
 
-- User link nomor di **Pengaturan → WhatsApp** (kode pairing 6 digit).
-- User kirim `hubungkan 123456` ke nomor Cloud API.
+- User link nomor di **Pengaturan → WhatsApp** (QR / tautan `wa.me` dengan kode 6 digit).
+- User kirim `DAFTAR 123456` ke nomor Cloud API (user-initiated = gratis).
 - Pesan masuk → webhook → Gemini parse → draft → konfirmasi YA → `createTransaction` (sama seperti form web).
 - Tanpa `GEMINI_API_KEY`, bot tetap jalan dengan heuristic parser terbatas.
 

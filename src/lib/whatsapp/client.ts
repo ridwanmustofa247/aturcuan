@@ -19,6 +19,21 @@ export function getWhatsAppVerifyToken(): string | undefined {
   return getConfig().verifyToken;
 }
 
+/** Digits-only E.164 of the Cloud API business number (for wa.me deep links). */
+export function getWhatsAppBotDisplayNumber(): string | undefined {
+  const raw = process.env.WHATSAPP_DISPLAY_NUMBER || process.env.BUSINESS_WHATSAPP || '';
+  const digits = raw.replace(/\D/g, '');
+  return digits.length >= 10 ? digits : undefined;
+}
+
+/** Prefills chat so the user initiates the conversation (free service window). */
+export function buildPairingDeepLink(pairingCode: string): string | null {
+  const bot = getWhatsAppBotDisplayNumber();
+  if (!bot || !/^\d{6}$/.test(pairingCode)) return null;
+  const text = encodeURIComponent(`DAFTAR ${pairingCode}`);
+  return `https://wa.me/${bot}?text=${text}`;
+}
+
 /** Verify Meta X-Hub-Signature-256 for webhook body. */
 export function verifyWhatsAppSignature(rawBody: string, signatureHeader: string | null): boolean {
   const { appSecret } = getConfig();
