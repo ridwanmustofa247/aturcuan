@@ -656,16 +656,16 @@ function resourceIdFor(action: FinanceAction): string | null {
     return action.transactionId;
   }
   if (action.kind === 'delete_transfer') return action.transferId;
-  if ('accountId' in action && action.kind.includes('account')) return action.accountId;
-  if ('categoryId' in action && action.kind.includes('category')) return action.categoryId;
-  if ('pocketId' in action) return action.pocketId;
-  if ('invoiceId' in action) return action.invoiceId;
-  if ('debtId' in action) return action.debtId;
+  if ('accountId' in action && action.kind.includes('account')) return action.accountId ?? null;
+  if ('categoryId' in action && action.kind.includes('category')) return action.categoryId ?? null;
+  if ('pocketId' in action) return action.pocketId ?? null;
+  if ('invoiceId' in action) return action.invoiceId ?? null;
+  if ('debtId' in action) return action.debtId ?? null;
   if (action.kind === 'update_contact' || action.kind === 'delete_contact') return action.contactId;
   if (action.kind === 'update_customer' || action.kind === 'delete_customer') return action.customerId;
-  if ('productId' in action) return action.productId;
-  if ('employeeId' in action) return action.employeeId;
-  if ('payrollRunId' in action) return action.payrollRunId;
+  if ('productId' in action) return action.productId ?? null;
+  if ('employeeId' in action) return action.employeeId ?? null;
+  if ('payrollRunId' in action) return action.payrollRunId ?? null;
   return null;
 }
 
