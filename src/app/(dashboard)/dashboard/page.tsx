@@ -362,6 +362,7 @@ export default function DashboardPage() {
                     src={data.company.avatar}
                     alt={data.company.displayName || data.company.name}
                     className="dashboard-profile-image"
+                    referrerPolicy="no-referrer"
                   />
                 ) : (
                   <User size={36} />
@@ -372,6 +373,7 @@ export default function DashboardPage() {
                   src={data.company.logo}
                   alt={`Logo ${data.company.name}`}
                   className="dashboard-profile-image is-logo"
+                  referrerPolicy="no-referrer"
                 />
               ) : (
                 <Building2 size={36} />

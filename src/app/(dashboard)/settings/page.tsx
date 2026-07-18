@@ -109,6 +109,7 @@ export default function SettingsPage() {
   } | null>(null);
   const [inviteBusy, setInviteBusy] = useState(false);
   const [whatsAppConfigured, setWhatsAppConfigured] = useState(false);
+  const [whatsAppFeatureEnabled, setWhatsAppFeatureEnabled] = useState(true);
   const [whatsAppLink, setWhatsAppLink] = useState<WhatsAppLink | null>(null);
   const [whatsAppPhone, setWhatsAppPhone] = useState('');
   const [whatsAppOtp, setWhatsAppOtp] = useState('');
@@ -254,6 +255,7 @@ export default function SettingsPage() {
     }
 
     setWhatsAppConfigured(Boolean(data.configured));
+    setWhatsAppFeatureEnabled(data.featureEnabled !== false);
     setWhatsAppLink(data.link || null);
     if (data.link?.phoneE164) {
       setWhatsAppPhone(data.link.phoneE164);
@@ -887,6 +889,11 @@ export default function SettingsPage() {
             onClick={() => setActiveTab('whatsapp')}
           >
             <MessageCircle size={16} /> WhatsApp
+            {!whatsAppFeatureEnabled && (
+              <span className="badge badge-amber" style={{ marginLeft: 'auto', fontSize: '0.68rem' }}>
+                Pro
+              </span>
+            )}
           </button>
         </aside>
 
@@ -1650,20 +1657,47 @@ export default function SettingsPage() {
             <div>
               <h3>Chatbot WhatsApp</h3>
               <p className="settings-panel-desc">
-                Catat pemasukan dan pengeluaran, konfirmasi transaksi, serta lihat ringkasan bulanan dari chat.
+                Catat pemasukan/pengeluaran, cek saldo, transfer, dan ringkasan dari chat.
               </p>
             </div>
             <span
-              className={`badge badge-${whatsAppLink?.status === 'ACTIVE' ? 'emerald' : 'amber'}`}
+              className={`badge badge-${
+                !whatsAppFeatureEnabled
+                  ? 'amber'
+                  : whatsAppLink?.status === 'ACTIVE'
+                    ? 'emerald'
+                    : 'amber'
+              }`}
             >
-              {whatsAppLink?.status === 'ACTIVE'
-                ? 'Terhubung'
-                : whatsAppLink?.status === 'PENDING'
-                  ? 'Menunggu pairing'
-                  : 'Belum terhubung'}
+              {!whatsAppFeatureEnabled
+                ? 'Pro'
+                : whatsAppLink?.status === 'ACTIVE'
+                  ? 'Terhubung'
+                  : whatsAppLink?.status === 'PENDING'
+                    ? 'Menunggu OTP'
+                    : 'Belum terhubung'}
             </span>
           </div>
 
+          {!whatsAppFeatureEnabled ? (
+            <>
+              <UpgradePrompt message="Chatbot WhatsApp tersedia di paket Pro dan Business untuk mencatat transaksi, cek saldo, transfer, dan ringkasan dari chat." />
+              <div className="settings-wa">
+                <div className="settings-wa-status">
+                  <div className="settings-wa-status-icon" aria-hidden>
+                    <img src="/brand/whatsapp.svg" alt="" width={26} height={26} />
+                  </div>
+                  <div className="settings-wa-status-body">
+                    <span className="settings-wa-phone">Fitur terkunci</span>
+                    <p className="settings-wa-meta">
+                      Upgrade ke Pro untuk menghubungkan nomor WhatsApp ke workspace ini.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </>
+          ) : (
+            <>
           {!whatsAppConfigured && (
             <div className="alert alert-warning" style={{ marginBottom: 18 }}>
               <AlertTriangle size={18} />
@@ -1675,49 +1709,38 @@ export default function SettingsPage() {
           )}
 
           {whatsAppLink?.status === 'ACTIVE' ? (
-            <div style={{ display: 'grid', gap: 18 }}>
-              <div
-                style={{
-                  display: 'flex',
-                  gap: 14,
-                  alignItems: 'center',
-                  padding: 16,
-                  border: '1px solid var(--border)',
-                  borderRadius: 'var(--radius-md)',
-                  background: 'var(--surface)',
-                }}
-              >
-                <div className="empty-state-icon" style={{ flexShrink: 0 }}>
-                  <MessageCircle size={24} />
+            <div className="settings-wa">
+              <div className="settings-wa-status">
+                <div className="settings-wa-status-icon" aria-hidden>
+                  <img src="/brand/whatsapp.svg" alt="" width={26} height={26} />
                 </div>
-                <div>
-                  <strong>{whatsAppLink.phoneE164}</strong>
-                  <p className="settings-panel-desc" style={{ marginTop: 4 }}>
-                    Nomor ini aktif untuk workspace saat ini
+                <div className="settings-wa-status-body">
+                  <span className="settings-wa-phone">
+                    {whatsAppLink.phoneE164?.startsWith('62')
+                      ? `+${whatsAppLink.phoneE164}`
+                      : whatsAppLink.phoneE164}
+                  </span>
+                  <p className="settings-wa-meta">
+                    Aktif di workspace ini
                     {whatsAppLink.verifiedAt
                       ? ` sejak ${new Date(whatsAppLink.verifiedAt).toLocaleString('id-ID')}`
                       : ''}
-                    .
                   </p>
                 </div>
               </div>
 
-              <div>
-                <p className="form-label">Contoh pesan ke chatbot</p>
-                <div
-                  style={{
-                    padding: 14,
-                    borderRadius: 'var(--radius-sm)',
-                    background: 'var(--bg-secondary)',
-                    color: 'var(--text-secondary)',
-                    lineHeight: 1.8,
-                  }}
-                >
-                  “beli bensin 75rb” · “jual kopi 50 ribu” · “ringkas”
+              <div className="settings-wa-examples">
+                <p className="form-label">Contoh pesan</p>
+                <div className="settings-wa-examples-list">
+                  <span className="settings-wa-chip">beli bensin 75rb</span>
+                  <span className="settings-wa-chip">jual kopi 50 ribu</span>
+                  <span className="settings-wa-chip">saldo</span>
+                  <span className="settings-wa-chip">ringkas</span>
+                  <span className="settings-wa-chip">cek saran transfer</span>
                 </div>
               </div>
 
-              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+              <div className="settings-wa-actions">
                 <button
                   type="button"
                   className="btn btn-secondary"
@@ -1737,7 +1760,7 @@ export default function SettingsPage() {
               </div>
             </div>
           ) : (
-            <div style={{ display: 'grid', gap: 18 }}>
+            <div className="settings-wa">
               <form onSubmit={handleStartWhatsAppPairing} className="auth-form">
                 <div className="form-group">
                   <label className="form-label" htmlFor="settings-whatsapp-phone">
@@ -1753,19 +1776,13 @@ export default function SettingsPage() {
                     onChange={(e) => setWhatsAppPhone(e.target.value)}
                     required
                   />
-                  <p
-                    style={{
-                      margin: '6px 0 0',
-                      color: 'var(--text-muted)',
-                      fontSize: '0.78rem',
-                    }}
-                  >
-                    Kode OTP akan dikirim ke nomor ini. Masukkan kode di bawah untuk menyelesaikan
+                  <p className="settings-wa-hint">
+                    Kode OTP dikirim ke nomor ini, lalu dimasukkan di bawah untuk menyelesaikan
                     pairing.
                   </p>
                 </div>
 
-                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                <div className="settings-wa-actions">
                   <button type="submit" className="btn btn-primary" disabled={whatsAppBusy}>
                     {whatsAppBusy
                       ? 'Mengirim...'
@@ -1788,23 +1805,21 @@ export default function SettingsPage() {
 
               {whatsAppLink?.status === 'PENDING' && (
                 <form onSubmit={handleVerifyWhatsAppOtp} className="auth-form">
-                  <div
-                    style={{
-                      padding: 18,
-                      border: '1px solid var(--amber)',
-                      borderRadius: 'var(--radius-md)',
-                      background: 'var(--amber-bg)',
-                      display: 'grid',
-                      gap: 14,
-                    }}
-                  >
+                  <div className="settings-wa-otp-box">
                     <div>
                       <p style={{ margin: '0 0 6px', color: 'var(--text-secondary)' }}>
-                        Masukkan kode 6 digit yang dikirim ke WhatsApp
-                        {whatsAppLink.phoneE164 ? ` (${whatsAppLink.phoneE164})` : ''}.
+                        Masukkan kode 6 digit dari WhatsApp
+                        {whatsAppLink.phoneE164
+                          ? ` (${
+                              whatsAppLink.phoneE164.startsWith('62')
+                                ? `+${whatsAppLink.phoneE164}`
+                                : whatsAppLink.phoneE164
+                            })`
+                          : ''}
+                        .
                       </p>
-                      <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: '0.78rem' }}>
-                        Kode berlaku sampai{' '}
+                      <p className="settings-wa-hint" style={{ marginTop: 0 }}>
+                        Berlaku sampai{' '}
                         {whatsAppLink.pairingExpiresAt
                           ? new Date(whatsAppLink.pairingExpiresAt).toLocaleString('id-ID')
                           : '15 menit setelah dikirim'}
@@ -1831,7 +1846,7 @@ export default function SettingsPage() {
                         required
                       />
                     </div>
-                    <div>
+                    <div className="settings-wa-actions">
                       <button
                         type="submit"
                         className="btn btn-primary"
@@ -1844,6 +1859,8 @@ export default function SettingsPage() {
                 </form>
               )}
             </div>
+          )}
+            </>
           )}
         </div>
       ) : (

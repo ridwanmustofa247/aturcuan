@@ -3,6 +3,8 @@ import { prisma } from '@/lib/prisma';
 import {
   isSuccessfulPayment,
   nextBillingPeriodEnd,
+  normalizeBillingInterval,
+  parseIntervalFromOrderId,
 } from '@/lib/billing/midtrans';
 import { PAID_PLANS, type SubscriptionPlan } from '@/lib/subscription/types';
 import { activatePaidSubscription } from '@/lib/subscription/service';
@@ -49,6 +51,9 @@ export async function POST(req: Request) {
     const body = await req.json();
     const orderId = typeof body.orderId === 'string' ? body.orderId : '';
     const plan = body.plan as SubscriptionPlan;
+    const interval = body.interval
+      ? normalizeBillingInterval(body.interval)
+      : parseIntervalFromOrderId(orderId);
 
     if (!orderId || !PAID_PLANS.includes(plan as (typeof PAID_PLANS)[number])) {
       return NextResponse.json({ error: 'Data konfirmasi tidak valid' }, { status: 400 });
@@ -82,7 +87,7 @@ export async function POST(req: Request) {
       companyId,
       plan: plan as (typeof PAID_PLANS)[number],
       orderId,
-      periodEnd: nextBillingPeriodEnd(),
+      periodEnd: nextBillingPeriodEnd(new Date(), interval),
     });
 
     return NextResponse.json({

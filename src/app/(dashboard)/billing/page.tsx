@@ -18,7 +18,13 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import { ALL_PLANS, PLAN_LABELS, planAtLeast } from '@/lib/subscription/plans';
-import { PAID_PLANS, PLAN_PRICES_IDR, type SubscriptionPlan } from '@/lib/subscription/types';
+import {
+  PAID_PLANS,
+  PLAN_PRICES_IDR,
+  PLAN_PRICES_YEARLY_IDR,
+  type BillingInterval,
+  type SubscriptionPlan,
+} from '@/lib/subscription/types';
 
 const RECOMMENDED_PLAN: SubscriptionPlan = 'PRO';
 
@@ -61,6 +67,7 @@ type BillingData = {
     maxAllocationCategories: number | null;
   };
   prices: typeof PLAN_PRICES_IDR;
+  pricesYearly?: typeof PLAN_PRICES_YEARLY_IDR;
   trialDaysRemaining: number | null;
   canStartTrial: boolean;
   midtransConfigured: boolean;
@@ -87,40 +94,6 @@ function limitLabel(used: number, max: number | null) {
   return `${used} / ${max}`;
 }
 
-const PLAN_FEATURES: Record<SubscriptionPlan, string[]> = {
-  FREE: [
-    '100 transaksi/bulan',
-    '2 rekening · 1 anggota',
-    '4 kategori custom',
-    '3 kantong alokasi',
-    'Transfer antar rekening',
-  ],
-  BASIC: [
-    '500 transaksi/bulan',
-    '5 rekening · 1 anggota',
-    '10 kategori custom',
-    '4 kantong alokasi',
-    'Export laporan',
-    'Periode dashboard custom',
-  ],
-  PRO: [
-    'Transaksi unlimited',
-    '10 rekening · 2 anggota',
-    'Utang & piutang',
-    'Gaji karyawan & absensi',
-    '5 kantong alokasi',
-    'Export, branding & tipe bisnis',
-    'Trial 30 hari tersedia',
-  ],
-  BUSINESS: [
-    'Semua fitur Pro',
-    'Rekening & anggota unlimited',
-    'Kantong alokasi unlimited',
-    'Hingga 3 workspace',
-    'Prioritas support',
-  ],
-};
-
 const COMPARE_ROWS: { label: string; values: Record<SubscriptionPlan, string> }[] = [
   {
     label: 'Transaksi',
@@ -133,6 +106,7 @@ const COMPARE_ROWS: { label: string; values: Record<SubscriptionPlan, string> }[
   { label: 'Export laporan', values: { FREE: '—', BASIC: 'Ya', PRO: 'Ya', BUSINESS: 'Ya' } },
   { label: 'Utang & piutang', values: { FREE: '—', BASIC: '—', PRO: 'Ya', BUSINESS: 'Ya' } },
   { label: 'Gaji karyawan', values: { FREE: '—', BASIC: '—', PRO: 'Ya', BUSINESS: 'Ya' } },
+  { label: 'Chatbot WhatsApp', values: { FREE: '—', BASIC: '—', PRO: 'Ya', BUSINESS: 'Ya' } },
   { label: 'Logo / branding', values: { FREE: '—', BASIC: '—', PRO: 'Ya', BUSINESS: 'Ya' } },
   { label: 'Workspace', values: { FREE: '1', BASIC: '1', PRO: '1', BUSINESS: 'Hingga 3' } },
 ];
@@ -145,6 +119,7 @@ export default function BillingPage() {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [compareOpen, setCompareOpen] = useState(false);
+  const [billingInterval, setBillingInterval] = useState<BillingInterval>('monthly');
 
   const isOwner = (session?.user as { role?: string } | undefined)?.role === 'OWNER';
   const companyName =
@@ -166,19 +141,63 @@ export default function BillingPage() {
     loadBilling();
   }, [loadBilling]);
 
-  const loadSnapScript = () =>
+  const waitForSnap = (timeoutMs = 8000) =>
     new Promise<void>((resolve, reject) => {
       if (window.snap) {
         resolve();
         return;
       }
+      const started = Date.now();
+      const timer = window.setInterval(() => {
+        if (window.snap) {
+          window.clearInterval(timer);
+          resolve();
+          return;
+        }
+        if (Date.now() - started > timeoutMs) {
+          window.clearInterval(timer);
+          reject(new Error('Midtrans Snap tidak tersedia. Coba refresh halaman.'));
+        }
+      }, 50);
+    });
+
+  const loadSnapScript = (clientKey?: string) =>
+    new Promise<void>((resolve, reject) => {
+      if (window.snap) {
+        resolve();
+        return;
+      }
+
+      const key =
+        clientKey ||
+        process.env.NEXT_PUBLIC_MIDTRANS_CLIENT_KEY ||
+        '';
+      if (!key) {
+        reject(
+          new Error(
+            'Client key Midtrans belum di-set (NEXT_PUBLIC_MIDTRANS_CLIENT_KEY).'
+          )
+        );
+        return;
+      }
+
+      const existing = document.querySelector<HTMLScriptElement>('script[data-midtrans-snap]');
+      if (existing) {
+        waitForSnap().then(resolve).catch(reject);
+        return;
+      }
+
       const script = document.createElement('script');
       const prod = process.env.NEXT_PUBLIC_MIDTRANS_IS_PRODUCTION === 'true';
       script.src = prod
         ? 'https://app.midtrans.com/snap/snap.js'
         : 'https://app.sandbox.midtrans.com/snap/snap.js';
-      script.setAttribute('data-client-key', process.env.NEXT_PUBLIC_MIDTRANS_CLIENT_KEY || '');
-      script.onload = () => resolve();
+      script.setAttribute('data-client-key', key);
+      script.setAttribute('data-midtrans-snap', '1');
+      script.async = true;
+      script.onload = () => {
+        waitForSnap().then(resolve).catch(reject);
+      };
       script.onerror = () => reject(new Error('Gagal memuat Midtrans Snap'));
       document.body.appendChild(script);
     });
@@ -205,18 +224,24 @@ export default function BillingPage() {
     setActionLoading(plan);
     setError('');
     setMessage('');
+    let snapOpened = false;
     try {
       const res = await fetch('/api/billing/checkout', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ plan }),
+        body: JSON.stringify({ plan, interval: billingInterval }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || 'Gagal membuat checkout');
+      if (!json.snapToken) throw new Error('Token pembayaran tidak diterima dari server');
 
-      await loadSnapScript();
+      await loadSnapScript(typeof json.clientKey === 'string' ? json.clientKey : undefined);
       if (!window.snap) throw new Error('Midtrans Snap tidak tersedia');
 
+      // Close compare modal first so Snap overlay is not trapped under it.
+      setCompareOpen(false);
+
+      snapOpened = true;
       window.snap.pay(json.snapToken, {
         onSuccess: async (result) => {
           try {
@@ -227,26 +252,33 @@ export default function BillingPage() {
             const confirmRes = await fetch('/api/billing/confirm', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ orderId, plan }),
+              body: JSON.stringify({
+                orderId,
+                plan,
+                interval: json.interval || billingInterval,
+              }),
             });
             const confirmJson = await confirmRes.json().catch(() => ({}));
             if (!confirmRes.ok) {
               throw new Error(confirmJson.error || 'Pembayaran berhasil, tapi aktivasi plan gagal');
             }
             setMessage(confirmJson.message || 'Pembayaran berhasil. Plan Anda sudah diperbarui.');
-            setCompareOpen(false);
             await update();
             await loadBilling();
           } catch (e) {
             setError(e instanceof Error ? e.message : 'Gagal mengaktifkan plan setelah pembayaran');
             await loadBilling();
+          } finally {
+            setActionLoading(null);
           }
         },
         onPending: () => {
           setMessage('Pembayaran menunggu konfirmasi.');
+          setActionLoading(null);
         },
         onError: () => {
           setError('Pembayaran gagal atau dibatalkan.');
+          setActionLoading(null);
         },
         onClose: () => {
           setActionLoading(null);
@@ -254,8 +286,7 @@ export default function BillingPage() {
       });
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Gagal checkout');
-    } finally {
-      setActionLoading(null);
+      if (!snapOpened) setActionLoading(null);
     }
   };
 
@@ -512,28 +543,63 @@ export default function BillingPage() {
               <div>
                 <h2 id="billing-compare-title">Bandingkan paket</h2>
                 <p className="billing-compare-modal-sub">
-                  Pembayaran via Midtrans · GoPay, QRIS, VA, kartu
+                  Midtrans · GoPay, QRIS, VA, kartu
+                  {billingInterval === 'yearly' ? ' · Hemat 2 bulan' : ''}
                 </p>
               </div>
-              <button
-                type="button"
-                className="btn-ghost"
-                aria-label="Tutup"
-                onClick={() => setCompareOpen(false)}
-              >
-                <X size={20} />
-              </button>
+              <div className="billing-compare-header-actions">
+                <div
+                  className="billing-interval-toggle"
+                  role="group"
+                  aria-label="Periode pembayaran"
+                >
+                  <button
+                    type="button"
+                    className={billingInterval === 'monthly' ? 'is-active' : ''}
+                    onClick={() => setBillingInterval('monthly')}
+                  >
+                    Bulanan
+                  </button>
+                  <button
+                    type="button"
+                    className={billingInterval === 'yearly' ? 'is-active' : ''}
+                    onClick={() => setBillingInterval('yearly')}
+                  >
+                    Tahunan
+                    <span className="billing-interval-save">−2 bln</span>
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  aria-label="Tutup"
+                  onClick={() => setCompareOpen(false)}
+                >
+                  <X size={20} />
+                </button>
+              </div>
             </div>
             <div className="modal-body billing-compare-modal-body">
+              {error && (
+                <div className="alert alert-danger" style={{ marginBottom: 12 }}>
+                  {error}
+                </div>
+              )}
               <div className="billing-compare-table-wrap">
-                <table className="billing-compare-table">
+                <table className="billing-compare-table billing-compare-table--compact">
                   <thead>
                     <tr>
                       <th scope="col">Fitur</th>
                       {ALL_PLANS.map((plan) => {
                         const isCurrent = data.effectivePlan === plan;
                         const isRecommended = plan === RECOMMENDED_PLAN;
-                        const price = plan === 'FREE' ? 0 : data.prices[plan];
+                        const monthly = plan === 'FREE' ? 0 : data.prices[plan];
+                        const yearly =
+                          plan === 'FREE'
+                            ? 0
+                            : (data.pricesYearly?.[plan] ?? PLAN_PRICES_YEARLY_IDR[plan]);
+                        const price = billingInterval === 'yearly' ? yearly : monthly;
+                        const periodSuffix = billingInterval === 'yearly' ? '/thn' : '/bln';
                         return (
                           <th
                             key={plan}
@@ -549,13 +615,13 @@ export default function BillingPage() {
                           >
                             <div className="billing-compare-plan-top">
                               {plan === 'PRO' ? (
-                                <Zap size={16} />
+                                <Zap size={14} />
                               ) : plan === 'BUSINESS' ? (
-                                <Crown size={16} />
+                                <Crown size={14} />
                               ) : plan === 'BASIC' ? (
-                                <Shield size={16} />
+                                <Shield size={14} />
                               ) : (
-                                <Sparkles size={16} />
+                                <Sparkles size={14} />
                               )}
                               <span>{PLAN_LABELS[plan]}</span>
                               {isCurrent ? (
@@ -566,8 +632,14 @@ export default function BillingPage() {
                             </div>
                             <div className="billing-compare-price">
                               {price === 0 ? 'Gratis' : formatIdr(price)}
-                              {price > 0 && <small>/bln</small>}
+                              {price > 0 && <small>{periodSuffix}</small>}
                             </div>
+                            {price > 0 && billingInterval === 'yearly' && (
+                              <div className="billing-compare-price-hint">
+                                ≈ {formatIdr(Math.round(yearly / 12))}
+                                /bln
+                              </div>
+                            )}
                           </th>
                         );
                       })}
@@ -589,8 +661,8 @@ export default function BillingPage() {
                               .join(' ')}
                           >
                             {row.values[plan] === 'Ya' ? (
-                              <span className="billing-yes">
-                                <Check size={14} /> Ya
+                              <span className="billing-yes" aria-label="Ya">
+                                <Check size={14} />
                               </span>
                             ) : row.values[plan] === '—' ? (
                               <span className="billing-no">—</span>
@@ -601,27 +673,6 @@ export default function BillingPage() {
                         ))}
                       </tr>
                     ))}
-                    <tr className="billing-compare-features-row">
-                      <th scope="row">Ringkasan</th>
-                      {ALL_PLANS.map((plan) => (
-                        <td
-                          key={plan}
-                          className={[
-                            data.effectivePlan === plan ? 'is-current' : '',
-                            plan === RECOMMENDED_PLAN ? 'is-recommended' : '',
-                            `billing-col-${plan.toLowerCase()}`,
-                          ]
-                            .filter(Boolean)
-                            .join(' ')}
-                        >
-                          <ul>
-                            {PLAN_FEATURES[plan].slice(0, 4).map((f) => (
-                              <li key={f}>{f}</li>
-                            ))}
-                          </ul>
-                        </td>
-                      ))}
-                    </tr>
                   </tbody>
                   <tfoot>
                     <tr>
@@ -631,6 +682,10 @@ export default function BillingPage() {
                         const isLower = !isCurrent && planAtLeast(data.effectivePlan, plan);
                         const isHigher = !isCurrent && !planAtLeast(data.effectivePlan, plan);
                         const isRecommended = plan === RECOMMENDED_PLAN;
+                        const ctaLabel =
+                          billingInterval === 'yearly'
+                            ? `Bayar ${PLAN_LABELS[plan]}/thn`
+                            : `Upgrade ${PLAN_LABELS[plan]}`;
                         return (
                           <td
                             key={plan}
@@ -643,26 +698,24 @@ export default function BillingPage() {
                               .join(' ')}
                           >
                             {isCurrent ? (
-                              <button type="button" className="btn btn-secondary" disabled>
-                                <Check size={16} /> Plan aktif
+                              <button type="button" className="btn btn-secondary btn-sm" disabled>
+                                <Check size={14} /> Aktif
                               </button>
                             ) : isLower ? (
-                              <button type="button" className="btn btn-secondary" disabled>
-                                {plan === 'FREE' ? 'Dasar' : 'Sudah termasuk'}
+                              <button type="button" className="btn btn-secondary btn-sm" disabled>
+                                {plan === 'FREE' ? 'Dasar' : 'Termasuk'}
                               </button>
                             ) : isOwner && isHigher && plan !== 'FREE' ? (
                               <button
                                 type="button"
-                                className={`btn ${isRecommended ? 'btn-primary' : 'btn-secondary'}`}
+                                className={`btn btn-sm ${isRecommended ? 'btn-primary' : 'btn-secondary'}`}
                                 disabled={!!actionLoading || !data.midtransConfigured}
                                 onClick={() => handleCheckout(plan)}
                               >
                                 {actionLoading === plan ? (
-                                  <Loader2 size={16} className="spin" />
+                                  <Loader2 size={14} className="spin" />
                                 ) : null}
-                                {data.midtransConfigured
-                                  ? `Upgrade ${PLAN_LABELS[plan]}`
-                                  : 'Belum dikonfigurasi'}
+                                {data.midtransConfigured ? ctaLabel : 'Belum siap'}
                               </button>
                             ) : (
                               <span className="billing-owner-hint">Owner only</span>

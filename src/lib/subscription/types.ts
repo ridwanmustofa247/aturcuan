@@ -14,7 +14,8 @@ export type SubscriptionFeature =
   | 'company_branding'
   | 'debts'
   | 'invoicing'
-  | 'payroll';
+  | 'payroll'
+  | 'whatsapp';
 
 export type SubscriptionResource =
   | 'transactions_monthly'
@@ -46,11 +47,27 @@ export type SubscriptionRecord = {
   providerSubId: string | null;
 };
 
+export type BillingInterval = 'monthly' | 'yearly';
+
 export const PLAN_PRICES_IDR: Record<Exclude<SubscriptionPlan, 'FREE'>, number> = {
   BASIC: 19_000,
   PRO: 49_000,
   BUSINESS: 199_000,
 };
+
+/** Yearly = 10× monthly (hemat 2 bulan). */
+export const PLAN_PRICES_YEARLY_IDR: Record<Exclude<SubscriptionPlan, 'FREE'>, number> = {
+  BASIC: PLAN_PRICES_IDR.BASIC * 10,
+  PRO: PLAN_PRICES_IDR.PRO * 10,
+  BUSINESS: PLAN_PRICES_IDR.BUSINESS * 10,
+};
+
+export function planPriceIdr(
+  plan: Exclude<SubscriptionPlan, 'FREE'>,
+  interval: BillingInterval = 'monthly'
+) {
+  return interval === 'yearly' ? PLAN_PRICES_YEARLY_IDR[plan] : PLAN_PRICES_IDR[plan];
+}
 
 /** Paid plans that can be checked out via Midtrans. */
 export const PAID_PLANS: Exclude<SubscriptionPlan, 'FREE'>[] = ['BASIC', 'PRO', 'BUSINESS'];

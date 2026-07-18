@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { getSubscriptionUsage } from '@/lib/subscription/enforce';
 import { PLAN_LIMITS, PLAN_LABELS } from '@/lib/subscription/plans';
 import { getTrialDaysRemaining, canStartTrial } from '@/lib/subscription/trial';
-import { PLAN_PRICES_IDR } from '@/lib/subscription/types';
+import { PLAN_PRICES_IDR, PLAN_PRICES_YEARLY_IDR } from '@/lib/subscription/types';
 import { isMidtransConfigured } from '@/lib/billing/midtrans';
 import { requireCompanyAccess } from '@/lib/api-auth';
 
@@ -24,6 +24,7 @@ export async function GET() {
       usage,
       limits,
       prices: PLAN_PRICES_IDR,
+      pricesYearly: PLAN_PRICES_YEARLY_IDR,
       trialDaysRemaining,
       canStartTrial: canStartTrial(subscription),
       midtransConfigured: isMidtransConfigured(),

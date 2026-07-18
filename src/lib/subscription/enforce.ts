@@ -51,6 +51,7 @@ export async function requireFeature(
       debts: 'Utang & piutang hanya tersedia di plan Pro dan Business.',
       invoicing: 'Invoice, pelanggan, dan produk hanya tersedia di plan Pro dan Business.',
       payroll: 'Gaji karyawan hanya tersedia di plan Pro dan Business.',
+      whatsapp: 'Chatbot WhatsApp hanya tersedia di plan Pro dan Business.',
     };
     return {
       code: 'FEATURE_LOCKED',

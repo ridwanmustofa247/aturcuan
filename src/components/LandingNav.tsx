@@ -4,6 +4,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { Menu, Moon, Sun, X } from 'lucide-react';
 import BrandLogo from '@/components/BrandLogo';
+import PwaInstallButton from '@/components/PwaInstallButton';
 import { useTheme } from '@/components/ThemeProvider';
 
 const NAV_ITEMS = [
@@ -60,6 +61,7 @@ export default function LandingNav() {
           >
             {isDark ? <Sun size={18} /> : <Moon size={18} />}
           </button>
+          <PwaInstallButton className="btn btn-secondary btn-sm pwa-install-button lp-nav-install" />
           <Link href="/login" className="btn btn-ghost lp-nav-login">
             Masuk
           </Link>
@@ -92,6 +94,10 @@ export default function LandingNav() {
             </a>
           ))}
           <div className="lp-mobile-menu-actions">
+            <PwaInstallButton
+              className="btn btn-secondary pwa-install-button"
+              onNavigate={() => setMenuOpen(false)}
+            />
             <Link href="/login" className="btn btn-secondary" onClick={() => setMenuOpen(false)}>
               Masuk
             </Link>

@@ -228,8 +228,15 @@ export async function ensureGoogleUser(input: {
 
   if (existing) {
     const updates: { avatar?: string; emailVerified?: Date } = {};
-    if (input.image && existing.avatar !== input.image) {
-      updates.avatar = input.image;
+    // Sync Google photo when empty, or when previous avatar was also a Google URL.
+    // Don't overwrite a locally uploaded avatar (/uploads/...).
+    const canSyncGoogleAvatar =
+      Boolean(input.image) &&
+      (!existing.avatar ||
+        existing.avatar.includes('googleusercontent.com') ||
+        existing.avatar.includes('ggpht.com'));
+    if (canSyncGoogleAvatar && existing.avatar !== input.image) {
+      updates.avatar = input.image!;
     }
     if (!existing.emailVerified) {
       updates.emailVerified = new Date();

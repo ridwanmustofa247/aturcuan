@@ -266,6 +266,7 @@ export default function AdminUsersPage() {
                           <img
                             src={user.avatar}
                             alt={user.name}
+                            referrerPolicy="no-referrer"
                             style={{
                               width: 36,
                               height: 36,

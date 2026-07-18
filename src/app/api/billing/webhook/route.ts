@@ -3,6 +3,8 @@ import { prisma } from '@/lib/prisma';
 import {
   isSuccessfulPayment,
   nextBillingPeriodEnd,
+  normalizeBillingInterval,
+  parseIntervalFromOrderId,
   verifyMidtransSignature,
 } from '@/lib/billing/midtrans';
 import { PAID_PLANS, type SubscriptionPlan } from '@/lib/subscription/types';
@@ -33,6 +35,9 @@ export async function POST(req: Request) {
 
     const companyId = body.custom_field1;
     const plan = body.custom_field2 as SubscriptionPlan;
+    const interval = body.custom_field3
+      ? normalizeBillingInterval(body.custom_field3)
+      : parseIntervalFromOrderId(body.order_id || '');
     const transactionStatus = body.transaction_status;
     const fraudStatus = body.fraud_status;
     const orderId = body.order_id;
@@ -59,7 +64,7 @@ export async function POST(req: Request) {
       companyId,
       plan: plan as (typeof PAID_PLANS)[number],
       orderId,
-      periodEnd: nextBillingPeriodEnd(),
+      periodEnd: nextBillingPeriodEnd(new Date(), interval),
     });
 
     return NextResponse.json({ ok: true });

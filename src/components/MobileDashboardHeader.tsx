@@ -1,6 +1,7 @@
 'use client';
 
 import { Menu } from 'lucide-react';
+import { useSearchParams } from 'next/navigation';
 import BrandLogo from '@/components/BrandLogo';
 
 const PAGE_TITLES: Record<string, string> = {
@@ -19,7 +20,8 @@ const PAGE_TITLES: Record<string, string> = {
   '/admin': 'Admin Panel',
 };
 
-function getPageTitle(pathname: string) {
+function getPageTitle(pathname: string, tab?: string | null) {
+  if (pathname === '/settings' && tab === 'whatsapp') return 'WhatsApp';
   if (PAGE_TITLES[pathname]) return PAGE_TITLES[pathname];
 
   const match = Object.entries(PAGE_TITLES).find(([path]) => pathname.startsWith(`${path}/`));
@@ -33,7 +35,8 @@ export default function MobileDashboardHeader({
   pathname: string;
   onMenuClick: () => void;
 }) {
-  const title = getPageTitle(pathname);
+  const searchParams = useSearchParams();
+  const title = getPageTitle(pathname, searchParams.get('tab'));
 
   return (
     <>

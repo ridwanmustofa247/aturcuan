@@ -25,6 +25,7 @@ export const PLAN_LIMITS: Record<SubscriptionPlan, PlanLimits> = {
       debts: false,
       invoicing: false,
       payroll: false,
+      whatsapp: false,
     },
   },
   BASIC: {
@@ -42,6 +43,7 @@ export const PLAN_LIMITS: Record<SubscriptionPlan, PlanLimits> = {
       debts: false,
       invoicing: false,
       payroll: false,
+      whatsapp: false,
     },
   },
   PRO: {
@@ -59,6 +61,7 @@ export const PLAN_LIMITS: Record<SubscriptionPlan, PlanLimits> = {
       debts: true,
       invoicing: true,
       payroll: true,
+      whatsapp: true,
     },
   },
   BUSINESS: {
@@ -76,6 +79,7 @@ export const PLAN_LIMITS: Record<SubscriptionPlan, PlanLimits> = {
       debts: true,
       invoicing: true,
       payroll: true,
+      whatsapp: true,
     },
   },
 };

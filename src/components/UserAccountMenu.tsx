@@ -18,9 +18,12 @@ import {
   Sparkles,
   Mail,
   MessageCircle,
+  Monitor,
+  Download,
 } from 'lucide-react';
 import { getInitials } from '@/lib/utils';
 import ThemeSelect from '@/components/ThemeSelect';
+import { usePwaInstallOptional } from '@/components/PwaInstallContext';
 
 type ModalKind = 'workspace' | 'workspace-upgrade' | 'workspace-limit' | null;
 type AccountType = 'INDIVIDUAL' | 'BUSINESS';
@@ -69,6 +72,7 @@ function UserAvatar({
         src={image}
         alt={name}
         className="sidebar-user-avatar"
+        referrerPolicy="no-referrer"
         style={{ width: size, height: size, objectFit: 'cover' }}
       />
     );
@@ -90,6 +94,7 @@ export default function UserAccountMenu({
 }) {
   const { data: session, update } = useSession();
   const router = useRouter();
+  const pwa = usePwaInstallOptional();
   const [menuOpen, setMenuOpen] = useState(false);
   const [modal, setModal] = useState<ModalKind>(null);
   const [sidebarName, setSidebarName] = useState('');
@@ -371,6 +376,24 @@ export default function UserAccountMenu({
               <Settings size={16} />
               <span>Pengaturan</span>
             </Link>
+            {pwa && !pwa.isInstalled ? (
+              <button
+                type="button"
+                className="sidebar-user-menu-item"
+                role="menuitem"
+                onClick={() => {
+                  setMenuOpen(false);
+                  if (pwa.canPromptInstall) {
+                    void pwa.install();
+                    return;
+                  }
+                  pwa.showPrompt();
+                }}
+              >
+                {pwa.isDesktop ? <Monitor size={16} /> : <Download size={16} />}
+                <span>{pwa.isDesktop ? 'Install aplikasi desktop' : 'Install aplikasi'}</span>
+              </button>
+            ) : null}
             {isSuperAdmin && (
               <Link
                 href="/admin"

@@ -87,7 +87,17 @@ export async function requireWhatsAppActor(
     };
   }
 
-  if (options.feature) {
+  // Chatbot WhatsApp is Pro+ only for all actors.
+  const whatsappLock = await requireFeature(link.companyId, 'whatsapp');
+  if (whatsappLock) {
+    return {
+      ok: false,
+      code: whatsappLock.code,
+      reply: `${whatsappLock.message}\n\nUpgrade di web: AturCuan → Langganan.`,
+    };
+  }
+
+  if (options.feature && options.feature !== 'whatsapp') {
     const violation = await requireFeature(link.companyId, options.feature);
     if (violation) {
       return { ok: false, code: violation.code, reply: violation.message };

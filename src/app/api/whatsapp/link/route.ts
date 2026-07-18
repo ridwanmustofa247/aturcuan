@@ -5,6 +5,8 @@ import { generatePairingCode, normalizePhoneE164 } from '@/lib/whatsapp/types';
 import { requireSensitiveAccessForUser } from '@/lib/two-factor';
 import { requireCompanyAccess } from '@/lib/api-auth';
 import { checkRateLimit, RATE_LIMITS, rateLimitResponse } from '@/lib/rate-limit';
+import { canUseFeature } from '@/lib/subscription/plans';
+import { getEffectivePlanForCompany } from '@/lib/subscription/service';
 
 function serializeLink(
   link: {
@@ -32,6 +34,9 @@ export async function GET() {
   if (!authResult.ok) return authResult.response;
   const { companyId, userId } = authResult.auth;
 
+  const plan = await getEffectivePlanForCompany(companyId);
+  const featureEnabled = canUseFeature(plan, 'whatsapp');
+
   const link = await prisma.whatsAppLink.findFirst({
     where: {
       userId,
@@ -43,13 +48,15 @@ export async function GET() {
 
   return NextResponse.json({
     configured: isWhatsAppConfigured(),
+    featureEnabled,
+    upgradePlan: featureEnabled ? null : 'PRO',
     link: serializeLink(link),
   });
 }
 
 /** Start pairing: body { phone: "08..." } — OTP dikirim ke WhatsApp, diverifikasi di web. */
 export async function POST(req: Request) {
-  const authResult = await requireCompanyAccess({ write: true });
+  const authResult = await requireCompanyAccess({ write: true, feature: 'whatsapp' });
   if (!authResult.ok) return authResult.response;
   const { companyId, userId } = authResult.auth;
 
@@ -141,7 +148,7 @@ export async function POST(req: Request) {
 
 /** Verify OTP from web: body { code: "123456" } */
 export async function PUT(req: Request) {
-  const authResult = await requireCompanyAccess({ write: true });
+  const authResult = await requireCompanyAccess({ write: true, feature: 'whatsapp' });
   if (!authResult.ok) return authResult.response;
   const { companyId, userId } = authResult.auth;
 
@@ -223,6 +230,7 @@ export async function DELETE() {
   if (!authResult.ok) return authResult.response;
   const { companyId, userId } = authResult.auth;
 
+  // Allow unlink even if plan was downgraded below Pro.
   const sensitiveBlock = await requireSensitiveAccessForUser(userId);
   if (sensitiveBlock) return sensitiveBlock;
 

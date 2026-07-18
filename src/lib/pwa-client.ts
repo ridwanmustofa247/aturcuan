@@ -1,0 +1,57 @@
+export type BeforeInstallPromptEvent = Event & {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
+};
+
+export const PWA_DISMISS_KEY = 'aturcuan-pwa-install-dismissed';
+export const PWA_DISMISS_DAYS = 14;
+
+export function isStandaloneDisplay() {
+  if (typeof window === 'undefined') return false;
+  const mediaStandalone = window.matchMedia('(display-mode: standalone)').matches;
+  const iosStandalone =
+    'standalone' in navigator && Boolean((navigator as Navigator & { standalone?: boolean }).standalone);
+  return mediaStandalone || iosStandalone;
+}
+
+export function isDesktopViewport() {
+  if (typeof window === 'undefined') return false;
+  return window.matchMedia('(min-width: 900px)').matches;
+}
+
+export function getPwaPlatform(): 'ios' | 'android' | 'macos-safari' | 'desktop' | 'other' {
+  if (typeof navigator === 'undefined') return 'other';
+
+  const ua = navigator.userAgent;
+  const isIosDevice =
+    /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isSafari = /Safari/.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS|Chrome|Chromium|Android|Edg\//.test(ua);
+  const isAndroid = /Android/i.test(ua);
+  const isMac = /Macintosh|Mac OS X/i.test(ua);
+
+  if (isIosDevice && isSafari) return 'ios';
+  if (isAndroid) return 'android';
+  if (isMac && isSafari) return 'macos-safari';
+  if (isDesktopViewport() || (!isIosDevice && !isAndroid)) return 'desktop';
+  return 'other';
+}
+
+export function isDismissedRecently() {
+  try {
+    const raw = localStorage.getItem(PWA_DISMISS_KEY);
+    if (!raw) return false;
+    const dismissedAt = Number(raw);
+    if (!Number.isFinite(dismissedAt)) return false;
+    return Date.now() - dismissedAt < PWA_DISMISS_DAYS * 24 * 60 * 60 * 1000;
+  } catch {
+    return false;
+  }
+}
+
+export function dismissPwaPrompt() {
+  try {
+    localStorage.setItem(PWA_DISMISS_KEY, String(Date.now()));
+  } catch {
+    /* ignore */
+  }
+}

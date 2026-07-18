@@ -5,6 +5,7 @@ import {
   createSnapTransaction,
   getMidtransClientKey,
   isMidtransConfigured,
+  normalizeBillingInterval,
 } from '@/lib/billing/midtrans';
 import { PAID_PLANS, type SubscriptionPlan } from '@/lib/subscription/types';
 import { requireCompanyAccess } from '@/lib/api-auth';
@@ -28,16 +29,18 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Plan tidak valid' }, { status: 400 });
     }
     const plan = rawPlan as (typeof PAID_PLANS)[number];
+    const interval = normalizeBillingInterval(body.interval);
 
     const company = await prisma.company.findUnique({ where: { id: companyId } });
     if (!company) {
       return NextResponse.json({ error: 'Company tidak ditemukan' }, { status: 404 });
     }
 
-    const orderId = buildOrderId(companyId, plan);
+    const orderId = buildOrderId(companyId, plan, interval);
     const snap = await createSnapTransaction({
       orderId,
       plan,
+      interval,
       companyId,
       companyName: company.name,
       customerEmail: session.user?.email || '',
@@ -50,6 +53,7 @@ export async function POST(req: Request) {
       clientKey: getMidtransClientKey(),
       orderId,
       plan,
+      interval,
     });
   } catch (error) {
     console.error('POST /api/billing/checkout', error);

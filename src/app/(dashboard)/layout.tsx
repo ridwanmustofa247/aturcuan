@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { useSession } from 'next-auth/react';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import {
   LayoutDashboard,
@@ -20,6 +20,7 @@ import {
   HandCoins,
   Users,
   FileText,
+  MessageCircle,
 } from 'lucide-react';
 import UserAccountMenu from '@/components/UserAccountMenu';
 import BrandLogo from '@/components/BrandLogo';
@@ -56,7 +57,9 @@ function DashboardSidebar({
 }) {
   const { data: session, status } = useSession();
   const pathname = usePathname();
+  const searchParams = useSearchParams();
   const sidebarRef = useRef<HTMLElement>(null);
+  const settingsTab = searchParams.get('tab');
 
   useEffect(() => {
     if (!isOpen) return;
@@ -91,6 +94,7 @@ function DashboardSidebar({
   const canUseDebts = effectivePlan === 'PRO' || effectivePlan === 'BUSINESS';
   const canUsePayroll = canUseDebts;
   const canUseInvoicing = canUseDebts;
+  const canUseWhatsApp = canUseDebts;
 
   const navItems = [
     {
@@ -130,7 +134,21 @@ function DashboardSidebar({
       section: 'LAINNYA',
       items: [
         { name: 'Langganan', path: '/billing', icon: CreditCard },
-        { name: 'Pengaturan', path: '/settings', icon: Settings },
+        {
+          name: 'WhatsApp',
+          path: '/settings?tab=whatsapp',
+          icon: MessageCircle,
+          badge: canUseWhatsApp ? undefined : 'Pro',
+          match: (path: string, tab: string | null) =>
+            path === '/settings' && tab === 'whatsapp',
+        },
+        {
+          name: 'Pengaturan',
+          path: '/settings',
+          icon: Settings,
+          match: (path: string, tab: string | null) =>
+            path === '/settings' && tab !== 'whatsapp',
+        },
         ...(user?.isSuperAdmin
           ? [{ name: 'Admin Panel', path: '/admin', icon: Shield }]
           : []),
@@ -219,7 +237,10 @@ function DashboardSidebar({
               <div className="sidebar-section-title">{group.section}</div>
               {group.items.map((item, i) => {
                 const Icon = item.icon;
-                const isActive = pathname === item.path || pathname.startsWith(item.path + '/');
+                const match = 'match' in item ? item.match : undefined;
+                const isActive = match
+                  ? match(pathname, settingsTab)
+                  : pathname === item.path || pathname.startsWith(`${item.path}/`);
                 const badge = 'badge' in item ? item.badge : undefined;
                 return (
                   <Link
