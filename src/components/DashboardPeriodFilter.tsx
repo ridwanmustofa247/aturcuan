@@ -58,6 +58,8 @@ export default function DashboardPeriodFilter({
   const customStartRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    // Keep draft fields aligned when the controlled period changes externally.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setCustomStart(value.startDate || '');
     setCustomEnd(value.endDate || '');
   }, [value.startDate, value.endDate]);
@@ -69,8 +71,15 @@ export default function DashboardPeriodFilter({
         setOpen(false);
       }
     };
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleEscape);
+    };
   }, [open]);
 
   const current =
@@ -151,6 +160,7 @@ export default function DashboardPeriodFilter({
                 ref={customStartRef}
                 type="date"
                 className="form-input"
+                aria-label="Tanggal mulai"
                 value={customStart}
                 onChange={(e) => setCustomStart(e.target.value)}
               />
@@ -158,14 +168,14 @@ export default function DashboardPeriodFilter({
               <input
                 type="date"
                 className="form-input"
+                aria-label="Tanggal selesai"
                 value={customEnd}
                 onChange={(e) => setCustomEnd(e.target.value)}
               />
             </div>
             <button
               type="button"
-              className="btn btn-primary btn-sm"
-              style={{ width: '100%', marginTop: 8 }}
+              className="btn btn-primary btn-sm dashboard-period-apply"
               onClick={applyCustom}
               disabled={!customStart || !customEnd || customStart > customEnd}
             >

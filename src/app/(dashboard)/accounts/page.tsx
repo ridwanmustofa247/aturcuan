@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import AccountsView from '@/components/accounts/AccountsView';
 import BudgetView from '@/components/budget/BudgetView';
@@ -17,14 +17,9 @@ function AccountsPageInner() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
-  const [activeTab, setActiveTab] = useState<AccountsTab>(() => parseTab(searchParams.get('tab')));
-
-  useEffect(() => {
-    setActiveTab(parseTab(searchParams.get('tab')));
-  }, [searchParams]);
+  const activeTab = parseTab(searchParams.get('tab'));
 
   const switchTab = (tab: AccountsTab) => {
-    setActiveTab(tab);
     const params = new URLSearchParams(searchParams.toString());
     if (tab === 'rekening') {
       params.delete('tab');
@@ -36,25 +31,22 @@ function AccountsPageInner() {
   };
 
   return (
-    <div>
+    <div className="accounts-page">
       {activeTab === 'rekening' ? (
         <ProductTour phase="ACCOUNTS" />
       ) : (
         <ProductTour phase="ALLOCATION" />
       )}
 
-      <div className="page-header">
-        <div>
-          <h1 className="page-title">Rekening & Kantong</h1>
-          <p className="page-subtitle">Kelola sumber dana dan alokasi kantong di satu tempat</p>
-        </div>
-      </div>
-
-      <div className="tabs" style={{ marginBottom: '24px' }}>
+      <div className="accounts-page-nav">
+        <p>Kelola sumber dana dan alokasi tanpa berpindah halaman.</p>
+        <div className="tabs accounts-page-tabs" role="tablist" aria-label="Tampilan rekening dan kantong">
         <button
           type="button"
           className={`tab ${activeTab === 'rekening' ? 'active' : ''}`}
           onClick={() => switchTab('rekening')}
+          role="tab"
+          aria-selected={activeTab === 'rekening'}
         >
           Rekening
         </button>
@@ -62,9 +54,12 @@ function AccountsPageInner() {
           type="button"
           className={`tab ${activeTab === 'kantong' ? 'active' : ''}`}
           onClick={() => switchTab('kantong')}
+          role="tab"
+          aria-selected={activeTab === 'kantong'}
         >
           Kantong Alokasi
         </button>
+        </div>
       </div>
 
       {activeTab === 'rekening' ? <AccountsView /> : <BudgetView />}

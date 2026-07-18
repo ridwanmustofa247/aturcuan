@@ -135,11 +135,7 @@ export default function AccountsView() {
     description: '',
   });
 
-  useEffect(() => {
-    fetchData();
-  }, []);
-
-  const fetchData = async () => {
+  async function fetchData() {
     setIsLoading(true);
     try {
       const [accRes, transferRes, groupRes] = await Promise.all([
@@ -159,7 +155,13 @@ export default function AccountsView() {
     } finally {
       setIsLoading(false);
     }
-  };
+  }
+
+  useEffect(() => {
+    // Initial data synchronization with the accounts APIs.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    fetchData();
+  }, []);
 
   const totalBalance = accounts.reduce((sum, a) => sum + a.balance, 0);
   const summaryByAccountId = new Map(
@@ -496,14 +498,37 @@ export default function AccountsView() {
   };
 
   return (
-    <div>
+    <div className="accounts-view">
       {accounts.some((a) => a.lockedByPlanLimit) && (
         <div className="alert alert-warning" style={{ marginBottom: 16 }}>
           Beberapa rekening terkunci karena melebihi limit plan. Rekening tertua tetap aktif;
           upgrade atau hapus rekening lain agar yang terkunci bisa dipakai lagi.
         </div>
       )}
-      <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', marginBottom: '24px', justifyContent: 'flex-end' }}>
+      <section className="accounts-overview">
+        <div className="accounts-overview-summary">
+          <div className="accounts-overview-icon">
+            <Wallet size={22} aria-hidden />
+          </div>
+          <div>
+            <div className="accounts-overview-label">Total saldo semua rekening</div>
+            <div className="accounts-overview-value currency">{formatCurrency(totalBalance)}</div>
+            <div className="accounts-overview-meta">
+              {accounts.length} rekening · {groups.length} grup
+            </div>
+          </div>
+        </div>
+        <div className="accounts-actions">
+          <button
+            className="btn btn-primary"
+            data-tour="accounts-add"
+            onClick={() => {
+              setAccForm({ id: '', name: '', type: 'CASH', initialBalance: '0', color: '#10b981' });
+              setIsAccModalOpen(true);
+            }}
+          >
+            <Plus size={18} /> Tambah Rekening
+          </button>
           <button
             className="btn btn-secondary"
             data-tour="accounts-transfer"
@@ -519,24 +544,8 @@ export default function AccountsView() {
           >
             <FolderOpen size={18} /> Buat Grup
           </button>
-          <button
-            className="btn btn-primary"
-            data-tour="accounts-add"
-            onClick={() => {
-              setAccForm({ id: '', name: '', type: 'CASH', initialBalance: '0', color: '#10b981' });
-              setIsAccModalOpen(true);
-            }}
-          >
-            <Plus size={18} /> Tambah Rekening
-          </button>
-      </div>
-
-      <div className="glass-card stat-card" style={{ marginBottom: '24px', padding: '24px' }}>
-        <div className="stat-card-label">Total Saldo Semua Rekening</div>
-        <div className="stat-card-value currency" style={{ color: 'var(--blue)', fontSize: '2rem' }}>
-          {formatCurrency(totalBalance)}
         </div>
-      </div>
+      </section>
 
       {insights && insights.recommendations.length > 0 && (
         <div
@@ -618,19 +627,13 @@ export default function AccountsView() {
         </div>
       )}
 
-      <div className="two-col-grid two-col-grid--accounts">
-        <div data-tour="accounts-list">
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              gap: '12px',
-              marginBottom: '16px',
-              flexWrap: 'wrap',
-            }}
-          >
-            <h3 style={{ margin: 0, fontSize: '1.05rem' }}>Daftar Rekening</h3>
+      <div className="two-col-grid two-col-grid--accounts accounts-content-grid">
+        <section className="accounts-list-panel" data-tour="accounts-list">
+          <div className="accounts-section-header">
+            <div>
+              <span className="accounts-section-eyebrow">Sumber dana</span>
+              <h2>Daftar Rekening</h2>
+            </div>
             <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
               <button
                 type="button"
@@ -746,9 +749,9 @@ export default function AccountsView() {
               )}
             </div>
           )}
-        </div>
+        </section>
 
-        <div className="glass-card" style={{ padding: '20px 24px', alignSelf: 'start' }}>
+        <aside className="glass-card accounts-allocation-panel">
           <div
             style={{
               display: 'flex',
@@ -761,7 +764,7 @@ export default function AccountsView() {
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
               <PieChart size={20} style={{ color: 'var(--blue)' }} />
-              <h3 style={{ margin: 0, fontSize: '1.05rem' }}>Kantong vs Rekening</h3>
+              <h2>Kantong vs Rekening</h2>
             </div>
           </div>
 
@@ -875,11 +878,16 @@ export default function AccountsView() {
               <p style={{ margin: 0 }}>Data kantong belum tersedia.</p>
             </div>
           )}
-        </div>
+        </aside>
       </div>
 
-      <div className="glass-card-static">
-        <h3 style={{ padding: '20px 20px 0', margin: 0 }}>Riwayat Transfer</h3>
+      <section className="glass-card-static accounts-transfer-history">
+        <div className="accounts-section-header">
+          <div>
+            <span className="accounts-section-eyebrow">Aktivitas</span>
+            <h2>Riwayat Transfer</h2>
+          </div>
+        </div>
         {transfers.length > 0 ? (
           <div className="table-container">
             <table className="data-table">
@@ -936,7 +944,7 @@ export default function AccountsView() {
             <p>Belum ada transfer antar rekening.</p>
           </div>
         )}
-      </div>
+      </section>
 
       {isAccModalOpen && (
         <div className="modal-overlay">

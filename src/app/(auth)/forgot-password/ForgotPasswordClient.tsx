@@ -4,8 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { KeyRound, Mail, ShieldCheck } from 'lucide-react';
-import BrandLogo from '@/components/BrandLogo';
-import ThemeToggle from '@/components/ThemeToggle';
+import AuthShell from '@/components/AuthShell';
 
 type Step = 'email' | 'code' | 'password';
 
@@ -141,154 +140,141 @@ export default function ForgotPasswordPage() {
   };
 
   return (
-    <div className="auth-page">
-      <div className="auth-theme-toggle">
-        <ThemeToggle compact />
-      </div>
-
-      <div className="auth-card glass-card-static">
-        <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 20 }}>
-          <BrandLogo size={48} />
+    <AuthShell title="Reset Password" subtitle={subtitle}>
+      {error && (
+        <div className="alert alert-danger" style={{ marginBottom: 16 }}>
+          {error}
         </div>
+      )}
 
-        <h1>Reset Password</h1>
-        <p className="auth-subtitle">{subtitle}</p>
-
-        {error && (
-          <div className="alert alert-danger" style={{ marginBottom: 16 }}>
-            {error}
-          </div>
-        )}
-
-        {message && (
-          <div className="alert alert-success" style={{ marginBottom: 16 }}>
-            {message}
-          </div>
-        )}
-
-        {step === 'email' && (
-          <form className="auth-form" onSubmit={handleSendCode}>
-            <div className="form-group">
-              <label className="form-label" htmlFor="forgot-email">
-                Email
-              </label>
-              <input
-                id="forgot-email"
-                type="email"
-                className="form-input"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="nama@email.com"
-                required
-              />
-            </div>
-            <button type="submit" className="btn btn-primary" style={{ width: '100%' }} disabled={loading}>
-              <Mail size={18} />
-              {loading ? 'Mengirim...' : 'Kirim Kode Verifikasi'}
-            </button>
-          </form>
-        )}
-
-        {step === 'code' && (
-          <form className="auth-form" onSubmit={handleVerifyCode}>
-            <div className="form-group">
-              <label className="form-label">Email</label>
-              <input className="form-input" type="email" value={email} disabled />
-            </div>
-            <div className="form-group">
-              <label className="form-label" htmlFor="reset-code">
-                Kode verifikasi (6 digit)
-              </label>
-              <input
-                id="reset-code"
-                type="text"
-                className="form-input"
-                value={code}
-                onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                placeholder="123456"
-                inputMode="numeric"
-                pattern="[0-9]{6}"
-                required
-                autoFocus
-              />
-            </div>
-            <button type="submit" className="btn btn-primary" style={{ width: '100%' }} disabled={loading}>
-              <ShieldCheck size={18} />
-              {loading ? 'Memverifikasi...' : 'Verifikasi Kode'}
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              style={{ width: '100%' }}
-              disabled={loading}
-              onClick={handleResendCode}
-            >
-              Kirim ulang kode
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost"
-              style={{ width: '100%' }}
-              disabled={loading}
-              onClick={() => {
-                setStep('email');
-                setError('');
-                setMessage('');
-              }}
-            >
-              Ubah email
-            </button>
-          </form>
-        )}
-
-        {step === 'password' && (
-          <form className="auth-form" onSubmit={handleResetPassword}>
-            <div className="form-group">
-              <label className="form-label">Email</label>
-              <input className="form-input" type="email" value={email} disabled />
-            </div>
-            <div className="form-group">
-              <label className="form-label" htmlFor="reset-password">
-                Password baru
-              </label>
-              <input
-                id="reset-password"
-                type="password"
-                className="form-input"
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="Minimal 8 karakter"
-                minLength={8}
-                required
-                autoFocus
-              />
-            </div>
-            <div className="form-group">
-              <label className="form-label" htmlFor="reset-confirm">
-                Konfirmasi password baru
-              </label>
-              <input
-                id="reset-confirm"
-                type="password"
-                className="form-input"
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                placeholder="Ulangi password baru"
-                minLength={8}
-                required
-              />
-            </div>
-            <button type="submit" className="btn btn-primary" style={{ width: '100%' }} disabled={loading}>
-              <KeyRound size={18} />
-              {loading ? 'Menyimpan...' : 'Simpan Password Baru'}
-            </button>
-          </form>
-        )}
-
-        <div className="auth-footer">
-          <Link href="/login">Kembali ke halaman masuk</Link>
+      {message && (
+        <div className="alert alert-success" style={{ marginBottom: 16 }}>
+          {message}
         </div>
+      )}
+
+      {step === 'email' && (
+        <form className="auth-form" onSubmit={handleSendCode}>
+          <div className="form-group">
+            <label className="form-label" htmlFor="forgot-email">
+              Email
+            </label>
+            <input
+              id="forgot-email"
+              type="email"
+              className="form-input"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="nama@email.com"
+              required
+            />
+          </div>
+          <button type="submit" className="btn btn-primary" style={{ width: '100%' }} disabled={loading}>
+            <Mail size={18} />
+            {loading ? 'Mengirim...' : 'Kirim Kode Verifikasi'}
+          </button>
+        </form>
+      )}
+
+      {step === 'code' && (
+        <form className="auth-form" onSubmit={handleVerifyCode}>
+          <div className="form-group">
+            <label className="form-label">Email</label>
+            <input className="form-input" type="email" value={email} disabled />
+          </div>
+          <div className="form-group">
+            <label className="form-label" htmlFor="reset-code">
+              Kode verifikasi (6 digit)
+            </label>
+            <input
+              id="reset-code"
+              type="text"
+              className="form-input"
+              value={code}
+              onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              placeholder="123456"
+              inputMode="numeric"
+              pattern="[0-9]{6}"
+              required
+              autoFocus
+            />
+          </div>
+          <button type="submit" className="btn btn-primary" style={{ width: '100%' }} disabled={loading}>
+            <ShieldCheck size={18} />
+            {loading ? 'Memverifikasi...' : 'Verifikasi Kode'}
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            style={{ width: '100%' }}
+            disabled={loading}
+            onClick={handleResendCode}
+          >
+            Kirim ulang kode
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            style={{ width: '100%' }}
+            disabled={loading}
+            onClick={() => {
+              setStep('email');
+              setError('');
+              setMessage('');
+            }}
+          >
+            Ubah email
+          </button>
+        </form>
+      )}
+
+      {step === 'password' && (
+        <form className="auth-form" onSubmit={handleResetPassword}>
+          <div className="form-group">
+            <label className="form-label">Email</label>
+            <input className="form-input" type="email" value={email} disabled />
+          </div>
+          <div className="form-group">
+            <label className="form-label" htmlFor="reset-password">
+              Password baru
+            </label>
+            <input
+              id="reset-password"
+              type="password"
+              className="form-input"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              placeholder="Minimal 8 karakter"
+              minLength={8}
+              required
+              autoFocus
+            />
+          </div>
+          <div className="form-group">
+            <label className="form-label" htmlFor="reset-confirm">
+              Konfirmasi password baru
+            </label>
+            <input
+              id="reset-confirm"
+              type="password"
+              className="form-input"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              placeholder="Ulangi password baru"
+              minLength={8}
+              required
+            />
+          </div>
+          <button type="submit" className="btn btn-primary" style={{ width: '100%' }} disabled={loading}>
+            <KeyRound size={18} />
+            {loading ? 'Menyimpan...' : 'Simpan Password Baru'}
+          </button>
+        </form>
+      )}
+
+      <div className="auth-footer">
+        <Link href="/login">Kembali ke halaman masuk</Link>
       </div>
-    </div>
+    </AuthShell>
   );
 }

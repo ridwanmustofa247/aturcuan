@@ -4,8 +4,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Mail, CheckCircle, AlertTriangle } from 'lucide-react';
-import BrandLogo from '@/components/BrandLogo';
-import ThemeToggle from '@/components/ThemeToggle';
+import AuthShell from '@/components/AuthShell';
 
 export default function VerifyEmailPage() {
   const router = useRouter();
@@ -82,125 +81,113 @@ export default function VerifyEmailPage() {
     }
   };
 
+  const heading =
+    status === 'verifying'
+      ? { title: 'Memverifikasi Email', subtitle: 'Mohon tunggu sebentar...' }
+      : status === 'success'
+        ? { title: 'Email Terverifikasi', subtitle: message }
+        : status === 'error' && token
+          ? { title: 'Verifikasi Gagal', subtitle: message }
+          : {
+              title: 'Verifikasi Email',
+              subtitle:
+                'Kami telah mengirim link verifikasi ke email Anda. Buka link tersebut untuk mengaktifkan akun.',
+            };
+
   return (
-    <div className="auth-page">
-      <div className="auth-theme-toggle">
-        <ThemeToggle compact />
+    <AuthShell title={heading.title} subtitle={heading.subtitle}>
+      {status === 'success' && (
+        <>
+          <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 16 }}>
+            <CheckCircle size={48} style={{ color: 'var(--emerald)' }} />
+          </div>
+          <button
+            type="button"
+            className="btn btn-primary"
+            style={{ width: '100%', marginTop: 8 }}
+            onClick={() => router.push('/login')}
+          >
+            Masuk ke AturCuan
+          </button>
+        </>
+      )}
+
+      {(status === 'pending' || (status === 'error' && !token)) && (
+        <>
+          <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 16 }}>
+            <Mail size={48} style={{ color: 'var(--blue)' }} />
+          </div>
+
+          {message && (
+            <div
+              className={`alert ${status === 'error' ? 'alert-danger' : 'alert-success'}`}
+              style={{ marginBottom: 16 }}
+            >
+              {message}
+            </div>
+          )}
+
+          <div className="form-group">
+            <label className="form-label" htmlFor="verify-email">
+              Email
+            </label>
+            <input
+              id="verify-email"
+              type="email"
+              className="form-input"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="nama@email.com"
+            />
+          </div>
+
+          <button
+            type="button"
+            className="btn btn-primary"
+            style={{ width: '100%' }}
+            onClick={handleResend}
+            disabled={resending}
+          >
+            {resending ? 'Mengirim...' : resent ? 'Kirim Ulang Lagi' : 'Kirim Ulang Email Verifikasi'}
+          </button>
+        </>
+      )}
+
+      {status === 'error' && token && (
+        <>
+          <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 16 }}>
+            <AlertTriangle size={48} style={{ color: 'var(--rose)' }} />
+          </div>
+
+          <div className="form-group" style={{ marginTop: 8 }}>
+            <label className="form-label" htmlFor="verify-email-retry">
+              Email
+            </label>
+            <input
+              id="verify-email-retry"
+              type="email"
+              className="form-input"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="nama@email.com"
+            />
+          </div>
+
+          <button
+            type="button"
+            className="btn btn-primary"
+            style={{ width: '100%' }}
+            onClick={handleResend}
+            disabled={resending}
+          >
+            {resending ? 'Mengirim...' : 'Kirim Ulang Email Verifikasi'}
+          </button>
+        </>
+      )}
+
+      <div className="auth-footer">
+        <Link href="/login">Kembali ke halaman masuk</Link>
       </div>
-
-      <div className="auth-card glass-card-static">
-        <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 20 }}>
-          <BrandLogo size={48} />
-        </div>
-
-        {status === 'verifying' && (
-          <>
-            <h1>Memverifikasi Email</h1>
-            <p className="auth-subtitle">Mohon tunggu sebentar...</p>
-          </>
-        )}
-
-        {status === 'success' && (
-          <>
-            <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 16 }}>
-              <CheckCircle size={48} style={{ color: 'var(--emerald)' }} />
-            </div>
-            <h1>Email Terverifikasi</h1>
-            <p className="auth-subtitle">{message}</p>
-            <button
-              type="button"
-              className="btn btn-primary"
-              style={{ width: '100%', marginTop: 16 }}
-              onClick={() => router.push('/login')}
-            >
-              Masuk ke AturCuan
-            </button>
-          </>
-        )}
-
-        {(status === 'pending' || (status === 'error' && !token)) && (
-          <>
-            <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 16 }}>
-              <Mail size={48} style={{ color: 'var(--blue)' }} />
-            </div>
-            <h1>Verifikasi Email</h1>
-            <p className="auth-subtitle">
-              Kami telah mengirim link verifikasi ke email Anda. Buka link tersebut untuk mengaktifkan akun.
-            </p>
-
-            {message && (
-              <div
-                className={`alert ${status === 'error' ? 'alert-danger' : 'alert-success'}`}
-                style={{ marginBottom: 16 }}
-              >
-                {message}
-              </div>
-            )}
-
-            <div className="form-group">
-              <label className="form-label" htmlFor="verify-email">
-                Email
-              </label>
-              <input
-                id="verify-email"
-                type="email"
-                className="form-input"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="nama@email.com"
-              />
-            </div>
-
-            <button
-              type="button"
-              className="btn btn-primary"
-              style={{ width: '100%' }}
-              onClick={handleResend}
-              disabled={resending}
-            >
-              {resending ? 'Mengirim...' : resent ? 'Kirim Ulang Lagi' : 'Kirim Ulang Email Verifikasi'}
-            </button>
-          </>
-        )}
-
-        {status === 'error' && token && (
-          <>
-            <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 16 }}>
-              <AlertTriangle size={48} style={{ color: 'var(--rose)' }} />
-            </div>
-            <h1>Verifikasi Gagal</h1>
-            <p className="auth-subtitle">{message}</p>
-
-            <div className="form-group" style={{ marginTop: 20 }}>
-              <label className="form-label" htmlFor="verify-email-retry">
-                Email
-              </label>
-              <input
-                id="verify-email-retry"
-                type="email"
-                className="form-input"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="nama@email.com"
-              />
-            </div>
-
-            <button
-              type="button"
-              className="btn btn-primary"
-              style={{ width: '100%' }}
-              onClick={handleResend}
-              disabled={resending}
-            >
-              {resending ? 'Mengirim...' : 'Kirim Ulang Email Verifikasi'}
-            </button>
-          </>
-        )}
-
-        <div className="auth-footer">
-          <Link href="/login">Kembali ke halaman masuk</Link>
-        </div>
-      </div>
-    </div>
+    </AuthShell>
   );
 }

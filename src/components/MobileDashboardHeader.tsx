@@ -33,21 +33,31 @@ export default function MobileDashboardHeader({
   const title = getPageTitle(pathname);
 
   return (
-    <header className="mobile-dashboard-header">
-      <button
-        type="button"
-        className="mobile-header-menu-btn"
-        onClick={onMenuClick}
-        aria-label="Buka menu navigasi"
-      >
-        <Menu size={20} />
-      </button>
-      <div className="mobile-header-title-wrap">
-        <h1 className="mobile-header-title">{title}</h1>
-      </div>
-      <div className="mobile-header-brand" aria-hidden="true">
-        <BrandLogo size={24} />
-      </div>
-    </header>
+    <>
+      <header className="desktop-dashboard-header">
+        <div className="desktop-dashboard-header-copy">
+          <span>Workspace keuangan</span>
+          <h1>{title}</h1>
+        </div>
+      </header>
+
+      <header className="mobile-dashboard-header">
+        <button
+          type="button"
+          className="mobile-header-menu-btn"
+          onClick={onMenuClick}
+          aria-label="Buka menu navigasi"
+        >
+          <Menu size={20} />
+        </button>
+        <div className="mobile-header-title-wrap">
+          <span className="mobile-header-eyebrow">AturCuan</span>
+          <h1 className="mobile-header-title">{title}</h1>
+        </div>
+        <div className="mobile-header-brand" aria-hidden="true">
+          <BrandLogo size={24} />
+        </div>
+      </header>
+    </>
   );
 }

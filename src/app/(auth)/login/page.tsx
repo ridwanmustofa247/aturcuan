@@ -5,8 +5,7 @@ import { signIn } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { ShieldCheck, Mail } from 'lucide-react';
-import LandingThemeFab from '@/components/LandingThemeFab';
-import BrandLogo from '@/components/BrandLogo';
+import AuthShell from '@/components/AuthShell';
 import GoogleSignInButton from '@/components/GoogleSignInButton';
 import { TWO_FACTOR_REQUIRED } from '@/lib/two-factor-constants';
 
@@ -141,147 +140,140 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="auth-page">
-      <LandingThemeFab />
-      <div className="auth-card glass-card-static">
-        <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '24px' }}>
-          <BrandLogo size={48} />
-        </div>
-
-        <h1>{step === 'otp' ? 'Verifikasi 2 Langkah' : 'Masuk ke AturCuan'}</h1>
-        <p className="auth-subtitle">
-          {step === 'otp'
-            ? `Masukkan kode 6 digit yang dikirim ke ${email}`
-            : 'Kelola keuangan bisnis Anda'}
-        </p>
-
-        {error && (
-          <div className="alert alert-danger" style={{ marginBottom: '20px' }}>
-            {error}
-            {error.includes('belum diverifikasi') && (
-              <div style={{ marginTop: 8 }}>
-                <Link href={`/verify-email?email=${encodeURIComponent(email)}`}>
-                  Kirim ulang email verifikasi
-                </Link>
-              </div>
-            )}
-          </div>
-        )}
-
-        {message && (
-          <div className="alert alert-success" style={{ marginBottom: '20px' }}>
-            {message}
-          </div>
-        )}
-
-        {step === 'credentials' ? (
-          <>
-            <GoogleSignInButton label="Masuk dengan Google" />
-
-            <div className="auth-divider">atau</div>
-
-            <form className="auth-form" onSubmit={handleCredentialsSubmit}>
-              <div className="form-group">
-                <label className="form-label" htmlFor="email">
-                  Email
-                </label>
-                <input
-                  id="email"
-                  type="email"
-                  className="form-input"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="nama@email.com"
-                  required
-                />
-              </div>
-
-              <div className="form-group">
-                <label className="form-label" htmlFor="password">
-                  Password
-                </label>
-                <input
-                  id="password"
-                  type="password"
-                  className="form-input"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  required
-                />
-              </div>
-
-              <button
-                type="submit"
-                className="btn btn-primary"
-                style={{ width: '100%', marginTop: '8px' }}
-                disabled={isLoading}
-              >
-                {isLoading ? 'Memproses...' : 'Masuk'}
-              </button>
-            </form>
-
-            <div className="auth-footer">
-              Belum punya akun? <Link href="/register">Daftar Gratis</Link>
-              <div style={{ marginTop: 8 }}>
-                <Link href="/forgot-password">Lupa password?</Link>
-              </div>
+    <AuthShell
+      title={step === 'otp' ? 'Verifikasi 2 Langkah' : 'Masuk ke AturCuan'}
+      subtitle={
+        step === 'otp'
+          ? `Masukkan kode 6 digit yang dikirim ke ${email}`
+          : 'Kelola keuangan usaha dan pribadi Anda'
+      }
+    >
+      {error && (
+        <div className="alert alert-danger" style={{ marginBottom: '20px' }}>
+          {error}
+          {error.includes('belum diverifikasi') && (
+            <div style={{ marginTop: 8 }}>
+              <Link href={`/verify-email?email=${encodeURIComponent(email)}`}>
+                Kirim ulang email verifikasi
+              </Link>
             </div>
-          </>
-        ) : (
-          <form className="auth-form" onSubmit={handleOtpSubmit}>
+          )}
+        </div>
+      )}
+
+      {message && (
+        <div className="alert alert-success" style={{ marginBottom: '20px' }}>
+          {message}
+        </div>
+      )}
+
+      {step === 'credentials' ? (
+        <>
+          <GoogleSignInButton label="Masuk dengan Google" />
+
+          <div className="auth-divider">atau</div>
+
+          <form className="auth-form" onSubmit={handleCredentialsSubmit}>
             <div className="form-group">
-              <label className="form-label" htmlFor="login-otp">
-                Kode verifikasi (6 digit)
+              <label className="form-label" htmlFor="email">
+                Email
               </label>
               <input
-                id="login-otp"
-                type="text"
+                id="email"
+                type="email"
                 className="form-input"
-                value={otp}
-                onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                placeholder="123456"
-                inputMode="numeric"
-                pattern="[0-9]{6}"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="nama@email.com"
                 required
-                autoFocus
               />
             </div>
+
+            <div className="form-group">
+              <label className="form-label" htmlFor="password">
+                Password
+              </label>
+              <input
+                id="password"
+                type="password"
+                className="form-input"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••"
+                required
+              />
+            </div>
+
             <button
               type="submit"
               className="btn btn-primary"
-              style={{ width: '100%' }}
-              disabled={isLoading || otp.length !== 6}
-            >
-              <ShieldCheck size={18} />
-              {isLoading ? 'Memverifikasi...' : 'Verifikasi & Masuk'}
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              style={{ width: '100%' }}
+              style={{ width: '100%', marginTop: '8px' }}
               disabled={isLoading}
-              onClick={handleResendOtp}
             >
-              <Mail size={18} /> Kirim ulang kode
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost"
-              style={{ width: '100%' }}
-              disabled={isLoading}
-              onClick={() => {
-                setStep('credentials');
-                setOtp('');
-                setError('');
-                setMessage('');
-              }}
-            >
-              Kembali
+              {isLoading ? 'Memproses...' : 'Masuk'}
             </button>
           </form>
-        )}
-      </div>
-    </div>
+
+          <div className="auth-footer">
+            Belum punya akun? <Link href="/register">Daftar Gratis</Link>
+            <div style={{ marginTop: 8 }}>
+              <Link href="/forgot-password">Lupa password?</Link>
+            </div>
+          </div>
+        </>
+      ) : (
+        <form className="auth-form" onSubmit={handleOtpSubmit}>
+          <div className="form-group">
+            <label className="form-label" htmlFor="login-otp">
+              Kode verifikasi (6 digit)
+            </label>
+            <input
+              id="login-otp"
+              type="text"
+              className="form-input"
+              value={otp}
+              onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              placeholder="123456"
+              inputMode="numeric"
+              pattern="[0-9]{6}"
+              required
+              autoFocus
+            />
+          </div>
+          <button
+            type="submit"
+            className="btn btn-primary"
+            style={{ width: '100%' }}
+            disabled={isLoading || otp.length !== 6}
+          >
+            <ShieldCheck size={18} />
+            {isLoading ? 'Memverifikasi...' : 'Verifikasi & Masuk'}
+          </button>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            style={{ width: '100%' }}
+            disabled={isLoading}
+            onClick={handleResendOtp}
+          >
+            <Mail size={18} /> Kirim ulang kode
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost"
+            style={{ width: '100%' }}
+            disabled={isLoading}
+            onClick={() => {
+              setStep('credentials');
+              setOtp('');
+              setError('');
+              setMessage('');
+            }}
+          >
+            Kembali
+          </button>
+        </form>
+      )}
+    </AuthShell>
   );
 }

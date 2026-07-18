@@ -1,8 +1,8 @@
 import Link from 'next/link';
-import Image from 'next/image';
 import {
   ArrowRight,
   Check,
+  CheckCircle2,
   LayoutDashboard,
   PieChart,
   FileText,
@@ -13,8 +13,9 @@ import {
   Sparkles,
 } from 'lucide-react';
 import BrandLogo from '@/components/BrandLogo';
+import LandingFeaturePreview from '@/components/LandingFeaturePreview';
+import LandingNav from '@/components/LandingNav';
 import LandingShowcase from '@/components/LandingShowcase';
-import LandingThemeFab from '@/components/LandingThemeFab';
 import { siteConfig } from '@/lib/site-config';
 import { PLAN_PRICES_IDR } from '@/lib/subscription/types';
 
@@ -105,97 +106,111 @@ function formatIDR(amount: number) {
 export default function LandingPage() {
   return (
     <div className="landing-page lp-root">
-      <nav className="landing-nav lp-nav">
-        <Link href="/" className="landing-nav-brand" style={{ textDecoration: 'none', color: 'inherit' }}>
-          <BrandLogo size={40} />
-          <span className="landing-nav-brand-name">
-            Atur<span className="landing-nav-brand-accent">Cuan</span>
-          </span>
-        </Link>
-        <div className="lp-nav-center">
-          <a href="#fitur">Fitur</a>
-          <a href="#cara-kerja">Cara kerja</a>
-          <a href="#harga">Harga</a>
-          <a href="#faq">FAQ</a>
-        </div>
-        <div className="landing-nav-links">
-          <Link href="/login" className="btn btn-ghost">
-            Masuk
-          </Link>
-          <Link href="/register" className="btn btn-primary lp-btn-brand">
-            Daftar Gratis
-          </Link>
-        </div>
-      </nav>
+      <a className="lp-skip-link" href="#konten-utama">
+        Lewati ke konten utama
+      </a>
+      <LandingNav />
 
-      <LandingThemeFab />
-
-      <section className="lp-hero">
-        <div className="lp-hero-atmosphere" aria-hidden />
-        <div className="lp-hero-inner">
-          <div className="lp-hero-copy">
-            <div className="lp-hero-brand">
-              <BrandLogo size={72} className="lp-hero-logo" />
-              <h1 className="lp-brand-name">
-                Atur<span>Cuan</span>
+      <main id="konten-utama">
+        <section className="lp-hero" aria-labelledby="lp-hero-title">
+          <div className="lp-hero-atmosphere" aria-hidden />
+          <div className="lp-hero-inner">
+            <div className="lp-hero-copy">
+              <p className="lp-hero-kicker">
+                
+                Keuangan modern untuk UMKM &amp; pribadi
+              </p>
+              <h1 id="lp-hero-title">
+                Atur Cuan Simple.
+                <span> Tanpa Harus Ribet.</span>
               </h1>
+              <p className="lp-hero-support">
+              Catat setiap transaksi, lalu alokasikan dana untuk kebutuhan usaha, tabungan,
+              dan tujuan lainnya secara otomatis—tanpa ribet menghitung manual.
+              </p>
+              <div className="lp-hero-actions">
+                <Link href="/register" className="btn btn-primary btn-lg lp-btn-brand">
+                  Mulai gratis
+                  <ArrowRight size={18} />
+                </Link>
+                <a href="#fitur" className="btn btn-secondary btn-lg">
+                  Lihat produknya
+                </a>
+              </div>
+              <ul className="lp-hero-assurances" aria-label="Keuntungan memulai">
+                <li>
+                  <CheckCircle2 size={16} aria-hidden /> Gratis untuk mulai
+                </li>
+                <li>
+                  <CheckCircle2 size={16} aria-hidden /> Tanpa kartu kredit
+                </li>
+                <li>
+                  <CheckCircle2 size={16} aria-hidden /> Setup dalam hitungan menit
+                </li>
+              </ul>
             </div>
-            <p className="lp-hero-headline">
-              Keuangan usaha dan pribadi, lebih rapi.
-            </p>
-            <p className="lp-hero-support">
-              Catat pemasukan &amp; pengeluaran, sisihkan tabungan lewat kantong dana, pantau saldo rekening —
-              cocok untuk UMKM maupun keuangan harian.
-            </p>
-            <div className="lp-hero-actions">
-              <Link href="/register" className="btn btn-primary btn-lg lp-btn-brand">
-                Mulai gratis
-                <ArrowRight size={18} />
-              </Link>
-              <a href="#fitur" className="btn btn-secondary btn-lg">
-                Lihat fitur
-              </a>
-            </div>
-          </div>
 
-          <div className="lp-hero-visual">
-            <div className="lp-window lp-hero-window">
-              <div className="lp-window-bar">
-                <div className="lp-window-dots" aria-hidden>
-                  <span />
-                  <span />
-                  <span />
+            <div className="lp-hero-visual" aria-label="Preview dashboard AturCuan">
+              <div className="lp-hero-glow" aria-hidden />
+              <div className="lp-window lp-hero-window">
+                <div className="lp-window-bar">
+                  <div className="lp-window-dots" aria-hidden>
+                    <span />
+                    <span />
+                    <span />
+                  </div>
+                  <div className="lp-window-brand">
+                    <BrandLogo size={20} />
+                    <span>Dashboard · AturCuan</span>
+                  </div>
+                  <span className="lp-window-status">Tersinkron</span>
                 </div>
-                <div className="lp-window-brand">
-                  <BrandLogo size={20} />
-                  <span>Dashboard · AturCuan</span>
+                <div className="lp-window-body lp-window-body--preview">
+                  <LandingFeaturePreview id="dashboard" />
                 </div>
               </div>
-              <div className="lp-window-body">
-                <Image
-                  src="/images/feature-dashboard.png"
-                  alt="Preview dashboard keuangan AturCuan"
-                  width={1440}
-                  height={900}
-                  className="lp-shot"
-                  priority
-                />
+              <div className="lp-float-card lp-float-card--balance">
+                <span>Total saldo</span>
+                <strong>Rp 48,7 jt</strong>
+                <small>+12,4% bulan ini</small>
+              </div>
+              <div className="lp-float-card lp-float-card--secure">
+                <ShieldCheck size={18} aria-hidden />
+                <span>Data aman &amp; terisolasi</span>
               </div>
             </div>
           </div>
-        </div>
-      </section>
+        </section>
 
-      <section className="lp-section" id="fitur">
-        <LandingShowcase />
-      </section>
+        <section className="lp-trust-strip" aria-label="Keunggulan AturCuan">
+          <div>
+            <span>Dipercaya untuk</span>
+            <strong>Usaha &amp; pribadi</strong>
+          </div>
+          <div>
+            <span>Mulai dari</span>
+            <strong>Rp 0 / bulan</strong>
+          </div>
+          <div>
+            <span>Keamanan</span>
+            <strong>Data per workspace</strong>
+          </div>
+          <div>
+            <span>Laporan</span>
+            <strong>PDF &amp; Excel</strong>
+          </div>
+        </section>
 
-      <section className="lp-section lp-section-tight">
+        <section className="lp-section lp-section-surface" id="fitur">
+          <LandingShowcase />
+        </section>
+
+        <section className="lp-section" aria-labelledby="benefit-title">
         <div className="lp-section-head">
           <p className="lp-section-eyebrow">Kenapa AturCuan</p>
-          <h2>Dirancang untuk pemilik usaha dan siapa saja yang ingin menabung serta mengatur keuangan lebih rapi</h2>
+          <h2 id="benefit-title">Kontrol penuh tanpa kerumitan aplikasi akuntansi</h2>
           <p className="lp-section-lead">
-            Tanpa jargon akuntansi rumit — fokus pada kejelasan angka dan aksi yang bisa Anda ambil hari ini.
+            Setiap fitur dibuat untuk memberi angka yang jelas dan langkah berikutnya yang mudah dipahami.
           </p>
         </div>
         <div className="lp-highlight-grid">
@@ -209,9 +224,9 @@ export default function LandingPage() {
             </article>
           ))}
         </div>
-      </section>
+        </section>
 
-      <section className="lp-section" id="cara-kerja">
+        <section className="lp-section lp-section-surface" id="cara-kerja">
         <div className="lp-section-head">
           <p className="lp-section-eyebrow">Cara kerja</p>
           <h2>Tiga langkah menuju keuangan yang teratur</h2>
@@ -228,46 +243,9 @@ export default function LandingPage() {
             </li>
           ))}
         </ol>
-      </section>
+        </section>
 
-      <section className="lp-section lp-gallery">
-        <div className="lp-section-head">
-          <p className="lp-section-eyebrow">Inside the product</p>
-          <h2>Screenshot fitur yang siap dipakai</h2>
-          <p className="lp-section-lead">
-            Antarmuka nyata AturCuan — dengan logo brand Anda di setiap layar.
-          </p>
-        </div>
-        <div className="lp-gallery-grid">
-          {[
-            { src: '/images/feature-transactions.png', label: 'Pencatatan transaksi', alt: 'Screenshot transaksi AturCuan' },
-            { src: '/images/feature-budget.png', label: 'Alokasi & tabungan', alt: 'Screenshot alokasi dana AturCuan' },
-            { src: '/images/feature-reports.png', label: 'Laporan keuangan', alt: 'Screenshot laporan AturCuan' },
-          ].map((shot) => (
-            <figure key={shot.src} className="lp-gallery-item">
-              <div className="lp-window">
-                <div className="lp-window-bar">
-                  <div className="lp-window-dots" aria-hidden>
-                    <span />
-                    <span />
-                    <span />
-                  </div>
-                  <div className="lp-window-brand">
-                    <BrandLogo size={18} />
-                    <span>{shot.label}</span>
-                  </div>
-                </div>
-                <div className="lp-window-body">
-                  <Image src={shot.src} alt={shot.alt} width={1200} height={750} className="lp-shot" />
-                </div>
-              </div>
-              <figcaption>{shot.label}</figcaption>
-            </figure>
-          ))}
-        </div>
-      </section>
-
-      <section className="lp-section" id="harga">
+        <section className="lp-section" id="harga">
         <div className="lp-section-head">
           <p className="lp-section-eyebrow">Harga transparan</p>
           <h2>Mulai gratis, naik level saat kebutuhan tumbuh</h2>
@@ -301,7 +279,7 @@ export default function LandingPage() {
                 <Check size={16} /> Transfer antar rekening
               </li>
             </ul>
-            <Link href="/register" className="btn btn-secondary" style={{ width: '100%' }}>
+            <Link href="/register" className="btn btn-secondary lp-btn-block">
               Mulai gratis
             </Link>
           </article>
@@ -333,7 +311,7 @@ export default function LandingPage() {
                 <Check size={16} /> Periode dashboard custom
               </li>
             </ul>
-            <Link href="/register" className="btn btn-secondary" style={{ width: '100%' }}>
+            <Link href="/register" className="btn btn-secondary lp-btn-block">
               Pilih Basic
             </Link>
           </article>
@@ -368,7 +346,7 @@ export default function LandingPage() {
                 <Check size={16} /> Coba gratis 30 hari
               </li>
             </ul>
-            <Link href="/register" className="btn btn-primary lp-btn-brand" style={{ width: '100%' }}>
+            <Link href="/register" className="btn btn-primary lp-btn-brand lp-btn-block">
               Coba Pro gratis
             </Link>
           </article>
@@ -397,14 +375,14 @@ export default function LandingPage() {
                 <Check size={16} /> Prioritas support
               </li>
             </ul>
-            <Link href="/register" className="btn btn-secondary" style={{ width: '100%' }}>
+            <Link href="/register" className="btn btn-secondary lp-btn-block">
               Pilih Business
             </Link>
           </article>
         </div>
       </section>
 
-      <section className="lp-section lp-section-tight" id="faq">
+        <section className="lp-section lp-section-surface" id="faq">
         <div className="lp-section-head">
           <p className="lp-section-eyebrow">FAQ</p>
           <h2>Pertanyaan yang sering muncul</h2>
@@ -417,9 +395,9 @@ export default function LandingPage() {
             </details>
           ))}
         </div>
-      </section>
+        </section>
 
-      <section className="lp-final-cta">
+        <section className="lp-final-cta">
         <div className="lp-final-cta-inner">
           <div className="lp-final-cta-brand">
             <BrandLogo size={56} />
@@ -429,7 +407,7 @@ export default function LandingPage() {
           <p>
             Untuk usaha, keuangan pribadi, dan tabungan — rapi tanpa spreadsheet berantakan.
           </p>
-          <div className="lp-hero-actions" style={{ justifyContent: 'center' }}>
+          <div className="lp-hero-actions lp-hero-actions--center">
             <Link href="/register" className="btn btn-primary btn-lg lp-btn-brand">
               Daftar gratis sekarang
               <ArrowRight size={18} />
@@ -439,7 +417,8 @@ export default function LandingPage() {
             </Link>
           </div>
         </div>
-      </section>
+        </section>
+      </main>
 
       <footer className="landing-footer legal-footer lp-footer">
         <div className="lp-footer-brand">

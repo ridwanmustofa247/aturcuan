@@ -113,6 +113,29 @@ interface DashboardData {
   canUseDebts?: boolean;
 }
 
+function DashboardChartTooltip({
+  active,
+  payload,
+  label,
+}: {
+  active?: boolean;
+  payload?: { name: string; value: number; color: string }[];
+  label?: string;
+}) {
+  if (!active || !payload?.length) return null;
+
+  return (
+    <div className="dashboard-chart-tooltip">
+      <p>{label}</p>
+      {payload.map((item) => (
+        <span key={item.name} style={{ color: item.color }}>
+          {item.name}: {formatCurrency(item.value)}
+        </span>
+      ))}
+    </div>
+  );
+}
+
 export default function DashboardPage() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -120,6 +143,8 @@ export default function DashboardPage() {
   const [period, setPeriod] = useState<DashboardPeriodInput | null>(null);
 
   useEffect(() => {
+    // Stored browser preferences are intentionally synchronized after hydration.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setPeriod(loadStoredPeriod());
   }, []);
 
@@ -162,7 +187,8 @@ export default function DashboardPage() {
 
   useEffect(() => {
     if (!period) return;
-    setIsLoading(true);
+    // Fetching is the external synchronization performed by this effect.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchDashboard();
 
     const onRefresh = () => fetchDashboard();
@@ -176,23 +202,25 @@ export default function DashboardPage() {
       window.removeEventListener('focus', onRefresh);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [fetchDashboard]);
+  }, [fetchDashboard, period]);
 
   const handlePeriodChange = (next: DashboardPeriodInput) => {
+    setIsLoading(true);
     setPeriod(next);
   };
 
   if (!period || isLoading) {
     return (
-      <div>
-        <div className="page-header">
+      <div className="dashboard-page dashboard-page-loading">
+        <div className="page-header dashboard-page-header">
           <div>
             <div className="skeleton" style={{ width: '200px', height: '36px', marginBottom: '8px' }}></div>
             <div className="skeleton" style={{ width: '150px', height: '20px' }}></div>
           </div>
           {period && <DashboardPeriodFilter value={period} onChange={handlePeriodChange} />}
         </div>
-        <div className="stats-grid">
+        <div className="dashboard-profile-skeleton skeleton" />
+        <div className="stats-grid dashboard-kpi-grid">
           {[1, 2, 3, 4].map((i) => (
             <div key={i} className="glass-card stat-card skeleton" style={{ height: '140px' }}></div>
           ))}
@@ -203,8 +231,8 @@ export default function DashboardPage() {
 
   if (error || !data) {
     return (
-      <div>
-        <div className="page-header">
+      <div className="dashboard-page">
+        <div className="page-header dashboard-page-header">
           <div>
             <h1 className="page-title">Dashboard</h1>
             <p className="page-subtitle">Ringkasan keuangan</p>
@@ -224,22 +252,6 @@ export default function DashboardPage() {
   const incomeChange = getPercentageChange(data.totalIncome, data.prevIncome);
   const expenseChange = getPercentageChange(data.totalExpense, data.prevExpense);
   const profitChange = getPercentageChange(data.profit, data.prevProfit);
-
-  const CustomTooltip = ({ active, payload, label }: { active?: boolean; payload?: { name: string; value: number; color: string }[]; label?: string }) => {
-    if (active && payload && payload.length) {
-      return (
-        <div style={{ background: 'var(--bg-tertiary)', border: '1px solid var(--border)', padding: '12px', borderRadius: '8px' }}>
-          <p style={{ margin: '0 0 8px 0', fontWeight: 600 }}>{label}</p>
-          {payload.map((p, i) => (
-            <p key={i} style={{ color: p.color, margin: '4px 0', fontSize: '0.875rem' }}>
-              {p.name}: {formatCurrency(p.value)}
-            </p>
-          ))}
-        </div>
-      );
-    }
-    return null;
-  };
 
   const allocationPieData = (data.omzetAllocations || []).filter(
     (a) => (a.pocketBalance ?? a.amount) > 0
@@ -281,6 +293,10 @@ export default function DashboardPage() {
     );
   })();
   const ungroupedAccountsForDash = data.accountBalances.filter((a) => !a.accountGroupId);
+  const largestAccount = data.accountBalances.reduce<(typeof data.accountBalances)[number] | null>(
+    (largest, account) => (!largest || account.balance > largest.balance ? account : largest),
+    null
+  );
 
   const pocketGroupsForDash = (() => {
     const byGroup = new Map<
@@ -319,14 +335,15 @@ export default function DashboardPage() {
   const ungroupedPocketsForDash = data.omzetAllocations.filter((a) => !a.allocationGroupId);
 
   return (
-    <div>
+    <div className="dashboard-page">
       <ProductTour phase="DASHBOARD" />
-      <div className="page-header" data-tour="dash-header">
+      <div className="page-header dashboard-page-header" data-tour="dash-header">
         <div>
+          <span className="dashboard-page-eyebrow">Ringkasan keuangan</span>
           <h1 className="page-title">Dashboard</h1>
-          <p className="page-subtitle">Ringkasan keuangan untuk {data.periodLabel || 'periode ini'}</p>
+          <p className="page-subtitle">Pantau posisi keuangan untuk {data.periodLabel || 'periode ini'}</p>
         </div>
-        <div className="page-header-actions" style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
+        <div className="page-header-actions dashboard-page-actions">
           {period && (
             <div data-tour="dash-period">
               <DashboardPeriodFilter value={period} onChange={handlePeriodChange} />
@@ -336,30 +353,15 @@ export default function DashboardPage() {
       </div>
 
       {data.company && (
-        <div className="glass-card" style={{ padding: '20px 24px', marginBottom: '24px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '20px', flexWrap: 'wrap' }}>
-            <div
-              style={{
-                width: '88px',
-                height: '88px',
-                borderRadius: '16px',
-                background: 'var(--bg-secondary)',
-                border: '1px solid var(--border)',
-                color: 'var(--emerald)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                flexShrink: 0,
-                overflow: 'hidden',
-              }}
-            >
+        <section className="dashboard-profile-card">
+          <div className="dashboard-profile-avatar">
               {data.company.accountType === 'INDIVIDUAL' ? (
                 data.company.avatar ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
                     src={data.company.avatar}
                     alt={data.company.displayName || data.company.name}
-                    style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                    className="dashboard-profile-image"
                   />
                 ) : (
                   <User size={36} />
@@ -369,71 +371,61 @@ export default function DashboardPage() {
                 <img
                   src={data.company.logo}
                   alt={`Logo ${data.company.name}`}
-                  style={{ width: '100%', height: '100%', objectFit: 'contain', padding: '6px' }}
+                  className="dashboard-profile-image is-logo"
                 />
               ) : (
                 <Building2 size={36} />
               )}
-            </div>
-            <div style={{ flex: 1, minWidth: '220px' }}>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)', marginBottom: '6px' }}>
+          </div>
+          <div className="dashboard-profile-content">
+              <div className="dashboard-profile-label">
                 {data.company.accountType === 'INDIVIDUAL' ? 'Profil Anda' : 'Informasi Perusahaan'}
               </div>
-              <div style={{ fontSize: '1.375rem', fontWeight: 700, lineHeight: 1.3 }}>
+              <h2 className="dashboard-profile-name">
                 {data.company.displayName || data.company.name}
-              </div>
-              <div
-                style={{
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  gap: '16px',
-                  marginTop: '12px',
-                  color: 'var(--text-secondary)',
-                  fontSize: '0.875rem',
-                }}
-              >
+              </h2>
+              <div className="dashboard-profile-meta">
                 {data.company.address ? (
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                    <MapPin size={14} />
+                  <span title={data.company.address}>
+                    <MapPin size={14} aria-hidden />
                     {data.company.address}
                   </span>
                 ) : (
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: 'var(--text-muted)' }}>
-                    <MapPin size={14} />
+                  <span className="is-muted">
+                    <MapPin size={14} aria-hidden />
                     Alamat belum diisi
                   </span>
                 )}
                 {data.company.phone ? (
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                    <Phone size={14} />
+                  <span title={data.company.phone}>
+                    <Phone size={14} aria-hidden />
                     {data.company.phone}
                   </span>
                 ) : (
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: 'var(--text-muted)' }}>
-                    <Phone size={14} />
+                  <span className="is-muted">
+                    <Phone size={14} aria-hidden />
                     Telepon belum diisi
                   </span>
                 )}
               </div>
-            </div>
-            <Link href="/settings?tab=profil" className="btn btn-secondary btn-sm" style={{ marginLeft: 'auto' }}>
-              Edit Profil
-            </Link>
           </div>
-        </div>
+          <Link href="/settings?tab=profil" className="btn btn-secondary btn-sm dashboard-profile-action">
+            Edit Profil
+          </Link>
+        </section>
       )}
 
-      <div className="stats-grid" style={{ marginBottom: '24px' }} data-tour="dash-stats">
+      <div className="stats-grid dashboard-kpi-grid" data-tour="dash-stats">
         <div className="glass-card stat-card emerald">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-            <div>
+          <div className="dashboard-kpi-top">
+            <div className="dashboard-kpi-copy">
               <div className="stat-card-label">Total Pemasukan</div>
               <div className="stat-card-value currency" style={{ color: 'var(--emerald)' }}>
                 {formatCurrency(data.totalIncome)}
               </div>
             </div>
             <div className="stat-card-icon emerald">
-              <TrendingUp size={24} />
+              <TrendingUp size={22} aria-hidden />
             </div>
           </div>
           <div className={`stat-card-change ${incomeChange >= 0 ? 'positive' : 'negative'}`}>
@@ -443,15 +435,15 @@ export default function DashboardPage() {
         </div>
 
         <div className="glass-card stat-card rose">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-            <div>
+          <div className="dashboard-kpi-top">
+            <div className="dashboard-kpi-copy">
               <div className="stat-card-label">Total Pengeluaran</div>
               <div className="stat-card-value currency" style={{ color: 'var(--rose)' }}>
                 {formatCurrency(data.totalExpense)}
               </div>
             </div>
             <div className="stat-card-icon rose">
-              <TrendingDown size={24} />
+              <TrendingDown size={22} aria-hidden />
             </div>
           </div>
           <div className={`stat-card-change ${expenseChange <= 0 ? 'positive' : 'negative'}`}>
@@ -461,15 +453,15 @@ export default function DashboardPage() {
         </div>
 
         <div className="glass-card stat-card blue">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-            <div>
+          <div className="dashboard-kpi-top">
+            <div className="dashboard-kpi-copy">
               <div className="stat-card-label">Selisih</div>
               <div className="stat-card-value currency" style={{ color: 'var(--blue)' }}>
                 {formatCurrency(data.profit)}
               </div>
             </div>
             <div className="stat-card-icon blue">
-              <DollarSign size={24} />
+              <DollarSign size={22} aria-hidden />
             </div>
           </div>
           <div className={`stat-card-change ${profitChange >= 0 ? 'positive' : 'negative'}`}>
@@ -479,15 +471,15 @@ export default function DashboardPage() {
         </div>
 
         <div className="glass-card stat-card purple">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-            <div>
+          <div className="dashboard-kpi-top">
+            <div className="dashboard-kpi-copy">
               <div className="stat-card-label">Margin</div>
               <div className="stat-card-value currency" style={{ color: 'var(--purple)' }}>
                 {data.profitMargin.toFixed(1)}%
               </div>
             </div>
             <div className="stat-card-icon purple">
-              <Percent size={24} />
+              <Percent size={22} aria-hidden />
             </div>
           </div>
           <div className="stat-card-change">Dari total pemasukan</div>
@@ -495,107 +487,64 @@ export default function DashboardPage() {
       </div>
 
       {data.canUseDebts ? (
-        <div
-          className="glass-card"
-          style={{
-            padding: '16px 20px',
-            marginBottom: '24px',
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '16px',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <div
-              style={{
-                width: 36,
-                height: 36,
-                borderRadius: 10,
-                display: 'grid',
-                placeItems: 'center',
-                background: 'rgba(244,63,94,0.1)',
-                color: 'var(--rose)',
-              }}
-            >
-              <HandCoins size={18} />
+        <section className="dashboard-debt-card">
+          <div className="dashboard-debt-metric is-debt">
+            <div className="dashboard-debt-icon">
+              <HandCoins size={18} aria-hidden />
             </div>
             <div>
-              <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Sisa utang</div>
-              <div className="currency" style={{ fontWeight: 700, color: 'var(--rose)' }}>
+              <span>Sisa utang</span>
+              <strong className="currency">
                 {formatCurrency(data.outstandingUtang || 0)}
-              </div>
+              </strong>
             </div>
           </div>
-          <div>
-            <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Sisa piutang</div>
-            <div className="currency" style={{ fontWeight: 700, color: 'var(--emerald)' }}>
+          <div className="dashboard-debt-metric is-receivable">
+            <div className="dashboard-debt-icon">
+              <ArrowDownRight size={18} aria-hidden />
+            </div>
+            <div>
+              <span>Sisa piutang</span>
+              <strong className="currency">
               {formatCurrency(data.outstandingPiutang || 0)}
+              </strong>
             </div>
           </div>
-          <Link href="/debts" className="btn btn-secondary btn-sm">
+          <Link href="/debts" className="btn btn-secondary btn-sm dashboard-debt-action">
             Kelola utang piutang
           </Link>
-        </div>
+        </section>
       ) : (
-        <div
-          className="glass-card"
-          style={{
-            padding: '16px 20px',
-            marginBottom: '24px',
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '16px',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <div
-              style={{
-                width: 36,
-                height: 36,
-                borderRadius: 10,
-                display: 'grid',
-                placeItems: 'center',
-                background: 'var(--amber-bg)',
-                color: 'var(--amber)',
-              }}
-            >
-              <HandCoins size={18} />
+        <section className="dashboard-debt-card is-upsell">
+          <div className="dashboard-debt-upsell-copy">
+            <div className="dashboard-debt-icon">
+              <HandCoins size={18} aria-hidden />
             </div>
             <div>
-              <div style={{ fontWeight: 600, fontSize: '0.9rem' }}>Utang & Piutang</div>
-              <div style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+              <strong>Utang &amp; Piutang</strong>
+              <span>
                 Fitur Pro — catat utang supplier & piutang pelanggan
-              </div>
+              </span>
             </div>
           </div>
           <Link href="/billing" className="btn btn-primary btn-sm">
             Upgrade Pro
           </Link>
-        </div>
+        </section>
       )}
 
       {/* Saldo Rekening + Alokasi Dana berdampingan */}
-      <div className="two-col-grid" style={{ marginBottom: '24px' }}>
-        <div className="glass-card chart-card" data-tour="dash-accounts">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+      <div className="two-col-grid dashboard-balance-grid">
+        <div className="glass-card chart-card dashboard-panel" data-tour="dash-accounts">
+          <div className="dashboard-panel-header">
             <h3 className="chart-card-title" style={{ margin: 0 }}>Saldo Rekening</h3>
             <Link href="/accounts" className="btn btn-secondary btn-sm">
               Kelola Rekening
             </Link>
           </div>
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: '1fr',
-              gap: '10px',
-            }}
-          >
+          <div className="dashboard-panel-list">
             <div
-              className="glass-card"
+              className="dashboard-balance-total"
               style={{
                 padding: '14px 16px',
                 borderLeft: '3px solid var(--blue)',
@@ -708,10 +657,29 @@ export default function DashboardPage() {
               </div>
             )}
           </div>
+          {data.accountBalances.length > 0 && (
+            <div className="dashboard-account-insights">
+              <div>
+                <span>Rekening aktif</span>
+                <strong>{data.accountBalances.length}</strong>
+              </div>
+              <div>
+                <span>Rata-rata saldo</span>
+                <strong className="currency">
+                  {formatCurrency(data.totalBalance / data.accountBalances.length)}
+                </strong>
+              </div>
+              <div>
+                <span>Saldo terbesar</span>
+                <strong className="currency">{largestAccount ? formatCurrency(largestAccount.balance) : '-'}</strong>
+                {largestAccount && <small>{largestAccount.name}</small>}
+              </div>
+            </div>
+          )}
         </div>
 
-        <div className="glass-card chart-card" data-tour="dash-pockets">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
+        <div className="glass-card chart-card dashboard-panel" data-tour="dash-pockets">
+          <div className="dashboard-panel-header">
             <h3 className="chart-card-title" style={{ margin: 0 }}>Kantong Alokasi</h3>
             <Link href="/accounts?tab=kantong" className="btn btn-secondary btn-sm">
               Atur Kantong
@@ -720,14 +688,14 @@ export default function DashboardPage() {
 
           {data.omzetAllocations.length > 0 ? (
             <>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '16px' }}>
-                <div style={{ padding: '12px', background: 'var(--bg-secondary)', borderRadius: '8px' }}>
+              <div className="dashboard-summary-pair">
+                <div className="dashboard-summary-item">
                   <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Total rekening</div>
                   <div className="currency" style={{ fontWeight: 700, color: 'var(--emerald)' }}>
                     {formatCurrency(data.totalBalance)}
                   </div>
                 </div>
-                <div style={{ padding: '12px', background: 'var(--bg-secondary)', borderRadius: '8px' }}>
+                <div className="dashboard-summary-item">
                   <div style={{ fontSize: '0.75rem', color: 'var(--text-secondary)' }}>Total kantong</div>
                   <div
                     className="currency"
@@ -1032,36 +1000,6 @@ export default function DashboardPage() {
                 })}
               </div>
 
-              {allocationPieData.length > 0 && (
-                <div style={{ height: '180px' }}>
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
-                      <Pie
-                        data={allocationPieData.map((a) => ({
-                          ...a,
-                          amount: a.pocketBalance ?? a.amount,
-                        }))}
-                        cx="50%"
-                        cy="50%"
-                        innerRadius={40}
-                        outerRadius={70}
-                        paddingAngle={2}
-                        dataKey="amount"
-                        nameKey="name"
-                        stroke="none"
-                      >
-                        {allocationPieData.map((entry, index) => (
-                          <Cell key={`alloc-${index}`} fill={entry.color} />
-                        ))}
-                      </Pie>
-                      <RechartsTooltip
-                        formatter={(value) => formatCurrency(Number(value ?? 0))}
-                        contentStyle={{ background: 'var(--bg-tertiary)', border: '1px solid var(--border)' }}
-                      />
-                    </PieChart>
-                  </ResponsiveContainer>
-                </div>
-              )}
             </>
           ) : (
             <div className="empty-state" style={{ padding: '40px 0' }}>
@@ -1074,16 +1012,16 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      <div className="charts-grid">
-        <div className="glass-card chart-card">
+      <div className="charts-grid dashboard-charts-grid">
+        <div className="glass-card chart-card dashboard-panel dashboard-chart-panel dashboard-chart-panel--trend">
           <h3 className="chart-card-title">{data.trendTitle || 'Tren Keuangan'}</h3>
-          <div style={{ width: '100%', height: 320 }}>
+          <div className="dashboard-chart-canvas">
             <ResponsiveContainer>
               <LineChart data={data.monthlyTrend} margin={{ top: 10, right: 10, left: 20, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
                 <XAxis dataKey="month" stroke="var(--text-secondary)" fontSize={12} tickLine={false} axisLine={false} />
                 <YAxis stroke="var(--text-secondary)" fontSize={12} tickLine={false} axisLine={false} tickFormatter={(val) => `Rp${val / 1000000}Jt`} />
-                <RechartsTooltip content={<CustomTooltip />} />
+                <RechartsTooltip content={<DashboardChartTooltip />} />
                 <Legend iconType="circle" wrapperStyle={{ fontSize: '12px' }} />
                 <Line type="monotone" dataKey="income" name="Pemasukan" stroke="var(--emerald)" strokeWidth={3} dot={{ r: 4, fill: 'var(--bg-primary)', strokeWidth: 2 }} activeDot={{ r: 6 }} />
                 <Line type="monotone" dataKey="expense" name="Pengeluaran" stroke="var(--rose)" strokeWidth={3} dot={{ r: 4, fill: 'var(--bg-primary)', strokeWidth: 2 }} activeDot={{ r: 6 }} />
@@ -1093,9 +1031,9 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        <div className="glass-card chart-card">
+        <div className="glass-card chart-card dashboard-panel dashboard-chart-panel">
           <h3 className="chart-card-title">Distribusi Pengeluaran</h3>
-          <div style={{ width: '100%', height: 320, display: 'flex', flexDirection: 'column' }}>
+          <div className="dashboard-chart-canvas dashboard-chart-canvas--pie">
             {data.expenseByCategory.length > 0 ? (
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
@@ -1122,23 +1060,80 @@ export default function DashboardPage() {
             </div>
           </div>
         </div>
+
+        <div className="glass-card chart-card dashboard-panel dashboard-chart-panel">
+          <h3 className="chart-card-title">Distribusi Kantong</h3>
+          <div className="dashboard-chart-canvas dashboard-chart-canvas--pie">
+            {allocationPieData.length > 0 ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={allocationPieData.map((allocation) => ({
+                      ...allocation,
+                      amount: allocation.pocketBalance ?? allocation.amount,
+                    }))}
+                    cx="50%"
+                    cy="48%"
+                    innerRadius={48}
+                    outerRadius={82}
+                    paddingAngle={2}
+                    dataKey="amount"
+                    nameKey="name"
+                    stroke="none"
+                  >
+                    {allocationPieData.map((entry, index) => (
+                      <Cell key={`allocation-${index}`} fill={entry.color} />
+                    ))}
+                  </Pie>
+                  <RechartsTooltip
+                    formatter={(value) => formatCurrency(Number(value ?? 0))}
+                    contentStyle={{
+                      background: 'var(--bg-tertiary)',
+                      border: '1px solid var(--border)',
+                      borderRadius: '10px',
+                    }}
+                  />
+                </PieChart>
+              </ResponsiveContainer>
+            ) : (
+              <div className="empty-state dashboard-chart-empty">
+                <p>Belum ada saldo kantong.</p>
+              </div>
+            )}
+            {allocationPieData.length > 0 && (
+              <div className="dashboard-chart-legend">
+                {allocationPieData.map((allocation, i) => (
+                  <div key={allocation.id || i} className="dashboard-chart-legend-item">
+                    <span
+                      className="dashboard-chart-legend-dot"
+                      style={{ background: allocation.color }}
+                    />
+                    <span>
+                      {allocation.name} ({allocation.percentage || 0}%)
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
       </div>
 
-      <div className="glass-card chart-card" style={{ marginTop: '20px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
+      <div className="glass-card chart-card dashboard-panel dashboard-transactions-panel">
+        <div className="dashboard-panel-header">
           <h3 className="chart-card-title" style={{ margin: 0 }}>
             Transaksi Terakhir
           </h3>
         </div>
 
-        <div className="table-container">
+        <div className="table-container dashboard-transactions-table">
           {data.recentTransactions.length > 0 ? (
             <table className="data-table">
               <tbody>
                 {data.recentTransactions.map((tx) => (
                   <tr key={tx.id}>
                     <td style={{ width: '100px', fontSize: '0.8125rem', color: 'var(--text-secondary)' }}>
-                      {formatDate(tx.date).substring(0, 6)}
+                      {formatDate(tx.date)}
                     </td>
                     <td>
                       <div style={{ fontWeight: 500 }}>{tx.description}</div>
@@ -1167,6 +1162,28 @@ export default function DashboardPage() {
             </div>
           )}
         </div>
+        {data.recentTransactions.length > 0 && (
+          <div className="dashboard-transactions-mobile">
+            {data.recentTransactions.map((tx) => (
+              <article key={tx.id} className="dashboard-transaction-item">
+                <div className="dashboard-transaction-icon" style={{ color: tx.categoryColor, background: `${tx.categoryColor}18` }}>
+                  {tx.type === 'INCOME' ? <ArrowDownRight size={17} aria-hidden /> : <ArrowUpRight size={17} aria-hidden />}
+                </div>
+                <div className="dashboard-transaction-copy">
+                  <strong>{tx.description}</strong>
+                  <span>
+                    {formatDate(tx.date)} · {tx.categoryName}
+                    {tx.accountName ? ` · ${tx.accountName}` : ''}
+                  </span>
+                </div>
+                <strong className={`currency dashboard-transaction-amount ${tx.type === 'INCOME' ? 'is-income' : 'is-expense'}`}>
+                  {tx.type === 'INCOME' ? '+' : '-'}
+                  {formatCurrency(tx.amount)}
+                </strong>
+              </article>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

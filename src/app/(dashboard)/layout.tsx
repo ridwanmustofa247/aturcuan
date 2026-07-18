@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useSession } from 'next-auth/react';
 import { usePathname, useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -30,6 +30,18 @@ import DeviceSessionSync from '@/components/DeviceSessionSync';
 const SIDEBAR_COLLAPSE_KEY = 'aturcuan-sidebar-collapsed';
 const LEGACY_SIDEBAR_COLLAPSE_KEY = 'laporanku-sidebar-collapsed';
 
+interface DashboardSessionUser {
+  companyId?: string | null;
+  companyName?: string | null;
+  companyLogo?: string | null;
+  accountType?: string | null;
+  planLabel?: string | null;
+  effectivePlan?: string | null;
+  isSuperAdmin?: boolean;
+  twoFactorEnabled?: boolean;
+  twoFactorVerified?: boolean;
+}
+
 function DashboardSidebar({
   isOpen,
   setIsOpen,
@@ -43,19 +55,29 @@ function DashboardSidebar({
 }) {
   const { data: session, status } = useSession();
   const pathname = usePathname();
+  const sidebarRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    sidebarRef.current?.focus();
+
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setIsOpen(false);
+    };
+    document.addEventListener('keydown', closeOnEscape);
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [isOpen, setIsOpen]);
 
   if (status === 'loading') return null;
 
-  const user = session?.user as
-    | {
-        companyName?: string | null;
-        companyLogo?: string | null;
-        accountType?: string | null;
-        planLabel?: string | null;
-        effectivePlan?: string | null;
-        isSuperAdmin?: boolean;
-      }
-    | undefined;
+  const user = session?.user as DashboardSessionUser | undefined;
 
   const workspaceName =
     user?.accountType === 'INDIVIDUAL'
@@ -122,12 +144,19 @@ function DashboardSidebar({
     <>
       {isOpen && (
         <div
-          className="modal-overlay"
-          style={{ zIndex: 90, animation: 'none' }}
+          className="modal-overlay dashboard-sidebar-overlay"
           onClick={() => setIsOpen(false)}
+          aria-hidden="true"
         />
       )}
-      <div className={`sidebar ${isOpen ? 'open' : ''}`}>
+      <aside
+        ref={sidebarRef}
+        className={`sidebar ${isOpen ? 'open' : ''}`}
+        aria-label="Navigasi dashboard"
+        aria-modal={isOpen ? true : undefined}
+        role={isOpen ? 'dialog' : undefined}
+        tabIndex={isOpen ? -1 : undefined}
+      >
         <div className="sidebar-header">
           <BrandLogo />
           <div className="sidebar-brand">
@@ -142,13 +171,17 @@ function DashboardSidebar({
           >
             {isCollapsed ? <PanelLeft size={16} /> : <PanelLeftClose size={16} />}
           </button>
-          <button
-            className="mobile-menu-btn sidebar-close-mobile"
-            style={{ position: 'relative', top: 0, left: 'auto', marginLeft: 'auto', border: 'none' }}
-            onClick={() => setIsOpen(false)}
-          >
-            <X size={20} />
-          </button>
+          {isOpen && (
+            <button
+              type="button"
+              className="mobile-menu-btn sidebar-close-mobile"
+              style={{ position: 'relative', top: 0, left: 'auto', marginLeft: 'auto', border: 'none' }}
+              onClick={() => setIsOpen(false)}
+              aria-label="Tutup menu navigasi"
+            >
+              <X size={20} />
+            </button>
+          )}
         </div>
 
         <div
@@ -201,7 +234,7 @@ function DashboardSidebar({
         <div className="sidebar-footer">
           <UserAccountMenu isCollapsed={isCollapsed} onNavigate={() => setIsOpen(false)} />
         </div>
-      </div>
+      </aside>
     </>
   );
 }
@@ -212,6 +245,7 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isCollapsed, setIsCollapsed] = useState(false);
+  const sessionUser = session?.user as DashboardSessionUser | undefined;
 
   useEffect(() => {
     try {
@@ -219,6 +253,8 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
         localStorage.getItem(SIDEBAR_COLLAPSE_KEY) ??
         localStorage.getItem(LEGACY_SIDEBAR_COLLAPSE_KEY);
       const collapsed = stored === '1';
+      // Browser-only UI preference is synchronized after hydration.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setIsCollapsed(collapsed);
       if (stored) localStorage.setItem(SIDEBAR_COLLAPSE_KEY, collapsed ? '1' : '0');
     } catch {
@@ -231,19 +267,19 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
       router.push('/login');
       return;
     }
-    if (status === 'authenticated' && session?.user) {
-      const twoFactorEnabled = Boolean((session.user as any).twoFactorEnabled);
-      const twoFactorVerified = (session.user as any).twoFactorVerified;
+    if (status === 'authenticated' && sessionUser) {
+      const twoFactorEnabled = Boolean(sessionUser.twoFactorEnabled);
+      const twoFactorVerified = sessionUser.twoFactorVerified;
       if (twoFactorEnabled && twoFactorVerified === false) {
         router.replace('/verify-2fa');
         return;
       }
     }
-    if (status === 'authenticated' && session?.user && !(session.user as any).companyId) {
+    if (status === 'authenticated' && sessionUser && !sessionUser.companyId) {
       router.replace('/onboarding');
       return;
     }
-    if (status === 'authenticated' && session?.user && (session.user as any).companyId) {
+    if (status === 'authenticated' && sessionUser?.companyId) {
       if (pathname.startsWith('/setup') || pathname.startsWith('/billing') || pathname.startsWith('/settings') || pathname.startsWith('/admin')) {
         return;
       }
@@ -264,7 +300,7 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
         cancelled = true;
       };
     }
-  }, [status, session, router, pathname]);
+  }, [status, sessionUser, router, pathname]);
 
   if (status === 'loading') {
     return (
@@ -280,14 +316,14 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
 
   if (
     status === 'authenticated' &&
-    session?.user &&
-    Boolean((session.user as any).twoFactorEnabled) &&
-    (session.user as any).twoFactorVerified === false
+    sessionUser &&
+    Boolean(sessionUser.twoFactorEnabled) &&
+    sessionUser.twoFactorVerified === false
   ) {
     return null;
   }
 
-  if (status === 'authenticated' && session?.user && !(session.user as any).companyId) {
+  if (status === 'authenticated' && sessionUser && !sessionUser.companyId) {
     return null;
   }
 

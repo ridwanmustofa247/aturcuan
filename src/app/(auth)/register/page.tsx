@@ -3,8 +3,7 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import ThemeToggle from '@/components/ThemeToggle';
-import BrandLogo from '@/components/BrandLogo';
+import AuthShell from '@/components/AuthShell';
 import GoogleSignInButton from '@/components/GoogleSignInButton';
 import { getPasswordPolicyError, getPasswordStrength, PASSWORD_MIN_LENGTH } from '@/lib/password-policy';
 
@@ -86,209 +85,200 @@ export default function RegisterPage() {
   };
 
   return (
-    <div className="auth-page">
-      <div className="auth-theme-toggle">
-        <ThemeToggle compact />
-      </div>
-      <div className="auth-card glass-card-static">
-        <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '24px' }}>
-          <BrandLogo size={48} />
+    <AuthShell
+      title="Daftar AturCuan"
+      subtitle="Buat akun dan mulai kelola keuangan usaha atau pribadi"
+    >
+      {error && (
+        <div className="alert alert-danger" style={{ marginBottom: '20px' }}>
+          {error}
+        </div>
+      )}
+
+      <GoogleSignInButton label="Daftar dengan Google" />
+
+      <div className="auth-divider">atau daftar dengan email</div>
+
+      <form className="auth-form" onSubmit={handleSubmit}>
+        <div className="form-group">
+          <label className="form-label" htmlFor="name">
+            Nama Lengkap
+          </label>
+          <input
+            id="name"
+            type="text"
+            className="form-input"
+            value={formData.name}
+            onChange={handleChange}
+            placeholder="Budi Santoso"
+            required
+          />
         </div>
 
-        <h1>Daftar AturCuan</h1>
-        <p className="auth-subtitle">Buat akun dan mulai kelola keuangan Anda</p>
+        <div className="form-group">
+          <label className="form-label" htmlFor="email">
+            Email
+          </label>
+          <input
+            id="email"
+            type="email"
+            className="form-input"
+            value={formData.email}
+            onChange={handleChange}
+            placeholder="nama@email.com"
+            required
+          />
+        </div>
 
-        {error && (
-          <div className="alert alert-danger" style={{ marginBottom: '20px' }}>
-            {error}
-          </div>
-        )}
-
-        <GoogleSignInButton label="Daftar dengan Google" />
-
-        <div className="auth-divider">atau daftar dengan email</div>
-
-        <form className="auth-form" onSubmit={handleSubmit}>
-          <div className="form-group">
-            <label className="form-label" htmlFor="name">
-              Nama Lengkap
-            </label>
-            <input
-              id="name"
-              type="text"
-              className="form-input"
-              value={formData.name}
-              onChange={handleChange}
-              placeholder="Budi Santoso"
-              required
-            />
-          </div>
-
-          <div className="form-group">
-            <label className="form-label" htmlFor="email">
-              Email
-            </label>
-            <input
-              id="email"
-              type="email"
-              className="form-input"
-              value={formData.email}
-              onChange={handleChange}
-              placeholder="nama@email.com"
-              required
-            />
-          </div>
-
-          <div className="form-group">
-            <label className="form-label" htmlFor="password">
-              Password
-            </label>
-            <input
-              id="password"
-              type="password"
-              className="form-input"
-              value={formData.password}
-              onChange={handleChange}
-              placeholder="Min. 8 karakter"
-              minLength={8}
-              required
-              autoComplete="new-password"
-            />
-            {passwordStrength && (
-              <div style={{ marginTop: 8 }}>
+        <div className="form-group">
+          <label className="form-label" htmlFor="password">
+            Password
+          </label>
+          <input
+            id="password"
+            type="password"
+            className="form-input"
+            value={formData.password}
+            onChange={handleChange}
+            placeholder="Min. 8 karakter"
+            minLength={8}
+            required
+            autoComplete="new-password"
+          />
+          {passwordStrength && (
+            <div style={{ marginTop: 8 }}>
+              <div
+                style={{
+                  height: 6,
+                  borderRadius: 999,
+                  background: 'var(--border)',
+                  overflow: 'hidden',
+                }}
+                aria-hidden
+              >
                 <div
                   style={{
-                    height: 6,
+                    height: '100%',
+                    width: STRENGTH_META[passwordStrength.level].width,
+                    background: STRENGTH_META[passwordStrength.level].color,
                     borderRadius: 999,
-                    background: 'var(--border)',
-                    overflow: 'hidden',
+                    transition: 'width 0.2s ease, background 0.2s ease',
                   }}
-                  aria-hidden
-                >
-                  <div
-                    style={{
-                      height: '100%',
-                      width: STRENGTH_META[passwordStrength.level].width,
-                      background: STRENGTH_META[passwordStrength.level].color,
-                      borderRadius: 999,
-                      transition: 'width 0.2s ease, background 0.2s ease',
-                    }}
-                  />
-                </div>
-                <div
+                />
+              </div>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  marginTop: 6,
+                  gap: 8,
+                }}
+              >
+                <span
                   style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    marginTop: 6,
-                    gap: 8,
+                    fontSize: '0.75rem',
+                    fontWeight: 600,
+                    color: STRENGTH_META[passwordStrength.level].color,
                   }}
                 >
-                  <span
+                  Kekuatan: {passwordStrength.label}
+                </span>
+                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
+                  Lemah · Medium · Kuat
+                </span>
+              </div>
+              <ul
+                style={{
+                  listStyle: 'none',
+                  margin: '10px 0 0',
+                  padding: 0,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 4,
+                }}
+              >
+                {(
+                  [
+                    { key: 'minLength', label: `Minimal ${PASSWORD_MIN_LENGTH} karakter`, ok: passwordStrength.checks.minLength },
+                    { key: 'uppercase', label: 'Huruf kapital (A–Z)', ok: passwordStrength.checks.uppercase },
+                    { key: 'number', label: 'Angka (0–9)', ok: passwordStrength.checks.number },
+                    { key: 'special', label: 'Karakter khusus (!@#$%)', ok: passwordStrength.checks.special },
+                  ] as const
+                ).map((item) => (
+                  <li
+                    key={item.key}
                     style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 8,
                       fontSize: '0.75rem',
-                      fontWeight: 600,
-                      color: STRENGTH_META[passwordStrength.level].color,
+                      color: item.ok ? 'var(--emerald)' : 'var(--text-muted)',
+                      transition: 'color 0.15s ease',
                     }}
                   >
-                    Kekuatan: {passwordStrength.label}
-                  </span>
-                  <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                    Lemah · Medium · Kuat
-                  </span>
-                </div>
-                <ul
-                  style={{
-                    listStyle: 'none',
-                    margin: '10px 0 0',
-                    padding: 0,
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 4,
-                  }}
-                >
-                  {(
-                    [
-                      { key: 'minLength', label: `Minimal ${PASSWORD_MIN_LENGTH} karakter`, ok: passwordStrength.checks.minLength },
-                      { key: 'uppercase', label: 'Huruf kapital (A–Z)', ok: passwordStrength.checks.uppercase },
-                      { key: 'number', label: 'Angka (0–9)', ok: passwordStrength.checks.number },
-                      { key: 'special', label: 'Karakter khusus (!@#$%)', ok: passwordStrength.checks.special },
-                    ] as const
-                  ).map((item) => (
-                    <li
-                      key={item.key}
+                    <span
+                      aria-hidden
                       style={{
-                        display: 'flex',
+                        width: 14,
+                        height: 14,
+                        borderRadius: '50%',
+                        flexShrink: 0,
+                        display: 'inline-flex',
                         alignItems: 'center',
-                        gap: 8,
-                        fontSize: '0.75rem',
+                        justifyContent: 'center',
+                        fontSize: 10,
+                        fontWeight: 700,
+                        lineHeight: 1,
+                        border: `1.5px solid ${item.ok ? 'var(--emerald)' : 'var(--border)'}`,
+                        background: item.ok ? 'color-mix(in srgb, var(--emerald) 18%, transparent)' : 'transparent',
                         color: item.ok ? 'var(--emerald)' : 'var(--text-muted)',
-                        transition: 'color 0.15s ease',
+                        transition: 'all 0.15s ease',
                       }}
                     >
-                      <span
-                        aria-hidden
-                        style={{
-                          width: 14,
-                          height: 14,
-                          borderRadius: '50%',
-                          flexShrink: 0,
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          fontSize: 10,
-                          fontWeight: 700,
-                          lineHeight: 1,
-                          border: `1.5px solid ${item.ok ? 'var(--emerald)' : 'var(--border)'}`,
-                          background: item.ok ? 'color-mix(in srgb, var(--emerald) 18%, transparent)' : 'transparent',
-                          color: item.ok ? 'var(--emerald)' : 'var(--text-muted)',
-                          transition: 'all 0.15s ease',
-                        }}
-                      >
-                        {item.ok ? '✓' : ''}
-                      </span>
-                      {item.label}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: 6, marginBottom: 0 }}>
-              Lengkapi semua indikator di atas agar password valid.
-            </p>
-          </div>
-
-          <div className="form-group">
-            <label className="form-label" htmlFor="confirmPassword">
-              Konfirmasi Password
-            </label>
-            <input
-              id="confirmPassword"
-              type="password"
-              className="form-input"
-              value={formData.confirmPassword}
-              onChange={handleChange}
-              placeholder="Ulangi password"
-              minLength={8}
-              required
-              autoComplete="new-password"
-            />
-          </div>
-
-          <button
-            type="submit"
-            className="btn btn-primary"
-            style={{ width: '100%', marginTop: '8px' }}
-            disabled={isLoading}
-          >
-            {isLoading ? 'Memproses...' : 'Daftar Sekarang'}
-          </button>
-        </form>
-
-        <div className="auth-footer">
-          Sudah punya akun? <Link href="/login">Masuk</Link>
+                      {item.ok ? '✓' : ''}
+                    </span>
+                    {item.label}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: 6, marginBottom: 0 }}>
+            Lengkapi semua indikator di atas agar password valid.
+          </p>
         </div>
+
+        <div className="form-group">
+          <label className="form-label" htmlFor="confirmPassword">
+            Konfirmasi Password
+          </label>
+          <input
+            id="confirmPassword"
+            type="password"
+            className="form-input"
+            value={formData.confirmPassword}
+            onChange={handleChange}
+            placeholder="Ulangi password"
+            minLength={8}
+            required
+            autoComplete="new-password"
+          />
+        </div>
+
+        <button
+          type="submit"
+          className="btn btn-primary"
+          style={{ width: '100%', marginTop: '8px' }}
+          disabled={isLoading}
+        >
+          {isLoading ? 'Memproses...' : 'Daftar Sekarang'}
+        </button>
+      </form>
+
+      <div className="auth-footer">
+        Sudah punya akun? <Link href="/login">Masuk</Link>
       </div>
-    </div>
+    </AuthShell>
   );
 }
