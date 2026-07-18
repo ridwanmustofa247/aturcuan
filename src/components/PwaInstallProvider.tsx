@@ -74,6 +74,12 @@ export default function PwaInstallProvider({ children }: { children: ReactNode }
       return;
     }
 
+    if (platform === 'ios-chrome') {
+      setMode('ios-chrome');
+      if (!isDismissedRecently()) setPromptVisible(true);
+      return;
+    }
+
     if (platform === 'macos-safari') {
       setMode('macos-safari');
       if (!isDismissedRecently()) setPromptVisible(true);

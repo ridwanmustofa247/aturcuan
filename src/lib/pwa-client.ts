@@ -19,16 +19,21 @@ export function isDesktopViewport() {
   return window.matchMedia('(min-width: 900px)').matches;
 }
 
-export function getPwaPlatform(): 'ios' | 'android' | 'macos-safari' | 'desktop' | 'other' {
+export type PwaPlatform = 'ios' | 'ios-chrome' | 'android' | 'macos-safari' | 'desktop' | 'other';
+
+export function getPwaPlatform(): PwaPlatform {
   if (typeof navigator === 'undefined') return 'other';
 
   const ua = navigator.userAgent;
   const isIosDevice =
     /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  const isSafari = /Safari/.test(ua) && !/CriOS|FxiOS|EdgiOS|OPiOS|Chrome|Chromium|Android|Edg\//.test(ua);
+  const isIosAltBrowser = /CriOS|FxiOS|EdgiOS|OPiOS|Chrome|Chromium|Edg\//.test(ua);
+  const isSafari = /Safari/.test(ua) && !isIosAltBrowser && !/Android/i.test(ua);
   const isAndroid = /Android/i.test(ua);
   const isMac = /Macintosh|Mac OS X/i.test(ua);
 
+  // Chrome/Firefox/Edge on iOS use WebKit and do not support beforeinstallprompt.
+  if (isIosDevice && isIosAltBrowser) return 'ios-chrome';
   if (isIosDevice && isSafari) return 'ios';
   if (isAndroid) return 'android';
   if (isMac && isSafari) return 'macos-safari';

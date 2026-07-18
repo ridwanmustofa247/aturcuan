@@ -28,6 +28,13 @@ export default function PwaInstallPrompt() {
         <strong>Add to Home Screen</strong>.
       </p>
     );
+  } else if (mode === 'ios-chrome') {
+    description = (
+      <p>
+        Chrome di iPhone tidak mendukung tombol install otomatis. Buka situs ini di <strong>Safari</strong>, lalu ketuk{' '}
+        <Share size={14} className="pwa-install-inline-icon" aria-hidden /> Share → <strong>Add to Home Screen</strong>.
+      </p>
+    );
   } else if (mode === 'macos-safari') {
     description = (
       <p>

@@ -1,1 +1,6 @@
-export type PwaInstallMode = 'chromium' | 'ios' | 'macos-safari' | 'desktop-guide';
+export type PwaInstallMode =
+  | 'chromium'
+  | 'ios'
+  | 'ios-chrome'
+  | 'macos-safari'
+  | 'desktop-guide';

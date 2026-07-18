@@ -19,7 +19,12 @@ export default function PwaInstallButton({
 
   const { canPromptInstall, isDesktop, installing, install, showPrompt, mode } = pwa;
   const useful =
-    canPromptInstall || mode === 'macos-safari' || mode === 'desktop-guide' || mode === 'ios' || isDesktop;
+    canPromptInstall ||
+    mode === 'macos-safari' ||
+    mode === 'desktop-guide' ||
+    mode === 'ios' ||
+    mode === 'ios-chrome' ||
+    isDesktop;
   if (!useful) return null;
 
   const label = compact ? 'Install' : isDesktop ? 'Install App' : 'Install App';
