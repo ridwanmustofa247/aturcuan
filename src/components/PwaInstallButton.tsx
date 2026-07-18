@@ -15,7 +15,8 @@ export default function PwaInstallButton({
   onNavigate,
 }: PwaInstallButtonProps) {
   const pwa = usePwaInstallOptional();
-  if (!pwa || pwa.isInstalled) return null;
+  // Banner/button only for logged-in users (provider gates canPromptInstall + promptVisible).
+  if (!pwa || pwa.isInstalled || !pwa.mode) return null;
 
   const { canPromptInstall, isDesktop, installing, install, showPrompt, mode } = pwa;
   const useful =

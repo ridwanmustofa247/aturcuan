@@ -60,3 +60,26 @@ export function dismissPwaPrompt() {
     /* ignore */
   }
 }
+
+/** Public/auth pages where the install banner must never appear. */
+const PWA_BANNER_BLOCKED_PREFIXES = [
+  '/login',
+  '/register',
+  '/forgot-password',
+  '/verify-email',
+  '/verify-2fa',
+  '/onboarding',
+  '/contact',
+] as const;
+
+/**
+ * Banner only after the user is inside the app shell.
+ * Landing (`/`) and auth pages are excluded even if a session cookie still exists.
+ */
+export function isPwaBannerRoute(pathname: string | null | undefined) {
+  if (!pathname) return false;
+  if (pathname === '/') return false;
+  return !PWA_BANNER_BLOCKED_PREFIXES.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+  );
+}
