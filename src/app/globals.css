@@ -69,6 +69,173 @@
   --sidebar-collapsed-width: 76px;
 }
 
+/* Invoice editor items */
+.invoice-items-section {
+  padding: 20px;
+  margin-bottom: 16px;
+}
+
+.invoice-items-heading,
+.invoice-item-card-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.invoice-items-heading {
+  margin-bottom: 16px;
+}
+
+.invoice-items-heading h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.invoice-items-heading p {
+  margin: 4px 0 0;
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+}
+
+.invoice-items-list {
+  display: grid;
+  gap: 12px;
+}
+
+.invoice-item-card {
+  overflow: hidden;
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--bg-secondary) 62%, transparent);
+}
+
+.invoice-item-card-heading {
+  min-height: 52px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border-color);
+  background: color-mix(in srgb, var(--bg-tertiary) 65%, transparent);
+}
+
+.invoice-item-card-heading > span {
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.invoice-item-total {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.invoice-item-total small {
+  color: var(--text-secondary);
+}
+
+.invoice-item-total strong {
+  color: var(--primary);
+  font-size: 1rem;
+}
+
+.invoice-item-content {
+  display: grid;
+  grid-template-columns: minmax(220px, 0.9fr) minmax(440px, 1.6fr);
+  gap: 16px;
+  padding: 14px;
+}
+
+.invoice-item-details {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+}
+
+.invoice-item-details .form-label {
+  margin-bottom: 0;
+}
+
+.invoice-item-values {
+  display: grid;
+  grid-template-columns: 0.7fr 0.8fr 1.15fr 1fr 0.75fr;
+  gap: 10px;
+  align-items: end;
+}
+
+.invoice-item-values .form-group {
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+.invoice-discount-control {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 58px;
+}
+
+.invoice-discount-control > :first-child {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.invoice-discount-control > select {
+  padding-inline: 9px;
+  border-left: 0;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  font-weight: 700;
+}
+
+@media (max-width: 900px) {
+  .invoice-item-content {
+    grid-template-columns: 1fr;
+  }
+
+  .invoice-item-values {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 520px) {
+  .invoice-items-section {
+    padding: 14px;
+  }
+
+  .invoice-items-heading {
+    align-items: flex-start;
+  }
+
+  .invoice-items-heading p {
+    display: none;
+  }
+
+  .invoice-items-heading .btn {
+    padding-inline: 10px;
+  }
+
+  .invoice-item-card-heading {
+    padding-inline: 10px;
+  }
+
+  .invoice-item-total small {
+    display: none;
+  }
+
+  .invoice-item-content {
+    padding: 10px;
+  }
+
+  .invoice-item-values {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .invoice-item-values .form-group:nth-child(3) {
+    grid-column: 1 / -1;
+  }
+}
+
 [data-theme='dark'] {
   --bg-primary: #06060b;
   --bg-secondary: #0f0f18;
@@ -2151,6 +2318,7 @@ select option:checked {
 .sidebar {
   width: var(--sidebar-width);
   height: 100vh;
+  height: 100dvh;
   position: fixed;
   left: 0;
   top: 0;
@@ -2403,6 +2571,7 @@ select option:checked {
 
 .sidebar-footer {
   padding: var(--space-4);
+  padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom));
   border-top: 1px solid var(--border);
   transition: padding var(--sidebar-duration) var(--sidebar-ease);
 }
@@ -5323,7 +5492,16 @@ select option:checked {
   .sidebar,
   .dashboard-shell.sidebar-collapsed .sidebar {
     width: var(--sidebar-width);
+    height: 100vh;
+    height: 100dvh;
+    max-height: 100dvh;
     transform: translateX(-100%);
+  }
+
+  .sidebar-footer,
+  .dashboard-shell.sidebar-collapsed .sidebar-footer {
+    flex-shrink: 0;
+    padding-bottom: calc(0.75rem + env(safe-area-inset-bottom));
   }
 
   .sidebar.open,
@@ -8266,6 +8444,7 @@ select option:checked {
 
 .sidebar-footer {
   padding: 0.75rem;
+  padding-bottom: calc(0.75rem + env(safe-area-inset-bottom));
 }
 
 .sidebar-user {

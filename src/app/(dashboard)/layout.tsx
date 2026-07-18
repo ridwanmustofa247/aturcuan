@@ -100,7 +100,7 @@ function DashboardSidebar({
         { name: 'Pemasukan', path: '/income', icon: TrendingUp },
         { name: 'Pengeluaran', path: '/expenses', icon: TrendingDown },
         {
-          name: 'Invoice',
+          name: 'Invoice & Penjualan',
           path: '/invoices',
           icon: FileText,
           badge: canUseInvoicing ? undefined : 'Pro',
