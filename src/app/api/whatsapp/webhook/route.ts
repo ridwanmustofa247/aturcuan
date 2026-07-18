@@ -5,6 +5,12 @@ import {
   verifyWhatsAppSignature,
 } from '@/lib/whatsapp/client';
 import { handleIncomingWhatsAppMessage } from '@/lib/whatsapp/bot';
+import { checkRateLimit } from '@/lib/rate-limit';
+import {
+  claimWhatsAppMessage,
+  completeWhatsAppMessage,
+  failWhatsAppMessage,
+} from '@/lib/whatsapp/security';
 
 export const runtime = 'nodejs';
 
@@ -50,10 +56,28 @@ export async function POST(req: Request) {
     console.log('[whatsapp] webhook POST, messages:', messages.length);
 
     for (const msg of messages) {
+      const rateLimit = checkRateLimit(msg.from, {
+        name: 'whatsapp-inbound',
+        limit: 60,
+        windowMs: 60_000,
+      });
+      if (!rateLimit.ok) {
+        console.warn('[whatsapp] inbound rate limited', msg.from.slice(0, 6) + '…');
+        continue;
+      }
+
+      const claimed = await claimWhatsAppMessage(msg.messageId, msg.from);
+      if (!claimed) {
+        console.log('[whatsapp] duplicate ignored', msg.messageId);
+        continue;
+      }
+
       try {
         console.log('[whatsapp] inbound from', msg.from, 'len', msg.text.length);
-        await handleIncomingWhatsAppMessage(msg.from, msg.text);
+        await handleIncomingWhatsAppMessage(msg.from, msg.text, msg.messageId);
+        await completeWhatsAppMessage(msg.messageId);
       } catch (err) {
+        await failWhatsAppMessage(msg.messageId, err);
         console.error('[whatsapp] message handler error', err);
       }
     }

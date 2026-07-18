@@ -13,6 +13,15 @@ import { useGuardedFetch } from '@/components/TwoFactorSensitiveProvider';
 
 type SettingsTab = 'profil' | 'perusahaan' | 'keamanan' | 'kategori' | 'anggota' | 'whatsapp';
 
+type WhatsAppLink = {
+  id: string;
+  phoneE164: string | null;
+  status: 'ACTIVE' | 'PENDING';
+  hasPendingCode?: boolean;
+  pairingExpiresAt: string | null;
+  verifiedAt: string | null;
+};
+
 function parseSettingsTab(value: string | null): SettingsTab | null {
   if (value === 'akun') return 'profil';
   if (
@@ -99,6 +108,11 @@ export default function SettingsPage() {
     canInvite: boolean;
   } | null>(null);
   const [inviteBusy, setInviteBusy] = useState(false);
+  const [whatsAppConfigured, setWhatsAppConfigured] = useState(false);
+  const [whatsAppLink, setWhatsAppLink] = useState<WhatsAppLink | null>(null);
+  const [whatsAppPhone, setWhatsAppPhone] = useState('');
+  const [whatsAppOtp, setWhatsAppOtp] = useState('');
+  const [whatsAppBusy, setWhatsAppBusy] = useState(false);
 
   // Modals state
   const [isCatModalOpen, setIsCatModalOpen] = useState(false);
@@ -232,6 +246,20 @@ export default function SettingsPage() {
     if (avatarInputRef.current) avatarInputRef.current.value = '';
   };
 
+  const fetchWhatsAppData = async () => {
+    const res = await fetch('/api/whatsapp/link');
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || 'Gagal memuat status WhatsApp');
+    }
+
+    setWhatsAppConfigured(Boolean(data.configured));
+    setWhatsAppLink(data.link || null);
+    if (data.link?.phoneE164) {
+      setWhatsAppPhone(data.link.phoneE164);
+    }
+  };
+
   const fetchData = async () => {
     setIsLoading(true);
     try {
@@ -270,7 +298,7 @@ export default function SettingsPage() {
           );
         }
       } else if (activeTab === 'whatsapp') {
-        // Coming soon — skip API
+        await fetchWhatsAppData();
       }
     } catch (error) {
       console.error('Error fetching data:', error);
@@ -707,6 +735,98 @@ export default function SettingsPage() {
     }
   };
 
+  const handleStartWhatsAppPairing = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setWhatsAppBusy(true);
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/whatsapp/link', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: whatsAppPhone }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showFeedback('error', data.error || 'Gagal mengirim kode WhatsApp');
+        if (data.link) setWhatsAppLink(data.link);
+        return;
+      }
+
+      setWhatsAppLink(data.link || null);
+      setWhatsAppOtp('');
+      showFeedback('success', data.hint || 'Kode OTP telah dikirim ke WhatsApp Anda.');
+    } catch {
+      showFeedback('error', 'Gagal mengirim kode WhatsApp');
+    } finally {
+      setWhatsAppBusy(false);
+    }
+  };
+
+  const handleVerifyWhatsAppOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setWhatsAppBusy(true);
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/whatsapp/link', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: whatsAppOtp.trim() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showFeedback('error', data.error || 'Kode OTP tidak valid');
+        return;
+      }
+
+      setWhatsAppLink(data.link || null);
+      setWhatsAppOtp('');
+      showFeedback('success', data.message || 'WhatsApp berhasil terhubung');
+    } catch {
+      showFeedback('error', 'Gagal memverifikasi kode OTP');
+    } finally {
+      setWhatsAppBusy(false);
+    }
+  };
+
+  const handleRefreshWhatsApp = async () => {
+    setWhatsAppBusy(true);
+    setFeedback(null);
+    try {
+      await fetchWhatsAppData();
+    } catch (error) {
+      showFeedback(
+        'error',
+        error instanceof Error ? error.message : 'Gagal memuat status WhatsApp'
+      );
+    } finally {
+      setWhatsAppBusy(false);
+    }
+  };
+
+  const handleUnlinkWhatsApp = async () => {
+    if (!window.confirm('Putuskan nomor WhatsApp dari workspace ini?')) return;
+
+    setWhatsAppBusy(true);
+    setFeedback(null);
+    try {
+      const res = await guardedFetch('/api/whatsapp/link', { method: 'DELETE' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showFeedback('error', data.error || 'Gagal memutuskan WhatsApp');
+        return;
+      }
+
+      setWhatsAppLink(null);
+      setWhatsAppPhone('');
+      setWhatsAppOtp('');
+      showFeedback('success', 'Nomor WhatsApp berhasil diputuskan');
+    } catch {
+      showFeedback('error', 'Gagal memutuskan WhatsApp');
+    } finally {
+      setWhatsAppBusy(false);
+    }
+  };
+
   return (
     <div className="settings-page">
       <div className="page-header">
@@ -796,7 +916,7 @@ export default function SettingsPage() {
                       ? 'Kelola kategori pemasukan dan pengeluaran'
                       : activeTab === 'anggota'
                         ? 'Undang dan kelola anggota workspace'
-                        : 'Segera hadir'}
+                        : 'Hubungkan chatbot untuk mencatat transaksi dari WhatsApp'}
             </p>
           </div>
 
@@ -1524,33 +1644,219 @@ export default function SettingsPage() {
             </tbody>
           </table>
         </div>
+      ) : activeTab === 'whatsapp' ? (
+        <div className="glass-card-static settings-panel">
+          <div className="settings-panel-header">
+            <div>
+              <h3>Chatbot WhatsApp</h3>
+              <p className="settings-panel-desc">
+                Catat pemasukan dan pengeluaran, konfirmasi transaksi, serta lihat ringkasan bulanan dari chat.
+              </p>
+            </div>
+            <span
+              className={`badge badge-${whatsAppLink?.status === 'ACTIVE' ? 'emerald' : 'amber'}`}
+            >
+              {whatsAppLink?.status === 'ACTIVE'
+                ? 'Terhubung'
+                : whatsAppLink?.status === 'PENDING'
+                  ? 'Menunggu pairing'
+                  : 'Belum terhubung'}
+            </span>
+          </div>
+
+          {!whatsAppConfigured && (
+            <div className="alert alert-warning" style={{ marginBottom: 18 }}>
+              <AlertTriangle size={18} />
+              <span>
+                WhatsApp Cloud API belum dikonfigurasi di server. Admin perlu mengisi token dan ID nomor
+                WhatsApp agar chatbot dapat mengirim balasan.
+              </span>
+            </div>
+          )}
+
+          {whatsAppLink?.status === 'ACTIVE' ? (
+            <div style={{ display: 'grid', gap: 18 }}>
+              <div
+                style={{
+                  display: 'flex',
+                  gap: 14,
+                  alignItems: 'center',
+                  padding: 16,
+                  border: '1px solid var(--border)',
+                  borderRadius: 'var(--radius-md)',
+                  background: 'var(--surface)',
+                }}
+              >
+                <div className="empty-state-icon" style={{ flexShrink: 0 }}>
+                  <MessageCircle size={24} />
+                </div>
+                <div>
+                  <strong>{whatsAppLink.phoneE164}</strong>
+                  <p className="settings-panel-desc" style={{ marginTop: 4 }}>
+                    Nomor ini aktif untuk workspace saat ini
+                    {whatsAppLink.verifiedAt
+                      ? ` sejak ${new Date(whatsAppLink.verifiedAt).toLocaleString('id-ID')}`
+                      : ''}
+                    .
+                  </p>
+                </div>
+              </div>
+
+              <div>
+                <p className="form-label">Contoh pesan ke chatbot</p>
+                <div
+                  style={{
+                    padding: 14,
+                    borderRadius: 'var(--radius-sm)',
+                    background: 'var(--bg-secondary)',
+                    color: 'var(--text-secondary)',
+                    lineHeight: 1.8,
+                  }}
+                >
+                  “beli bensin 75rb” · “jual kopi 50 ribu” · “ringkas”
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={handleRefreshWhatsApp}
+                  disabled={whatsAppBusy}
+                >
+                  {whatsAppBusy ? 'Memuat...' : 'Perbarui status'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  onClick={handleUnlinkWhatsApp}
+                  disabled={whatsAppBusy}
+                >
+                  Putuskan WhatsApp
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div style={{ display: 'grid', gap: 18 }}>
+              <form onSubmit={handleStartWhatsAppPairing} className="auth-form">
+                <div className="form-group">
+                  <label className="form-label" htmlFor="settings-whatsapp-phone">
+                    Nomor WhatsApp
+                  </label>
+                  <input
+                    id="settings-whatsapp-phone"
+                    className="form-input"
+                    type="tel"
+                    inputMode="tel"
+                    placeholder="Contoh: 081234567890"
+                    value={whatsAppPhone}
+                    onChange={(e) => setWhatsAppPhone(e.target.value)}
+                    required
+                  />
+                  <p
+                    style={{
+                      margin: '6px 0 0',
+                      color: 'var(--text-muted)',
+                      fontSize: '0.78rem',
+                    }}
+                  >
+                    Kode OTP akan dikirim ke nomor ini. Masukkan kode di bawah untuk menyelesaikan
+                    pairing.
+                  </p>
+                </div>
+
+                <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                  <button type="submit" className="btn btn-primary" disabled={whatsAppBusy}>
+                    {whatsAppBusy
+                      ? 'Mengirim...'
+                      : whatsAppLink?.status === 'PENDING'
+                        ? 'Kirim ulang kode'
+                        : 'Kirim kode OTP'}
+                  </button>
+                  {whatsAppLink?.status === 'PENDING' && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      onClick={handleRefreshWhatsApp}
+                      disabled={whatsAppBusy}
+                    >
+                      Perbarui status
+                    </button>
+                  )}
+                </div>
+              </form>
+
+              {whatsAppLink?.status === 'PENDING' && (
+                <form onSubmit={handleVerifyWhatsAppOtp} className="auth-form">
+                  <div
+                    style={{
+                      padding: 18,
+                      border: '1px solid var(--amber)',
+                      borderRadius: 'var(--radius-md)',
+                      background: 'var(--amber-bg)',
+                      display: 'grid',
+                      gap: 14,
+                    }}
+                  >
+                    <div>
+                      <p style={{ margin: '0 0 6px', color: 'var(--text-secondary)' }}>
+                        Masukkan kode 6 digit yang dikirim ke WhatsApp
+                        {whatsAppLink.phoneE164 ? ` (${whatsAppLink.phoneE164})` : ''}.
+                      </p>
+                      <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: '0.78rem' }}>
+                        Kode berlaku sampai{' '}
+                        {whatsAppLink.pairingExpiresAt
+                          ? new Date(whatsAppLink.pairingExpiresAt).toLocaleString('id-ID')
+                          : '15 menit setelah dikirim'}
+                        .
+                      </p>
+                    </div>
+                    <div className="form-group" style={{ marginBottom: 0 }}>
+                      <label className="form-label" htmlFor="settings-whatsapp-otp">
+                        Kode OTP
+                      </label>
+                      <input
+                        id="settings-whatsapp-otp"
+                        className="form-input"
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        pattern="\d{6}"
+                        maxLength={6}
+                        placeholder="123456"
+                        value={whatsAppOtp}
+                        onChange={(e) =>
+                          setWhatsAppOtp(e.target.value.replace(/\D/g, '').slice(0, 6))
+                        }
+                        required
+                      />
+                    </div>
+                    <div>
+                      <button
+                        type="submit"
+                        className="btn btn-primary"
+                        disabled={whatsAppBusy || whatsAppOtp.length !== 6}
+                      >
+                        {whatsAppBusy ? 'Memverifikasi...' : 'Verifikasi & hubungkan'}
+                      </button>
+                    </div>
+                  </div>
+                </form>
+              )}
+            </div>
+          )}
+        </div>
       ) : (
         <div className="glass-card-static settings-panel">
-          <div
-            className="empty-state"
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              padding: '64px 28px',
-              minHeight: 260,
-            }}
-          >
-            <div className="empty-state-icon" style={{ marginBottom: 20 }}>
-              <MessageCircle size={28} />
-            </div>
+          <div className="empty-state">
             <p
               style={{
                 margin: 0,
-                maxWidth: 340,
-                lineHeight: 1.6,
-                textAlign: 'center',
                 fontSize: '0.9375rem',
                 color: 'var(--text-secondary)',
               }}
             >
-              Integrasi bot WhatsApp sedang disiapkan. Nanti Anda bisa mencatat transaksi langsung dari chat.
+              Pengaturan tidak tersedia.
             </p>
           </div>
         </div>

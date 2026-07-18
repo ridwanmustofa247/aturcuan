@@ -2,7 +2,7 @@ import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 
 /** Bump when adding models so HMR drops a stale PrismaClient. */
-const PRISMA_SCHEMA_VERSION = 12;
+const PRISMA_SCHEMA_VERSION = 13;
 
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
@@ -20,14 +20,17 @@ function createPrismaClient() {
 
 function getPrismaClient() {
   const cached = globalForPrisma.prisma;
-  const hasDeviceSession =
-    typeof (cached as { deviceSession?: { findMany?: unknown } } | undefined)?.deviceSession
-      ?.findMany === 'function';
+  const hasWhatsAppAudit =
+    typeof (
+      cached as
+        | { whatsAppProcessedMessage?: { findMany?: unknown } }
+        | undefined
+    )?.whatsAppProcessedMessage?.findMany === 'function';
 
   if (
     cached &&
     globalForPrisma.prismaSchemaVersion === PRISMA_SCHEMA_VERSION &&
-    hasDeviceSession
+    hasWhatsAppAudit
   ) {
     return cached;
   }

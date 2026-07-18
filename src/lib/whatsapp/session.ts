@@ -27,7 +27,7 @@ export async function getOrCreateSession(phoneE164: string) {
 
 export async function setSessionDraft(
   phoneE164: string,
-  state: 'IDLE' | 'AWAITING_CONFIRM' | 'AWAITING_CLARIFY',
+  state: 'IDLE' | 'AWAITING_CONFIRM' | 'AWAITING_CLARIFY' | 'AWAITING_OTP',
   draft: SessionDraft | null,
   meta?: { linkId?: string | null; companyId?: string | null }
 ) {

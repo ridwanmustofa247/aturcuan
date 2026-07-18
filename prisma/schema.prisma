@@ -40,6 +40,7 @@ model User {
   createdAt               DateTime        @default(now())
   members                 Member[]
   whatsappLinks           WhatsAppLink[]
+  whatsappActionLogs      WhatsAppActionLog[]
   deviceSessions          DeviceSession[]
 }
 
@@ -91,6 +92,7 @@ model Company {
   payrollItems              PayrollItem[]
   whatsappLinks             WhatsAppLink[]
   whatsappSessions          WhatsAppSession[]
+  whatsappActionLogs        WhatsAppActionLog[]
   customers                 Customer[]
   products                  Product[]
   invoices                  Invoice[]
@@ -162,6 +164,45 @@ model WhatsAppSession {
 
   @@unique([phoneE164])
   @@index([expiresAt])
+}
+
+/// Inbox ledger used to make Meta webhook retries idempotent.
+model WhatsAppProcessedMessage {
+  id          String    @id @default(cuid())
+  messageId   String    @unique
+  phoneE164   String?
+  status      String    @default("PROCESSING") // PROCESSING | COMPLETED | FAILED
+  attempts    Int       @default(1)
+  error       String?
+  receivedAt  DateTime  @default(now())
+  processedAt DateTime?
+  updatedAt   DateTime  @updatedAt
+
+  @@index([phoneE164, receivedAt])
+  @@index([status, updatedAt])
+}
+
+/// Immutable audit trail for commands executed through WhatsApp.
+model WhatsAppActionLog {
+  id           String   @id @default(cuid())
+  companyId    String
+  userId       String
+  phoneE164    String
+  messageId    String?
+  intent       String
+  resourceType String
+  resourceId   String?
+  action       String
+  payloadHash  String?
+  result       String
+  detail       String?
+  createdAt    DateTime @default(now())
+  company      Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, createdAt])
+  @@index([userId, createdAt])
+  @@index([messageId])
 }
 
 model Subscription {

@@ -1,0 +1,113 @@
+import { computeAccountBalances } from '@/lib/accounts';
+import { prisma } from '@/lib/prisma';
+import { requireAccountsWritable } from '@/lib/subscription/resource-lock';
+import { formatCurrency } from '@/lib/utils';
+
+export type CreateTransferInput = {
+  companyId: string;
+  userId: string;
+  date: Date | string;
+  amount: number;
+  description?: string | null;
+  fromAccountId: string;
+  toAccountId: string;
+};
+
+export type TransferServiceResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; error: string; status: number; code?: string };
+
+export async function createAccountTransfer(
+  input: CreateTransferInput
+): Promise<TransferServiceResult<Awaited<ReturnType<typeof createTransferRecord>>>> {
+  const amount = Number(input.amount);
+  if (!input.date || !input.fromAccountId || !input.toAccountId) {
+    return { ok: false, error: 'Data transfer tidak lengkap', status: 400 };
+  }
+  if (input.fromAccountId === input.toAccountId) {
+    return { ok: false, error: 'Rekening asal dan tujuan harus berbeda', status: 400 };
+  }
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return { ok: false, error: 'Jumlah transfer harus lebih dari 0', status: 400 };
+  }
+
+  const lock = await requireAccountsWritable(input.companyId, [
+    input.fromAccountId,
+    input.toAccountId,
+  ]);
+  if (lock) {
+    return { ok: false, error: lock.message, status: 403, code: lock.code };
+  }
+
+  const [fromAccount, toAccount] = await Promise.all([
+    prisma.account.findFirst({
+      where: { id: input.fromAccountId, companyId: input.companyId },
+    }),
+    prisma.account.findFirst({
+      where: { id: input.toAccountId, companyId: input.companyId },
+    }),
+  ]);
+  if (!fromAccount || !toAccount) {
+    return { ok: false, error: 'Rekening tidak valid', status: 400 };
+  }
+
+  const balances = await computeAccountBalances(input.companyId);
+  const fromBalance = balances.find((account) => account.id === input.fromAccountId)?.balance ?? 0;
+  if (Math.round(amount) > Math.round(fromBalance)) {
+    return {
+      ok: false,
+      error: `Jumlah transfer melebihi saldo ${fromAccount.name} (${formatCurrency(fromBalance)})`,
+      status: 400,
+    };
+  }
+
+  const transfer = await createTransferRecord({
+    ...input,
+    amount,
+    description:
+      input.description?.trim() || `Transfer ${fromAccount.name} → ${toAccount.name}`,
+  });
+  return { ok: true, value: transfer };
+}
+
+async function createTransferRecord(input: CreateTransferInput & { description: string }) {
+  return prisma.accountTransfer.create({
+    data: {
+      date: new Date(input.date),
+      amount: input.amount,
+      description: input.description,
+      fromAccountId: input.fromAccountId,
+      toAccountId: input.toAccountId,
+      companyId: input.companyId,
+      createdById: input.userId,
+    },
+    include: {
+      fromAccount: { select: { id: true, name: true, color: true } },
+      toAccount: { select: { id: true, name: true, color: true } },
+    },
+  });
+}
+
+export async function deleteAccountTransfer(
+  companyId: string,
+  transferId: string
+): Promise<TransferServiceResult<{ id: string }>> {
+  const existing = await prisma.accountTransfer.findFirst({
+    where: { id: transferId, companyId },
+    select: { id: true, fromAccountId: true, toAccountId: true },
+  });
+  if (!existing) {
+    return { ok: false, error: 'Transfer tidak ditemukan', status: 404 };
+  }
+
+  const lock = await requireAccountsWritable(companyId, [
+    existing.fromAccountId,
+    existing.toAccountId,
+  ]);
+  if (lock) {
+    return { ok: false, error: lock.message, status: 403, code: lock.code };
+  }
+
+  await prisma.accountTransfer.delete({ where: { id: existing.id } });
+  return { ok: true, value: { id: existing.id } };
+}

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
-import { prisma } from '@/lib/prisma';
 import { requireSensitiveAccessForUser } from '@/lib/two-factor';
 import { requireCompanyAccess } from '@/lib/api-auth';
+import { deleteAccountTransfer } from '@/lib/transfers';
 
 export async function DELETE(
   _req: Request,
@@ -17,12 +17,12 @@ export async function DELETE(
 
     const { id } = await params;
 
-    const result = await prisma.accountTransfer.deleteMany({
-      where: { id, companyId },
-    });
-
-    if (result.count === 0) {
-      return NextResponse.json({ error: 'Transfer tidak ditemukan' }, { status: 404 });
+    const result = await deleteAccountTransfer(companyId, id);
+    if (!result.ok) {
+      return NextResponse.json(
+        { error: result.error, ...(result.code ? { code: result.code } : {}) },
+        { status: result.status }
+      );
     }
 
     return NextResponse.json({ message: 'Transfer berhasil dihapus' });
