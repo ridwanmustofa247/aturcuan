@@ -329,7 +329,7 @@ export async function prepareCoreAction(
     const insights = await computeAllocationInsights(actor.companyId);
     const index = parsed.recommendationIndex || 0;
     const item = insights.recommendations[index - 1];
-    if (!item) return { reply: `Saran nomor ${index} tidak tersedia.\n\n${formatRecommendations(insights)}` };
+    if (!item) return { reply: `Saran nomor ${index} tidak tersedia.\n\n${formatTransferRecommendations(insights)}` };
     return {
       action: { kind: 'execute_recommendation', index },
       reply: `Preview saran ${index}:\n• ${formatRp(item.amount)} ${item.fromAccountName} → ${item.toAccountName}\n\nNilai akan dihitung ulang saat konfirmasi. Balas *YA* atau *BATAL*.`,
@@ -338,7 +338,7 @@ export async function prepareCoreAction(
 
   if (parsed.intent === 'execute_all_recommendations') {
     const insights = await computeAllocationInsights(actor.companyId);
-    if (!insights.recommendations.length) return { reply: formatRecommendations(insights) };
+    if (!insights.recommendations.length) return { reply: formatTransferRecommendations(insights) };
     return {
       action: { kind: 'execute_all_recommendations' },
       reply: `Preview jalankan ${insights.recommendations.length} saran, total ${formatRp(
