@@ -75,10 +75,20 @@ export async function sendWhatsAppText(toPhoneE164: string, body: string): Promi
 
   if (!res.ok) {
     const errText = await res.text().catch(() => '');
-    console.error('[whatsapp] send failed', res.status, errText.slice(0, 400));
+    console.error(
+      '[whatsapp] send failed',
+      res.status,
+      'phoneNumberId…' + phoneNumberId.slice(-4),
+      errText.slice(0, 400)
+    );
     return false;
   }
-  console.log('[whatsapp] sent ok to', to.slice(0, 6) + '…');
+  // Last 4 of Phone Number ID — compare with Meta test vs production to see which credentials sent the reply.
+  console.log(
+    '[whatsapp] sent ok to',
+    to.slice(0, 6) + '…',
+    'via phoneNumberId…' + phoneNumberId.slice(-4)
+  );
   return true;
 }
 

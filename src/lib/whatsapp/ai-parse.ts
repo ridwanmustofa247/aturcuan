@@ -105,6 +105,7 @@ Rules:
 - No / batal / cancel → intent cancel.
 - "saldo" → account_balances; "ringkas"/"laporan bulan ini" → summary.
 - "transaksi terakhir" → recent_transactions.
+- For create_transaction, extract account when user names a rekening: "ke BCA", "dari Kas", "rekening Mandiri", "di BCA". Put the name in "account"; strip it from description.
 - Transfer antar rekening: extract amount, fromAccount, and toAccount.
 - Edit/hapus transaksi or transfer requires an explicit id/reference.
 - Operational nouns: kontak and utang/piutang use debts intents; pelanggan, produk, and invoice use invoicing intents.
@@ -167,6 +168,32 @@ function operationalFields(text: string) {
   const accountMatches = [...text.matchAll(/\b(?:dari|ke|rekening)\s+(.+?)(?=\s+(?:dari|ke|rekening|jatuh tempo|tanggal|tgl|catatan)\b|$)/gi)];
   const account = accountMatches.at(-1)?.[1]?.trim();
   return { dueDate, email, phone, account };
+}
+
+/** Rekening hint on create_transaction: "rekening BCA", "dari Kas", "ke Mandiri", "di BCA". */
+export function extractTransactionAccount(text: string): string | undefined {
+  const withoutDate = text.replace(/\s+(?:tanggal|tgl)\s+\d{4}-\d{2}-\d{2}\s*$/i, '').trim();
+  const explicit = withoutDate.match(/\b(?:rekening|akun)\s+(.+)$/i);
+  if (explicit?.[1]?.trim()) return explicit[1].trim();
+  const dari = withoutDate.match(/\bdari\s+(.+)$/i);
+  if (dari?.[1]?.trim()) return dari[1].trim();
+  const keDi = withoutDate.match(/\b(?:ke|di)\s+(.+)$/i);
+  if (keDi?.[1]?.trim()) return keDi[1].trim();
+  return undefined;
+}
+
+function stripTransactionAccount(text: string, account?: string): string {
+  let out = text.replace(/\s+(?:tanggal|tgl)\s+\d{4}-\d{2}-\d{2}\s*$/i, '').trim();
+  if (account) {
+    const escaped = account.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    out = out.replace(new RegExp(`\\b(?:rekening|akun|dari|ke|di)\\s+${escaped}\\s*$`, 'i'), '').trim();
+  } else {
+    out = out
+      .replace(/\b(?:rekening|akun)\s+.+$/i, '')
+      .replace(/\b(?:dari|ke|di)\s+.+$/i, '')
+      .trim();
+  }
+  return out;
 }
 
 export function parseInvoiceItems(text: string) {
@@ -557,6 +584,9 @@ export function heuristicParseFinanceMessage(text: string): AiParseResult | null
   const amount = parseIndonesianAmount(t);
   if (amount == null) return null;
 
+  const account = extractTransactionAccount(text);
+  const textForDesc = stripTransactionAccount(text, account);
+
   let type: 'INCOME' | 'EXPENSE' | undefined;
   if (/\b(pemasukan|masuk|jual|penjualan|terima|omzet|income)\b/i.test(t)) type = 'INCOME';
   else if (/\b(pengeluaran|keluar|beli|bayar|expense|biaya)\b/i.test(t)) type = 'EXPENSE';
@@ -566,13 +596,14 @@ export function heuristicParseFinanceMessage(text: string): AiParseResult | null
     return {
       intent: 'create_transaction',
       amount,
-      description: text.trim(),
+      account,
+      description: textForDesc.trim() || text.trim(),
       confidence: 0.4,
       clarifyQuestion: 'Ini pemasukan atau pengeluaran?',
     };
   }
 
-  const description = text
+  const description = textForDesc
     .replace(/\b(pemasukan|pengeluaran|masuk|keluar|catat|rp\.?|idr)\b/gi, '')
     .replace(/\d[\d.,]*\s*(rb|ribu|jt|juta|k|rp)?/gi, '')
     .replace(/\s+/g, ' ')
@@ -582,9 +613,10 @@ export function heuristicParseFinanceMessage(text: string): AiParseResult | null
     intent: 'create_transaction',
     type,
     amount,
+    account,
     description,
     categoryHint: description,
-    confidence: 0.75,
+    confidence: account ? 0.85 : 0.75,
   };
 }
 

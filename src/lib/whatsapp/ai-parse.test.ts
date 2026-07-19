@@ -24,6 +24,28 @@ describe('WhatsApp deterministic finance parser', () => {
     });
   });
 
+  it('parses create_transaction with target account', () => {
+    expect(heuristicParseFinanceMessage('jual kopi 50rb ke BCA')).toMatchObject({
+      intent: 'create_transaction',
+      type: 'INCOME',
+      amount: 50_000,
+      account: 'BCA',
+      description: expect.stringMatching(/kopi/i),
+    });
+    expect(heuristicParseFinanceMessage('beli bensin 75rb dari Kas')).toMatchObject({
+      intent: 'create_transaction',
+      type: 'EXPENSE',
+      amount: 75_000,
+      account: 'Kas',
+    });
+    expect(heuristicParseFinanceMessage('pemasukan 100rb rekening Mandiri')).toMatchObject({
+      intent: 'create_transaction',
+      type: 'INCOME',
+      amount: 100_000,
+      account: 'Mandiri',
+    });
+  });
+
   it.each([
     ['saldo', 'account_balances'],
     ['transaksi terakhir', 'recent_transactions'],

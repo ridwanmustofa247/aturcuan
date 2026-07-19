@@ -143,13 +143,15 @@ export async function handleReadCommand(
   }
 
   if (parsed.intent === 'transfer_recommendations') {
-    return formatRecommendations(await computeAllocationInsights(actor.companyId));
+    return formatTransferRecommendations(await computeAllocationInsights(actor.companyId));
   }
 
   return null;
 }
 
-function formatRecommendations(insights: Awaited<ReturnType<typeof computeAllocationInsights>>) {
+export function formatTransferRecommendations(
+  insights: Awaited<ReturnType<typeof computeAllocationInsights>>
+) {
   if (!insights.recommendations.length) {
     return 'Tidak ada saran transfer saat ini. Alokasi rekening sudah sesuai.';
   }

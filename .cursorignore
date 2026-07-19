@@ -1,0 +1,11 @@
+﻿# Secrets — block from Cursor AI / indexing
+.env
+.env.*
+!.env.example
+
+# Common credential dumps
+*.pem
+*.p12
+*.key
+credentials.json
+service-account*.json

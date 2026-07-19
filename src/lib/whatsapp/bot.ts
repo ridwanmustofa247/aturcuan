@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/prisma';
+import { computeAllocationInsights } from '@/lib/allocation-insights';
 import { startOfMonth, endOfMonth, format } from 'date-fns';
 import { createTransaction } from '@/lib/transactions/create';
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
@@ -10,10 +11,12 @@ import { matchCategory } from './categories';
 import { sendWhatsAppText } from './client';
 import {
   executeCoreAction,
+  formatTransferRecommendations,
   handleReadCommand,
   isDeleteAction,
   prepareCoreAction,
 } from './handlers/core';
+import { matchAccountByName } from './handlers/helpers';
 import {
   executeOperationalAction,
   handleOperationalRead,
@@ -45,14 +48,14 @@ import {
 const HELP_TEXT = `Halo! Saya asisten AturCuan.
 
 Yang bisa saya bantu:
-• Catat pengeluaran: "beli bensin 75rb"
-• Catat pemasukan: "jual kopi 50 ribu"
+• Catat pengeluaran: "beli bensin 75rb dari Kas"
+• Catat pemasukan: "jual kopi 50rb ke BCA"
 • Cek saldo: "saldo"
 • Transfer: "transfer 500rb dari BCA ke Kas"
-• Saran transfer: "cek saran transfer"
 • Jalankan saran: "jalankan saran 1"
 • Ringkasan bulan ini: "ringkas"
 
+Setelah transaksi tersimpan, saran transfer ditampilkan otomatis jika ada.
 Setiap pencatatan dan transfer akan diminta konfirmasi terlebih dahulu.
 Ketik *BATAL* untuk membatalkan draft.`;
 
@@ -144,17 +147,40 @@ async function buildDraftFromParse(
     return {
       reply:
         parsed.clarifyQuestion ||
-        'Belum lengkap. Sebutkan jenis (masuk/keluar) dan jumlah, contoh: "beli bensin 75rb".',
+        'Belum lengkap. Sebutkan jenis (masuk/keluar) dan jumlah, contoh: "beli bensin 75rb dari Kas".',
     };
   }
 
-  const [categories, account] = await Promise.all([
+  const [categories, accounts] = await Promise.all([
     prisma.category.findMany({ where: { companyId }, orderBy: { sortOrder: 'asc' } }),
-    prisma.account.findFirst({ where: { companyId }, orderBy: { sortOrder: 'asc' } }),
+    prisma.account.findMany({
+      where: { companyId },
+      orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+    }),
   ]);
 
-  if (!account) {
+  if (!accounts.length) {
     return { reply: 'Belum ada rekening di workspace. Tambah rekening dulu di AturCuan.' };
+  }
+
+  let account = accounts[0];
+  if (parsed.account?.trim()) {
+    const resolved = matchAccountByName(accounts, parsed.account.trim());
+    if ('match' in resolved) {
+      account = resolved.match;
+    } else if ('ambiguous' in resolved) {
+      return {
+        reply: `Rekening "${parsed.account.trim()}" ambigu. Sebutkan lebih spesifik:\n${resolved.ambiguous
+          .map((row) => `• ${row.name}`)
+          .join('\n')}`,
+      };
+    } else {
+      return {
+        reply: `Rekening "${parsed.account.trim()}" tidak ditemukan. Rekening tersedia:\n${accounts
+          .map((row) => `• ${row.name}`)
+          .join('\n')}\n\nContoh: "jual kopi 50rb ke ${accounts[0].name}"`,
+      };
+    }
   }
 
   const category = matchCategory(categories, parsed.type, parsed.categoryHint || parsed.description);
@@ -262,11 +288,21 @@ async function confirmDraft(
 
   await auditAction(actor, messageId, 'create_transaction', 'transaction', result.transaction.id, 'CREATE', draft, 'SUCCESS');
   const typeLabel = draft.type === 'INCOME' ? 'Pemasukan' : 'Pengeluaran';
-  return `Tersimpan ✅
+  let reply = `Tersimpan ✅
 ${typeLabel} ${formatRp(draft.amount)} — ${draft.description}
 Kategori: ${draft.categoryName}
+Rekening: ${draft.accountName}`;
 
-Lihat di dashboard AturCuan.`;
+  try {
+    const insights = await computeAllocationInsights(actor.companyId);
+    if (insights.recommendations.length) {
+      reply += `\n\n${formatTransferRecommendations(insights)}`;
+    }
+  } catch (err) {
+    console.warn('[whatsapp] transfer recommendations after save failed', err);
+  }
+
+  return reply;
 }
 
 async function auditAction(
