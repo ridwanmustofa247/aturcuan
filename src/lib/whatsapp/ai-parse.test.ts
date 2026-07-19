@@ -31,18 +31,27 @@ describe('WhatsApp deterministic finance parser', () => {
       amount: 50_000,
       account: 'BCA',
       description: expect.stringMatching(/kopi/i),
+      confidence: 0.92,
     });
     expect(heuristicParseFinanceMessage('beli bensin 75rb dari Kas')).toMatchObject({
       intent: 'create_transaction',
       type: 'EXPENSE',
       amount: 75_000,
       account: 'Kas',
+      confidence: 0.92,
     });
     expect(heuristicParseFinanceMessage('pemasukan 100rb rekening Mandiri')).toMatchObject({
       intent: 'create_transaction',
       type: 'INCOME',
       amount: 100_000,
       account: 'Mandiri',
+    });
+    expect(heuristicParseFinanceMessage('Penjualan boci 10rb dari krom')).toMatchObject({
+      intent: 'create_transaction',
+      type: 'INCOME',
+      amount: 10_000,
+      account: 'krom',
+      confidence: 0.92,
     });
   });
 

@@ -616,7 +616,8 @@ export function heuristicParseFinanceMessage(text: string): AiParseResult | null
     account,
     description,
     categoryHint: description,
-    confidence: account ? 0.85 : 0.75,
+    // >= 0.9 skips Groq so "dari/ke/rekening X" is not dropped by the model.
+    confidence: account ? 0.92 : 0.75,
   };
 }
 
@@ -729,7 +730,24 @@ export async function parseFinanceMessage(text: string): Promise<AiParseResult> 
     };
     const raw = data.choices?.[0]?.message?.content || '';
     const parsed = safeJsonParse(raw);
-    if (parsed) return parsed;
+    if (parsed) {
+      // Groq often omits account; keep deterministic hint from the raw message.
+      if (
+        parsed.intent === 'create_transaction' &&
+        !parsed.account?.trim() &&
+        heuristic?.account?.trim()
+      ) {
+        parsed.account = heuristic.account.trim();
+      }
+      if (
+        parsed.intent === 'create_transaction' &&
+        !parsed.account?.trim()
+      ) {
+        const fromText = extractTransactionAccount(text);
+        if (fromText) parsed.account = fromText;
+      }
+      return parsed;
+    }
     return (
       heuristic || {
         intent: 'unknown',
