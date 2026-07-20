@@ -92,7 +92,7 @@ async function tokenRequest(path: string, query: Record<string, string>) {
   return object(payload.data);
 }
 
-function normalizeOrder(value: unknown): NormalizedOrder {
+export function normalizeTikTokShopOrder(value: unknown): NormalizedOrder {
   const row = object(value);
   const payment = object(row.payment);
   const items = list(row.line_items).map((entry, index) => {
@@ -241,7 +241,7 @@ export const tiktokShopProvider: MarketplaceProvider = {
       }
     );
     return {
-      items: list(data.orders).map(normalizeOrder),
+      items: list(data.orders).map(normalizeTikTokShopOrder),
       nextCursor: text(data.next_page_token) || undefined,
     };
   },

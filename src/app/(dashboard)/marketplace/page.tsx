@@ -195,6 +195,8 @@ export default function MarketplacePage() {
   }, [enabled, range]);
 
   useEffect(() => {
+    // Data loading is intentionally tied to the selected accounting period.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadData();
   }, [loadData]);
 

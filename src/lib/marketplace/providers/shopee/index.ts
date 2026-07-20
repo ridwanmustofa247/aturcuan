@@ -92,7 +92,7 @@ function unwrapResponse(payload: JsonObject) {
   return object(payload.response);
 }
 
-function normalizeOrder(value: unknown): NormalizedOrder {
+export function normalizeShopeeOrder(value: unknown): NormalizedOrder {
   const row = object(value);
   const items = list(row.item_list).map((entry, index) => {
     const item = object(entry);
@@ -230,7 +230,7 @@ export const shopeeProvider: MarketplaceProvider = {
       })
     );
     return {
-      items: list(details.order_list).map(normalizeOrder),
+      items: list(details.order_list).map(normalizeShopeeOrder),
       nextCursor: page.more ? text(page.next_cursor) || undefined : undefined,
     };
   },

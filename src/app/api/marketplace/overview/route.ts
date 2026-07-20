@@ -16,15 +16,15 @@ export async function GET(request: Request) {
   const query = new URL(request.url).searchParams;
   const now = new Date();
   const platformValue = query.get('platform');
-  const platform = platformValue ? parseMarketplacePlatform(platformValue) : undefined;
-  if (platformValue && !platform) {
+  const parsedPlatform = platformValue ? parseMarketplacePlatform(platformValue) : null;
+  if (platformValue && !parsedPlatform) {
     return NextResponse.json({ error: 'Platform tidak valid' }, { status: 400 });
   }
   const data = await getMarketplaceOverview({
     companyId: authResult.auth.companyId,
     from: parseDate(query.get('from'), startOfMonth(now)),
     to: parseDate(query.get('to'), endOfMonth(now)),
-    platform,
+    platform: parsedPlatform ?? undefined,
     connectionId: query.get('connectionId') || undefined,
   });
   return NextResponse.json(data);
