@@ -119,6 +119,10 @@ const EMPTY_TOTALS: Totals = {
 
 const platformLabel = (platform: string) =>
   platform === 'TIKTOK_SHOP' ? 'TikTok Shop' : 'Shopee';
+const compactCurrency = (value: number) =>
+  Math.abs(value) >= 1_000_000
+    ? `Rp${(value / 1_000_000).toFixed(1)}jt`
+    : `Rp${Math.round(value / 1_000)}rb`;
 const statusClass = (status: string) =>
   ['ACTIVE', 'SUCCESS', 'COMPLETED', 'PAID'].includes(status.toUpperCase())
     ? 'emerald'
@@ -368,7 +372,7 @@ export default function MarketplacePage() {
                   <LineChart data={overview.trend}>
                     <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" />
                     <XAxis dataKey="date" stroke="var(--text-secondary)" tickLine={false} tickFormatter={(value) => value.slice(5)} />
-                    <YAxis stroke="var(--text-secondary)" tickLine={false} tickFormatter={(value) => `${Math.round(value / 1_000_000)}jt`} />
+                    <YAxis stroke="var(--text-secondary)" tickLine={false} tickFormatter={compactCurrency} width={64} />
                     <Tooltip formatter={(value) => formatCurrency(Number(value))} contentStyle={{ background: 'var(--bg-tertiary)', border: '1px solid var(--border)' }} />
                     <Legend />
                     <Line type="monotone" dataKey="grossSales" name="Penjualan" stroke="var(--blue)" strokeWidth={2} dot={false} />
