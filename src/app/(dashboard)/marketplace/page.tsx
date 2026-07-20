@@ -119,10 +119,13 @@ const EMPTY_TOTALS: Totals = {
 
 const platformLabel = (platform: string) =>
   platform === 'TIKTOK_SHOP' ? 'TikTok Shop' : 'Shopee';
-const compactCurrency = (value: number) =>
-  Math.abs(value) >= 1_000_000
-    ? `Rp${(value / 1_000_000).toFixed(1)}jt`
-    : `Rp${Math.round(value / 1_000)}rb`;
+const compactCurrency = (value: number) => {
+  const prefix = value < 0 ? '-Rp' : 'Rp';
+  const absolute = Math.abs(value);
+  return absolute >= 1_000_000
+    ? `${prefix}${(absolute / 1_000_000).toFixed(1)}jt`
+    : `${prefix}${Math.round(absolute / 1_000)}rb`;
+};
 const statusClass = (status: string) =>
   ['ACTIVE', 'SUCCESS', 'COMPLETED', 'PAID'].includes(status.toUpperCase())
     ? 'emerald'
@@ -369,10 +372,10 @@ export default function MarketplacePage() {
             {overview?.trend.length ? (
               <div className="marketplace-chart">
                 <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={overview.trend}>
+                  <LineChart data={overview.trend} margin={{ left: 12, right: 8 }}>
                     <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" />
                     <XAxis dataKey="date" stroke="var(--text-secondary)" tickLine={false} tickFormatter={(value) => value.slice(5)} />
-                    <YAxis stroke="var(--text-secondary)" tickLine={false} tickFormatter={compactCurrency} width={64} />
+                    <YAxis stroke="var(--text-secondary)" tickLine={false} tickFormatter={compactCurrency} width={76} />
                     <Tooltip formatter={(value) => formatCurrency(Number(value))} contentStyle={{ background: 'var(--bg-tertiary)', border: '1px solid var(--border)' }} />
                     <Legend />
                     <Line type="monotone" dataKey="grossSales" name="Penjualan" stroke="var(--blue)" strokeWidth={2} dot={false} />
