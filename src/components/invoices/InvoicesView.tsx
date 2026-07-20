@@ -1,9 +1,10 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useState } from 'react';
-import { Edit2, Eye, FileText, Plus, Search, WalletCards } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ArrowUpDown, Edit2, Eye, FileText, Plus, Search, WalletCards } from 'lucide-react';
 import { formatCurrency } from '@/lib/utils';
+import SortableTh, { toggleSort } from '@/components/SortableTh';
 
 type Invoice = {
   id: string;
@@ -24,6 +25,17 @@ type Summary = {
   balanceDue: string;
 };
 
+type SortColumn =
+  | 'invoiceNumber'
+  | 'customerName'
+  | 'issueDate'
+  | 'dueDate'
+  | 'status'
+  | 'totalAmount'
+  | 'balanceDue';
+type SortDir = 'asc' | 'desc';
+type SortPreset = 'newest' | 'oldest' | 'total_desc' | 'balance_desc' | '';
+
 const statusLabels: Record<string, string> = {
   DRAFT: 'Draft',
   SENT: 'Terkirim',
@@ -39,6 +51,23 @@ const statusClasses: Record<string, string> = {
   OVERDUE: 'badge-rose',
   CANCELED: '',
 };
+
+const STATUS_SORT_ORDER: Record<string, number> = {
+  DRAFT: 0,
+  SENT: 1,
+  PARTIAL: 2,
+  OVERDUE: 3,
+  PAID: 4,
+  CANCELED: 5,
+};
+
+function getInvoiceSortPreset(column: SortColumn, direction: SortDir): SortPreset {
+  if (column === 'issueDate' && direction === 'desc') return 'newest';
+  if (column === 'issueDate' && direction === 'asc') return 'oldest';
+  if (column === 'totalAmount' && direction === 'desc') return 'total_desc';
+  if (column === 'balanceDue' && direction === 'desc') return 'balance_desc';
+  return '';
+}
 
 function displayDate(value: string) {
   return new Intl.DateTimeFormat('id-ID', {
@@ -67,6 +96,8 @@ export default function InvoicesView() {
   const [search, setSearch] = useState('');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
+  const [sortColumn, setSortColumn] = useState<SortColumn>('issueDate');
+  const [sortDir, setSortDir] = useState<SortDir>('desc');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -97,6 +128,79 @@ export default function InvoicesView() {
     const timer = window.setTimeout(() => void loadInvoices(), 250);
     return () => window.clearTimeout(timer);
   }, [loadInvoices]);
+
+  const isDefaultSort = sortColumn === 'issueDate' && sortDir === 'desc';
+  const sortPreset = getInvoiceSortPreset(sortColumn, sortDir);
+  const hasActiveFilters = !!(search || status !== 'all' || from || to);
+
+  const handleColumnSort = (column: SortColumn) => {
+    const defaultDir: SortDir =
+      column === 'issueDate' || column === 'totalAmount' || column === 'balanceDue'
+        ? 'desc'
+        : 'asc';
+    const next = toggleSort(sortColumn, sortDir, column, defaultDir);
+    setSortColumn(next.column);
+    setSortDir(next.direction);
+  };
+
+  const handlePresetSort = (preset: SortPreset) => {
+    if (!preset) return;
+    if (preset === 'newest') {
+      setSortColumn('issueDate');
+      setSortDir('desc');
+    } else if (preset === 'oldest') {
+      setSortColumn('issueDate');
+      setSortDir('asc');
+    } else if (preset === 'total_desc') {
+      setSortColumn('totalAmount');
+      setSortDir('desc');
+    } else if (preset === 'balance_desc') {
+      setSortColumn('balanceDue');
+      setSortDir('desc');
+    }
+  };
+
+  const resetFilters = () => {
+    setSearch('');
+    setStatus('all');
+    setFrom('');
+    setTo('');
+    setSortColumn('issueDate');
+    setSortDir('desc');
+  };
+
+  const sortedInvoices = useMemo(() => {
+    const dir = sortDir === 'asc' ? 1 : -1;
+    return [...invoices].sort((a, b) => {
+      let cmp = 0;
+      switch (sortColumn) {
+        case 'invoiceNumber':
+          cmp = a.invoiceNumber.localeCompare(b.invoiceNumber, 'id', { numeric: true });
+          break;
+        case 'customerName':
+          cmp = a.customerName.localeCompare(b.customerName, 'id');
+          break;
+        case 'dueDate':
+          cmp = new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime();
+          break;
+        case 'status':
+          cmp =
+            (STATUS_SORT_ORDER[a.status] ?? 99) - (STATUS_SORT_ORDER[b.status] ?? 99);
+          break;
+        case 'totalAmount':
+          cmp = Number(a.totalAmount) - Number(b.totalAmount);
+          break;
+        case 'balanceDue':
+          cmp = Number(a.balanceDue) - Number(b.balanceDue);
+          break;
+        case 'issueDate':
+        default:
+          cmp = new Date(a.issueDate).getTime() - new Date(b.issueDate).getTime();
+          break;
+      }
+      return cmp * dir;
+    });
+  }, [invoices, sortColumn, sortDir]);
 
   const cards = [
     { label: 'Total invoice', value: summary.totalAmount, icon: FileText },
@@ -133,6 +237,27 @@ export default function InvoicesView() {
         </select>
         <input type="date" className="form-input" style={{ width: 'auto' }} value={from} onChange={(event) => setFrom(event.target.value)} aria-label="Tanggal mulai" />
         <input type="date" className="form-input" style={{ width: 'auto' }} value={to} min={from || undefined} onChange={(event) => setTo(event.target.value)} aria-label="Tanggal akhir" />
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+          <ArrowUpDown size={16} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+          <select
+            className="form-input"
+            style={{ width: 'auto', minWidth: 160 }}
+            value={sortPreset}
+            onChange={(event) => handlePresetSort(event.target.value as SortPreset)}
+            aria-label="Urutkan"
+          >
+            {!sortPreset && <option value="">Sortir kolom</option>}
+            <option value="newest">Terbaru</option>
+            <option value="oldest">Terlama</option>
+            <option value="total_desc">Total tertinggi</option>
+            <option value="balance_desc">Sisa tertinggi</option>
+          </select>
+        </div>
+        {(hasActiveFilters || !isDefaultSort) && (
+          <button type="button" className="btn btn-ghost btn-sm" onClick={resetFilters}>
+            Reset
+          </button>
+        )}
         <Link href="/invoices/new" className="btn btn-primary" style={{ marginLeft: 'auto' }}>
           <Plus size={18} /> Buat Invoice
         </Link>
@@ -147,18 +272,62 @@ export default function InvoicesView() {
           <table className="data-table" style={{ minWidth: 920 }}>
             <thead>
               <tr>
-                <th>Nomor</th>
-                <th>Pelanggan</th>
-                <th>Terbit</th>
-                <th>Jatuh tempo</th>
-                <th>Status</th>
-                <th style={{ textAlign: 'right' }}>Total</th>
-                <th style={{ textAlign: 'right' }}>Sisa</th>
+                <SortableTh
+                  label="Nomor"
+                  column="invoiceNumber"
+                  activeColumn={sortColumn}
+                  direction={sortDir}
+                  onSort={handleColumnSort}
+                />
+                <SortableTh
+                  label="Pelanggan"
+                  column="customerName"
+                  activeColumn={sortColumn}
+                  direction={sortDir}
+                  onSort={handleColumnSort}
+                />
+                <SortableTh
+                  label="Terbit"
+                  column="issueDate"
+                  activeColumn={sortColumn}
+                  direction={sortDir}
+                  onSort={handleColumnSort}
+                />
+                <SortableTh
+                  label="Jatuh tempo"
+                  column="dueDate"
+                  activeColumn={sortColumn}
+                  direction={sortDir}
+                  onSort={handleColumnSort}
+                />
+                <SortableTh
+                  label="Status"
+                  column="status"
+                  activeColumn={sortColumn}
+                  direction={sortDir}
+                  onSort={handleColumnSort}
+                />
+                <SortableTh
+                  label="Total"
+                  column="totalAmount"
+                  activeColumn={sortColumn}
+                  direction={sortDir}
+                  onSort={handleColumnSort}
+                  align="right"
+                />
+                <SortableTh
+                  label="Sisa"
+                  column="balanceDue"
+                  activeColumn={sortColumn}
+                  direction={sortDir}
+                  onSort={handleColumnSort}
+                  align="right"
+                />
                 <th style={{ textAlign: 'center' }}>Aksi</th>
               </tr>
             </thead>
             <tbody>
-              {invoices.map((invoice) => {
+              {sortedInvoices.map((invoice) => {
                 const href = invoiceHref(invoice);
                 const isDraft = invoice.status === 'DRAFT';
                 return (

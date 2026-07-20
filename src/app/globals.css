@@ -654,6 +654,47 @@ select option:checked {
   background: var(--table-row-hover);
 }
 
+.sortable-th {
+  user-select: none;
+}
+
+.sortable-th-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+}
+
+.sortable-th-btn:hover {
+  color: var(--text-secondary);
+}
+
+.sortable-th.is-active .sortable-th-btn {
+  color: var(--text-primary);
+}
+
+.sortable-th-icon {
+  flex-shrink: 0;
+  opacity: 0.45;
+}
+
+.sortable-th.is-active .sortable-th-icon {
+  opacity: 0.9;
+  color: var(--emerald);
+}
+
+.sortable-th-btn:hover .sortable-th-icon {
+  opacity: 0.8;
+}
+
 .data-table td {
   padding: var(--space-4);
   font-size: 0.875rem;

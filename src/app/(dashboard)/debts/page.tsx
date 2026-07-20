@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useSession } from 'next-auth/react';
 import {
   Plus,
@@ -13,10 +13,12 @@ import {
   CreditCard,
   ArrowDownLeft,
   ArrowUpRight,
+  ArrowUpDown,
 } from 'lucide-react';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import CurrencyInput from '@/components/CurrencyInput';
 import UpgradePrompt from '@/components/UpgradePrompt';
+import SortableTh, { toggleSort } from '@/components/SortableTh';
 import { useGuardedFetch } from '@/components/TwoFactorSensitiveProvider';
 import {
   buildFlatSchedule,
@@ -113,6 +115,40 @@ interface Summary {
 type TypeFilter = 'ALL' | 'UTANG' | 'PIUTANG';
 type StatusFilter = 'ALL' | 'OPEN' | 'PARTIAL' | 'PAID' | 'CANCELED';
 type PayMode = 'next' | 'custom' | 'settle';
+type SortColumn =
+  | 'type'
+  | 'title'
+  | 'contact'
+  | 'account'
+  | 'pocket'
+  | 'tenor'
+  | 'dueDate'
+  | 'status'
+  | 'remaining'
+  | 'issueDate';
+type SortDir = 'asc' | 'desc';
+type SortPreset = 'newest' | 'due_asc' | 'remaining_desc' | 'remaining_asc' | '';
+
+const STATUS_SORT_ORDER: Record<Debt['status'], number> = {
+  OPEN: 0,
+  PARTIAL: 1,
+  PAID: 2,
+  CANCELED: 3,
+};
+
+function getDebtSortPreset(column: SortColumn, direction: SortDir): SortPreset {
+  if (column === 'issueDate' && direction === 'desc') return 'newest';
+  if (column === 'dueDate' && direction === 'asc') return 'due_asc';
+  if (column === 'remaining' && direction === 'desc') return 'remaining_desc';
+  if (column === 'remaining' && direction === 'asc') return 'remaining_asc';
+  return '';
+}
+
+function compareNullableDate(a: string | null | undefined, b: string | null | undefined) {
+  const aTime = a ? new Date(a).getTime() : Number.POSITIVE_INFINITY;
+  const bTime = b ? new Date(b).getTime() : Number.POSITIVE_INFINITY;
+  return aTime - bTime;
+}
 
 const emptyDebtForm = {
   id: '',
@@ -175,6 +211,8 @@ export default function DebtsPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('ALL');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
+  const [sortColumn, setSortColumn] = useState<SortColumn>('issueDate');
+  const [sortDir, setSortDir] = useState<SortDir>('desc');
   const [error, setError] = useState('');
 
   const [debtModal, setDebtModal] = useState(false);
@@ -248,6 +286,88 @@ export default function DebtsPage() {
     const linked = pocketsForAccount(accountId);
     return linked.length === 1 ? linked[0].id : '';
   };
+
+  const isDefaultSort = sortColumn === 'issueDate' && sortDir === 'desc';
+  const sortPreset = getDebtSortPreset(sortColumn, sortDir);
+
+  const handleColumnSort = (column: SortColumn) => {
+    const defaultDir: SortDir =
+      column === 'issueDate' || column === 'remaining' || column === 'tenor' ? 'desc' : 'asc';
+    const next = toggleSort(sortColumn, sortDir, column, defaultDir);
+    setSortColumn(next.column);
+    setSortDir(next.direction);
+  };
+
+  const handlePresetSort = (preset: SortPreset) => {
+    if (!preset) return;
+    if (preset === 'newest') {
+      setSortColumn('issueDate');
+      setSortDir('desc');
+    } else if (preset === 'due_asc') {
+      setSortColumn('dueDate');
+      setSortDir('asc');
+    } else if (preset === 'remaining_desc') {
+      setSortColumn('remaining');
+      setSortDir('desc');
+    } else if (preset === 'remaining_asc') {
+      setSortColumn('remaining');
+      setSortDir('asc');
+    }
+  };
+
+  const resetFilters = () => {
+    setSearchQuery('');
+    setTypeFilter('ALL');
+    setStatusFilter('ALL');
+    setSortColumn('issueDate');
+    setSortDir('desc');
+  };
+
+  const hasActiveFilters = !!(searchQuery || typeFilter !== 'ALL' || statusFilter !== 'ALL');
+
+  const sortedDebts = useMemo(() => {
+    const dir = sortDir === 'asc' ? 1 : -1;
+    return [...debts].sort((a, b) => {
+      let cmp = 0;
+      switch (sortColumn) {
+        case 'type':
+          cmp = a.type.localeCompare(b.type, 'id');
+          break;
+        case 'title':
+          cmp = a.title.localeCompare(b.title, 'id');
+          break;
+        case 'contact':
+          cmp = (a.contact?.name || '').localeCompare(b.contact?.name || '', 'id');
+          break;
+        case 'account':
+          cmp = (a.account?.name || '').localeCompare(b.account?.name || '', 'id');
+          break;
+        case 'pocket':
+          cmp = (a.openingTransaction?.allocationCategory?.name || '').localeCompare(
+            b.openingTransaction?.allocationCategory?.name || '',
+            'id'
+          );
+          break;
+        case 'tenor':
+          cmp = (a.tenorMonths || 0) - (b.tenorMonths || 0);
+          break;
+        case 'dueDate':
+          cmp = compareNullableDate(a.dueDate, b.dueDate);
+          break;
+        case 'status':
+          cmp = STATUS_SORT_ORDER[a.status] - STATUS_SORT_ORDER[b.status];
+          break;
+        case 'remaining':
+          cmp = a.remainingAmount - b.remainingAmount;
+          break;
+        case 'issueDate':
+        default:
+          cmp = new Date(a.issueDate).getTime() - new Date(b.issueDate).getTime();
+          break;
+      }
+      return cmp * dir;
+    });
+  }, [debts, sortColumn, sortDir]);
 
   useEffect(() => {
     if (status === 'loading') return;
@@ -630,6 +750,27 @@ export default function DebtsPage() {
           <option value="PAID">Lunas</option>
           <option value="CANCELED">Dibatalkan</option>
         </select>
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+          <ArrowUpDown size={16} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+          <select
+            className="form-input"
+            style={{ width: 'auto', minWidth: 170 }}
+            value={sortPreset}
+            onChange={(e) => handlePresetSort(e.target.value as SortPreset)}
+            aria-label="Urutkan"
+          >
+            {!sortPreset && <option value="">Sortir kolom</option>}
+            <option value="newest">Terbaru</option>
+            <option value="due_asc">Jatuh tempo terdekat</option>
+            <option value="remaining_desc">Sisa tertinggi</option>
+            <option value="remaining_asc">Sisa terendah</option>
+          </select>
+        </div>
+        {(hasActiveFilters || !isDefaultSort) && (
+          <button type="button" className="btn btn-ghost btn-sm" onClick={resetFilters}>
+            Reset
+          </button>
+        )}
       </div>
 
       <div className="table-container glass-card-static">
@@ -643,20 +784,75 @@ export default function DebtsPage() {
           <table className="data-table">
             <thead>
               <tr>
-                <th>Tipe</th>
-                <th>Judul</th>
-                <th>Kontak</th>
-                <th>Rekening</th>
-                <th>Kantong</th>
-                <th>Tenor / Bunga</th>
-                <th>Jatuh tempo</th>
-                <th>Status</th>
-                <th style={{ textAlign: 'right' }}>Sisa</th>
+                <SortableTh
+                  label="Tipe"
+                  column="type"
+                  activeColumn={sortColumn}
+                  direction={sortDir}
+                  onSort={handleColumnSort}
+                />
+                <SortableTh
+                  label="Judul"
+                  column="title"
+                  activeColumn={sortColumn}
+                  direction={sortDir}
+                  onSort={handleColumnSort}
+                />
+                <SortableTh
+                  label="Kontak"
+                  column="contact"
+                  activeColumn={sortColumn}
+                  direction={sortDir}
+                  onSort={handleColumnSort}
+                />
+                <SortableTh
+                  label="Rekening"
+                  column="account"
+                  activeColumn={sortColumn}
+                  direction={sortDir}
+                  onSort={handleColumnSort}
+                />
+                <SortableTh
+                  label="Kantong"
+                  column="pocket"
+                  activeColumn={sortColumn}
+                  direction={sortDir}
+                  onSort={handleColumnSort}
+                />
+                <SortableTh
+                  label="Tenor / Bunga"
+                  column="tenor"
+                  activeColumn={sortColumn}
+                  direction={sortDir}
+                  onSort={handleColumnSort}
+                />
+                <SortableTh
+                  label="Jatuh tempo"
+                  column="dueDate"
+                  activeColumn={sortColumn}
+                  direction={sortDir}
+                  onSort={handleColumnSort}
+                />
+                <SortableTh
+                  label="Status"
+                  column="status"
+                  activeColumn={sortColumn}
+                  direction={sortDir}
+                  onSort={handleColumnSort}
+                />
+                <SortableTh
+                  label="Sisa"
+                  column="remaining"
+                  activeColumn={sortColumn}
+                  direction={sortDir}
+                  onSort={handleColumnSort}
+                  align="right"
+                />
                 <th style={{ width: 140, textAlign: 'center' }}>Aksi</th>
               </tr>
             </thead>
             <tbody>
-              {debts.map((d) => {
+              {sortedDebts.map((d) => {
                 const pocket = d.openingTransaction?.allocationCategory;
                 return (
                 <tr key={d.id} style={{ cursor: 'pointer' }} onClick={() => showDetail(d)}>

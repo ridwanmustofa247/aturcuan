@@ -1,10 +1,11 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import { Plus, Search, Edit2, Trash2, X, TrendingUp, Calendar, Filter } from 'lucide-react';
+import { useState, useEffect, useMemo } from 'react';
+import { Plus, Search, Edit2, Trash2, X, TrendingUp, ArrowUpDown } from 'lucide-react';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import CurrencyInput from '@/components/CurrencyInput';
 import ProductTour from '@/components/ProductTour';
+import SortableTh, { toggleSort } from '@/components/SortableTh';
 import { useGuardedFetch } from '@/components/TwoFactorSensitiveProvider';
 
 interface Category {
@@ -30,6 +31,18 @@ interface Transaction {
   account?: { id: string; name: string } | null;
 }
 
+type SortColumn = 'date' | 'description' | 'category' | 'account' | 'amount';
+type SortDir = 'asc' | 'desc';
+type SortPreset = 'newest' | 'oldest' | 'amount_desc' | 'amount_asc' | '';
+
+function getSortPreset(column: SortColumn, direction: SortDir): SortPreset {
+  if (column === 'date' && direction === 'desc') return 'newest';
+  if (column === 'date' && direction === 'asc') return 'oldest';
+  if (column === 'amount' && direction === 'desc') return 'amount_desc';
+  if (column === 'amount' && direction === 'asc') return 'amount_asc';
+  return '';
+}
+
 export default function IncomePage() {
   const guardedFetch = useGuardedFetch();
   const [transactions, setTransactions] = useState<Transaction[]>([]);
@@ -38,7 +51,12 @@ export default function IncomePage() {
   const [isLoading, setIsLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  
+  const [categoryFilter, setCategoryFilter] = useState('');
+  const [accountFilter, setAccountFilter] = useState('');
+  const [monthFilter, setMonthFilter] = useState('');
+  const [sortColumn, setSortColumn] = useState<SortColumn>('date');
+  const [sortDir, setSortDir] = useState<SortDir>('desc');
+
   const [formData, setFormData] = useState({
     id: '',
     date: new Date().toISOString().split('T')[0],
@@ -112,11 +130,78 @@ export default function IncomePage() {
     }
   };
 
-  const filteredTransactions = transactions.filter(tx => 
-    tx.description.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  const handleColumnSort = (column: SortColumn) => {
+    const next = toggleSort(sortColumn, sortDir, column, column === 'date' || column === 'amount' ? 'desc' : 'asc');
+    setSortColumn(next.column);
+    setSortDir(next.direction);
+  };
 
-  const totalIncome = transactions.reduce((sum, tx) => sum + tx.amount, 0);
+  const handlePresetSort = (preset: SortPreset) => {
+    if (!preset) return;
+    if (preset === 'newest') {
+      setSortColumn('date');
+      setSortDir('desc');
+    } else if (preset === 'oldest') {
+      setSortColumn('date');
+      setSortDir('asc');
+    } else if (preset === 'amount_desc') {
+      setSortColumn('amount');
+      setSortDir('desc');
+    } else if (preset === 'amount_asc') {
+      setSortColumn('amount');
+      setSortDir('asc');
+    }
+  };
+
+  const hasActiveFilters = !!(searchQuery || categoryFilter || accountFilter || monthFilter);
+  const isDefaultSort = sortColumn === 'date' && sortDir === 'desc';
+  const sortPreset = getSortPreset(sortColumn, sortDir);
+
+  const filteredTransactions = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    const list = transactions.filter((tx) => {
+      if (query && !tx.description.toLowerCase().includes(query)) return false;
+      if (categoryFilter && tx.category.id !== categoryFilter) return false;
+      if (accountFilter && tx.account?.id !== accountFilter) return false;
+      if (monthFilter && tx.date.slice(0, 7) !== monthFilter) return false;
+      return true;
+    });
+
+    const dir = sortDir === 'asc' ? 1 : -1;
+    return [...list].sort((a, b) => {
+      let cmp = 0;
+      switch (sortColumn) {
+        case 'description':
+          cmp = a.description.localeCompare(b.description, 'id');
+          break;
+        case 'category':
+          cmp = a.category.name.localeCompare(b.category.name, 'id');
+          break;
+        case 'account':
+          cmp = (a.account?.name || '').localeCompare(b.account?.name || '', 'id');
+          break;
+        case 'amount':
+          cmp = a.amount - b.amount;
+          break;
+        case 'date':
+        default:
+          cmp = new Date(a.date).getTime() - new Date(b.date).getTime();
+          break;
+      }
+      return cmp * dir;
+    });
+  }, [transactions, searchQuery, categoryFilter, accountFilter, monthFilter, sortColumn, sortDir]);
+
+  const totalIncome = filteredTransactions.reduce((sum, tx) => sum + tx.amount, 0);
+
+  const resetFilters = () => {
+    setSearchQuery('');
+    setCategoryFilter('');
+    setAccountFilter('');
+    setMonthFilter('');
+    setSortColumn('date');
+    setSortDir('desc');
+  };
 
   return (
     <div>
@@ -140,18 +225,22 @@ export default function IncomePage() {
 
       <div className="stats-grid" style={{ marginBottom: '24px' }} data-tour="income-stats">
         <div className="glass-card stat-card emerald">
-          <div className="stat-card-label">Total Pemasukan</div>
+          <div className="stat-card-label">
+            {hasActiveFilters ? 'Total (terfilter)' : 'Total Pemasukan'}
+          </div>
           <div className="stat-card-value currency" style={{ color: 'var(--emerald)' }}>
             {formatCurrency(totalIncome)}
           </div>
         </div>
         <div className="glass-card stat-card">
-          <div className="stat-card-label">Jumlah Transaksi</div>
-          <div className="stat-card-value">{transactions.length}</div>
+          <div className="stat-card-label">
+            {hasActiveFilters ? 'Jumlah (terfilter)' : 'Jumlah Transaksi'}
+          </div>
+          <div className="stat-card-value">{filteredTransactions.length}</div>
         </div>
       </div>
 
-      <div className="filter-bar" data-tour="income-search">
+      <div className="filter-bar" style={{ flexWrap: 'wrap', gap: 12 }} data-tour="income-search">
         <div className="search-wrapper">
           <Search size={18} />
           <input 
@@ -162,6 +251,59 @@ export default function IncomePage() {
             onChange={(e) => setSearchQuery(e.target.value)}
           />
         </div>
+        <input
+          type="month"
+          className="form-input"
+          style={{ width: 'auto', minWidth: 150 }}
+          value={monthFilter}
+          onChange={(e) => setMonthFilter(e.target.value)}
+          aria-label="Filter bulan"
+        />
+        <select
+          className="form-input"
+          style={{ width: 'auto', minWidth: 150 }}
+          value={categoryFilter}
+          onChange={(e) => setCategoryFilter(e.target.value)}
+          aria-label="Filter kategori"
+        >
+          <option value="">Semua kategori</option>
+          {categories.map((c) => (
+            <option key={c.id} value={c.id}>{c.name}</option>
+          ))}
+        </select>
+        <select
+          className="form-input"
+          style={{ width: 'auto', minWidth: 150 }}
+          value={accountFilter}
+          onChange={(e) => setAccountFilter(e.target.value)}
+          aria-label="Filter rekening"
+        >
+          <option value="">Semua rekening</option>
+          {accounts.map((a) => (
+            <option key={a.id} value={a.id}>{a.name}</option>
+          ))}
+        </select>
+        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+          <ArrowUpDown size={16} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+          <select
+            className="form-input"
+            style={{ width: 'auto', minWidth: 160 }}
+            value={sortPreset}
+            onChange={(e) => handlePresetSort(e.target.value as SortPreset)}
+            aria-label="Urutkan"
+          >
+            {!sortPreset && <option value="">Sortir kolom</option>}
+            <option value="newest">Terbaru</option>
+            <option value="oldest">Terlama</option>
+            <option value="amount_desc">Jumlah tertinggi</option>
+            <option value="amount_asc">Jumlah terendah</option>
+          </select>
+        </div>
+        {(hasActiveFilters || !isDefaultSort) && (
+          <button type="button" className="btn btn-ghost btn-sm" onClick={resetFilters}>
+            Reset
+          </button>
+        )}
       </div>
 
       <div className="table-container glass-card-static" data-tour="income-list">
@@ -171,11 +313,42 @@ export default function IncomePage() {
           <table className="data-table">
             <thead>
               <tr>
-                <th>Tanggal</th>
-                <th>Deskripsi</th>
-                <th>Kategori</th>
-                <th>Rekening</th>
-                <th style={{ textAlign: 'right' }}>Jumlah</th>
+                <SortableTh
+                  label="Tanggal"
+                  column="date"
+                  activeColumn={sortColumn}
+                  direction={sortDir}
+                  onSort={handleColumnSort}
+                />
+                <SortableTh
+                  label="Deskripsi"
+                  column="description"
+                  activeColumn={sortColumn}
+                  direction={sortDir}
+                  onSort={handleColumnSort}
+                />
+                <SortableTh
+                  label="Kategori"
+                  column="category"
+                  activeColumn={sortColumn}
+                  direction={sortDir}
+                  onSort={handleColumnSort}
+                />
+                <SortableTh
+                  label="Rekening"
+                  column="account"
+                  activeColumn={sortColumn}
+                  direction={sortDir}
+                  onSort={handleColumnSort}
+                />
+                <SortableTh
+                  label="Jumlah"
+                  column="amount"
+                  activeColumn={sortColumn}
+                  direction={sortDir}
+                  onSort={handleColumnSort}
+                  align="right"
+                />
                 <th style={{ width: '100px', textAlign: 'center' }}>Aksi</th>
               </tr>
             </thead>
@@ -223,8 +396,12 @@ export default function IncomePage() {
         ) : (
           <div className="empty-state">
             <TrendingUp className="empty-state-icon" />
-            <h3>Belum ada transaksi</h3>
-            <p>Mulai tambahkan transaksi pemasukan pertama Anda.</p>
+            <h3>{hasActiveFilters ? 'Tidak ada hasil' : 'Belum ada transaksi'}</h3>
+            <p>
+              {hasActiveFilters
+                ? 'Tidak ada transaksi yang cocok dengan filter Anda.'
+                : 'Mulai tambahkan transaksi pemasukan pertama Anda.'}
+            </p>
           </div>
         )}
       </div>
