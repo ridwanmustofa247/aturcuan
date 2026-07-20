@@ -1,4 +1,5 @@
 import 'server-only';
+import { createHash } from 'node:crypto';
 import type {
   MarketplaceCredentials,
   MarketplaceProvider,
@@ -10,7 +11,11 @@ import type {
 } from '@/lib/marketplace/types';
 import { expectMarketplaceJson, marketplaceFetch } from '@/lib/marketplace/http';
 import { safeHexEqual } from '@/lib/marketplace/crypto';
-import { signTikTokShopRequest, signTikTokShopWebhook } from './signing';
+import {
+  signTikTokShopRequest,
+  signTikTokShopWebhook,
+  signTikTokShopWebhookRaw,
+} from './signing';
 
 type JsonObject = Record<string, unknown>;
 const object = (value: unknown): JsonObject =>
@@ -31,16 +36,19 @@ const dateFromValue = (value: unknown) => {
 function config() {
   const appKey = process.env.TIKTOK_SHOP_APP_KEY;
   const appSecret = process.env.TIKTOK_SHOP_APP_SECRET;
-  const apiBase = process.env.TIKTOK_SHOP_API_BASE_URL;
-  const authBase = process.env.TIKTOK_SHOP_AUTH_BASE_URL;
-  if (!appKey || !appSecret || !apiBase || !authBase) {
+  if (!appKey || !appSecret) {
     throw new Error('Konfigurasi TikTok Shop Partner belum lengkap');
   }
   return {
     appKey,
     appSecret,
-    apiBase: apiBase.replace(/\/$/, ''),
-    authBase: authBase.replace(/\/$/, ''),
+    serviceId: process.env.TIKTOK_SHOP_SERVICE_ID,
+    apiBase: (process.env.TIKTOK_SHOP_API_BASE_URL
+      || 'https://open-api.tiktokglobalshop.com').replace(/\/$/, ''),
+    authorizationUrl: process.env.TIKTOK_SHOP_AUTHORIZATION_URL
+      || 'https://services.tiktokshop.com/open/authorize',
+    authBase: (process.env.TIKTOK_SHOP_AUTH_BASE_URL
+      || 'https://auth.tiktok-shops.com').replace(/\/$/, ''),
   };
 }
 
@@ -56,7 +64,7 @@ async function requestJson(
   const common = {
     app_key: appKey,
     timestamp: Math.floor(Date.now() / 1000),
-    shop_cipher: credentials.shopId,
+    shop_cipher: credentials.merchantId ?? credentials.shopId,
     ...query,
   };
   const sign = signTikTokShopRequest({ appSecret, path, query: common, rawBody });
@@ -90,6 +98,28 @@ async function tokenRequest(path: string, query: Record<string, string>) {
     throw new Error(`TikTok Shop OAuth: ${text(payload.message, String(payload.code))}`);
   }
   return object(payload.data);
+}
+
+async function authorizedShops(accessToken: string) {
+  const { appKey, appSecret, apiBase } = config();
+  const path = '/authorization/202309/shops';
+  const query = {
+    app_key: appKey,
+    timestamp: Math.floor(Date.now() / 1000),
+  };
+  const params = new URLSearchParams(
+    Object.entries(query).map(([key, value]) => [key, String(value)])
+  );
+  params.set('sign', signTikTokShopRequest({ appSecret, path, query }));
+  const payload = await expectMarketplaceJson<JsonObject>(
+    await marketplaceFetch(`${apiBase}${path}?${params}`, {
+      headers: { 'x-tts-access-token': accessToken },
+    })
+  );
+  if (payload.code && String(payload.code) !== '0') {
+    throw new Error(`TikTok Shop API: ${text(payload.message, String(payload.code))}`);
+  }
+  return list(object(payload.data).shops ?? object(payload.data).shop_list);
 }
 
 export function normalizeTikTokShopOrder(value: unknown): NormalizedOrder {
@@ -173,22 +203,26 @@ function normalizeSettlement(value: unknown): NormalizedSettlement {
   };
 }
 
-async function tokenResult(data: JsonObject): Promise<OAuthTokenResult> {
-  const shops = list(data.authorized_shops ?? data.shop_list);
+async function tokenResult(data: JsonObject, shops: unknown[]): Promise<OAuthTokenResult> {
   const firstShop = object(shops[0]);
-  const shopId = text(firstShop.cipher ?? firstShop.shop_cipher ?? data.shop_cipher);
+  const shopId = text(firstShop.id ?? firstShop.shop_id ?? data.shop_id);
+  const shopCipher = text(firstShop.cipher ?? firstShop.shop_cipher ?? data.shop_cipher);
   const credentials: MarketplaceCredentials = {
     accessToken: text(data.access_token),
     refreshToken: text(data.refresh_token) || undefined,
     shopId,
+    merchantId: shopCipher || undefined,
   };
   if (!credentials.accessToken || !credentials.shopId) {
-    throw new Error('Respons otorisasi TikTok Shop tidak memuat token/shop cipher');
+    throw new Error('Respons otorisasi TikTok Shop tidak memuat token/shop');
   }
   return {
     credentials,
-    shopName: text(firstShop.name ?? firstShop.shop_name, `TikTok Shop ${shopId}`),
-    region: text(firstShop.region) || undefined,
+    shopName: text(
+      firstShop.name ?? firstShop.shop_name ?? data.seller_name,
+      `TikTok Shop ${shopId}`
+    ),
+    region: text(firstShop.region ?? data.seller_base_region) || undefined,
     currency: text(firstShop.currency, 'IDR'),
     accessTokenExpiresAt: dateFromValue(data.access_token_expire_in),
     refreshTokenExpiresAt: dateFromValue(data.refresh_token_expire_in),
@@ -199,36 +233,40 @@ export const tiktokShopProvider: MarketplaceProvider = {
   platform: 'TIKTOK_SHOP',
 
   buildAuthorizationUrl({ redirectUri, state }) {
-    const { appKey, authBase } = config();
-    const url = new URL(authBase);
-    url.searchParams.set('app_key', appKey);
+    void redirectUri;
+    const { authorizationUrl, serviceId } = config();
+    if (!serviceId) throw new Error('TIKTOK_SHOP_SERVICE_ID belum dikonfigurasi');
+    const url = new URL(authorizationUrl);
+    url.searchParams.set('service_id', serviceId);
     url.searchParams.set('state', state);
-    url.searchParams.set('redirect_uri', redirectUri);
     return url.toString();
   },
 
   async exchangeAuthorizationCode({ code }) {
-    return tokenResult(
-      await tokenRequest('/api/v2/token/get', {
-        auth_code: code,
-        grant_type: 'authorized_code',
-      })
-    );
+    const data = await tokenRequest('/api/v2/token/get', {
+      auth_code: code,
+      grant_type: 'authorized_code',
+    });
+    return tokenResult(data, await authorizedShops(text(data.access_token)));
   },
 
   async refreshCredentials(credentials) {
     if (!credentials.refreshToken) throw new Error('Refresh token TikTok Shop tidak tersedia');
-    return tokenResult(
-      await tokenRequest('/api/v2/token/refresh', {
-        refresh_token: credentials.refreshToken,
-        grant_type: 'refresh_token',
-      })
-    );
+    const data = await tokenRequest('/api/v2/token/refresh', {
+      refresh_token: credentials.refreshToken,
+      grant_type: 'refresh_token',
+    });
+    return tokenResult(data, [
+      {
+        id: credentials.shopId,
+        cipher: credentials.merchantId,
+      },
+    ]);
   },
 
-  async listOrders({ credentials, cursor, from, to }) {
+  async listOrders({ credentials, cursor, from, to, orderIds }) {
     const data = await requestJson(
-      '/orders/202309/orders/search',
+      '/order/202309/orders/search',
       credentials,
       {
         page_size: 50,
@@ -238,6 +276,7 @@ export const tiktokShopProvider: MarketplaceProvider = {
       {
         create_time_ge: Math.floor(from.getTime() / 1000),
         create_time_lt: Math.floor(to.getTime() / 1000),
+        ...(orderIds?.length ? { order_ids: orderIds } : {}),
       }
     );
     return {
@@ -305,15 +344,36 @@ export const tiktokShopProvider: MarketplaceProvider = {
   },
 
   verifyWebhook(rawBody, signature) {
-    const { appSecret } = config();
-    return safeHexEqual(signTikTokShopWebhook(rawBody, appSecret), signature);
+    const { appKey, appSecret } = config();
+    return (
+      safeHexEqual(signTikTokShopWebhook(rawBody, appKey, appSecret), signature) ||
+      safeHexEqual(signTikTokShopWebhookRaw(rawBody, appSecret), signature)
+    );
   },
 
   parseWebhook(rawBody) {
     const payload = object(JSON.parse(rawBody));
-    const data = object(payload.data);
+    const rawData = typeof payload.data === 'string' ? JSON.parse(payload.data) : payload.data;
+    const data = object(rawData);
+    const eventId = text(payload.event_id ?? payload.id ?? payload.tts_notification_id)
+      || createHash('sha256').update([
+        text(payload.type ?? payload.event_type),
+        text(payload.shop_id ?? payload.shop_cipher),
+        text(payload.timestamp),
+        rawBody,
+      ].join(':')).digest('hex');
+    const rawEventType = text(payload.event_type ?? payload.type).toUpperCase();
+    const eventType =
+      rawEventType === '1'
+        ? 'ORDER_STATUS_CHANGE'
+        : rawEventType === '11'
+          ? 'CANCELLATION_STATUS_CHANGE'
+          : rawEventType === '12'
+            ? 'RETURN_STATUS_CHANGE'
+            : rawEventType;
     return {
-      eventId: text(payload.event_id ?? payload.id),
+      eventId,
+      eventType: eventType || undefined,
       externalShopId: text(payload.shop_id ?? payload.shop_cipher) || undefined,
       orderId: text(data.order_id ?? data.id) || undefined,
     };

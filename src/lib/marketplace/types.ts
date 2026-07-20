@@ -122,6 +122,7 @@ export type MarketplaceProvider = {
     cursor?: string;
     from: Date;
     to: Date;
+    orderIds?: string[];
   }): Promise<PageResult<NormalizedOrder>>;
   listProducts(input: {
     credentials: MarketplaceCredentials;
@@ -142,6 +143,7 @@ export type MarketplaceProvider = {
   verifyWebhook(rawBody: string, signature: string | null): boolean;
   parseWebhook(rawBody: string): {
     eventId: string;
+    eventType?: string;
     externalShopId?: string;
     orderId?: string;
   };

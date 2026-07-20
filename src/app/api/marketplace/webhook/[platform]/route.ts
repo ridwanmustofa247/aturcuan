@@ -7,8 +7,23 @@ import {
   completeMarketplaceWebhook,
   failMarketplaceWebhook,
 } from '@/lib/marketplace/webhooks';
+import { parseTikTokShopWebhookChallenge } from '@/lib/marketplace/providers/tiktok/signing';
+import { revokeMarketplaceConnection } from '@/lib/marketplace/connections';
 
 export const runtime = 'nodejs';
+
+export async function GET(
+  request: Request,
+  { params }: { params: Promise<{ platform: string }> }
+) {
+  const platform = parseMarketplacePlatform((await params).platform);
+  if (!platform) return NextResponse.json({ error: 'Platform tidak didukung' }, { status: 404 });
+  const challenge = new URL(request.url).searchParams.get('challenge');
+  if (platform === 'TIKTOK_SHOP' && challenge) {
+    return NextResponse.json({ challenge });
+  }
+  return NextResponse.json({ error: 'Validation challenge tidak tersedia' }, { status: 400 });
+}
 
 export async function POST(
   request: Request,
@@ -18,10 +33,13 @@ export async function POST(
   if (!platform) return NextResponse.json({ error: 'Platform tidak didukung' }, { status: 404 });
 
   const rawBody = await request.text();
+  if (platform === 'TIKTOK_SHOP') {
+    const challenge = parseTikTokShopWebhookChallenge(rawBody);
+    if (challenge) return NextResponse.json({ challenge });
+  }
   const signature =
-    platform === 'SHOPEE'
-      ? request.headers.get('authorization')
-      : request.headers.get('x-tts-hmac-sha256');
+    request.headers.get('authorization') ??
+    request.headers.get('x-tts-hmac-sha256');
   const provider = marketplaceProvider(platform);
   try {
     if (!provider.verifyWebhook(rawBody, signature)) {
@@ -57,12 +75,29 @@ export async function POST(
   if (!claimed) return NextResponse.json({ ok: true, duplicate: true });
 
   try {
+    const eventType = event.eventType?.toUpperCase() ?? '';
+    if (
+      platform === 'TIKTOK_SHOP' &&
+      (eventType === 'SELLER_DEAUTHORIZATION' || eventType === 'SELLER_AUTHORIZATION_REVOKED')
+    ) {
+      await revokeMarketplaceConnection(connection.companyId, connection.id);
+      await completeMarketplaceWebhook(platform, event.eventId);
+      return NextResponse.json({ ok: true, connectionRevoked: true });
+    }
+
+    const resource =
+      eventType.includes('PRODUCT')
+        ? 'PRODUCTS'
+        : eventType.includes('FINANCE') || eventType.includes('STATEMENT')
+          ? 'FINANCE'
+          : 'ORDERS';
     await syncMarketplaceConnection({
       companyId: connection.companyId,
       connectionId: connection.id,
-      resource: 'ORDERS',
+      resource,
       trigger: 'WEBHOOK',
       from: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000),
+      orderIds: resource === 'ORDERS' && event.orderId ? [event.orderId] : undefined,
     });
     await completeMarketplaceWebhook(platform, event.eventId);
     return NextResponse.json({ ok: true });
