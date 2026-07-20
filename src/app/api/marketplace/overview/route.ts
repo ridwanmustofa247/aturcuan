@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { endOfMonth, startOfMonth } from 'date-fns';
-import { requireCompanyAccess } from '@/lib/api-auth';
+import { requireMarketplacePreviewAccess } from '@/lib/marketplace/access';
 import { getMarketplaceOverview } from '@/lib/marketplace/analytics/query';
 import { parseMarketplacePlatform } from '@/lib/marketplace/providers';
 
@@ -11,7 +11,7 @@ function parseDate(value: string | null, fallback: Date) {
 }
 
 export async function GET(request: Request) {
-  const authResult = await requireCompanyAccess({ feature: 'marketplace' });
+  const authResult = await requireMarketplacePreviewAccess();
   if (!authResult.ok) return authResult.response;
   const query = new URL(request.url).searchParams;
   const now = new Date();

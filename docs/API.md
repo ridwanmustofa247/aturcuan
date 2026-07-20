@@ -147,9 +147,12 @@ Semua route di bawah ini memanggil `requireFeature(companyId, 'debts')`.
 
 ---
 
-## Marketplace (Pro / Business)
+## Marketplace (Coming Soon — super admin preview)
 
-Semua route dashboard memakai `requireCompanyAccess({ feature: 'marketplace' })`. Token seller disimpan terenkripsi dan tidak pernah dikirim ke browser.
+Semua route dashboard marketplace dibatasi ke `User.isSuperAdmin` selama fase preview.
+Pengguna biasa mendapat `403 MARKETPLACE_COMING_SOON`. Webhook dan cron tetap memakai
+signature/secret masing-masing agar koneksi preview dapat diuji. Token seller disimpan
+terenkripsi dan tidak pernah dikirim ke browser.
 
 | Method | Path | Keterangan |
 |--------|------|------------|

@@ -9505,6 +9505,12 @@ div[id^='snap-'],
   width: auto;
 }
 
+.marketplace-header .page-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
 .marketplace-tabs {
   overflow-x: auto;
 }

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { requireCompanyAccess } from '@/lib/api-auth';
+import { requireMarketplacePreviewAccess } from '@/lib/marketplace/access';
 import { createMarketplaceOAuthState } from '@/lib/marketplace/oauth';
 import { marketplaceProvider, parseMarketplacePlatform } from '@/lib/marketplace/providers';
 
@@ -7,8 +7,7 @@ export async function GET(
   request: Request,
   { params }: { params: Promise<{ platform: string }> }
 ) {
-  const authResult = await requireCompanyAccess({
-    feature: 'marketplace',
+  const authResult = await requireMarketplacePreviewAccess({
     write: true,
     roles: ['OWNER', 'ADMIN'],
   });

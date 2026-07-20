@@ -1,11 +1,11 @@
 import { NextResponse } from 'next/server';
 import type { Prisma } from '@prisma/client';
-import { requireCompanyAccess } from '@/lib/api-auth';
+import { requireMarketplacePreviewAccess } from '@/lib/marketplace/access';
 import { prisma } from '@/lib/prisma';
 import { parseMarketplacePlatform } from '@/lib/marketplace/providers';
 
 export async function GET(request: Request) {
-  const authResult = await requireCompanyAccess({ feature: 'marketplace' });
+  const authResult = await requireMarketplacePreviewAccess();
   if (!authResult.ok) return authResult.response;
   const query = new URL(request.url).searchParams;
   const page = Math.max(1, Number(query.get('page') || 1));

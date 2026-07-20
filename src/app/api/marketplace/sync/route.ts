@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { requireCompanyAccess } from '@/lib/api-auth';
+import { requireMarketplacePreviewAccess } from '@/lib/marketplace/access';
 import { syncMarketplaceConnection } from '@/lib/marketplace/sync';
 import type { MarketplaceSyncResource } from '@/lib/marketplace/types';
 import { checkRateLimit, rateLimitResponse } from '@/lib/rate-limit';
@@ -7,7 +7,7 @@ import { checkRateLimit, rateLimitResponse } from '@/lib/rate-limit';
 const RESOURCES = new Set<MarketplaceSyncResource>(['ORDERS', 'PRODUCTS', 'FINANCE', 'ADS']);
 
 export async function POST(request: Request) {
-  const authResult = await requireCompanyAccess({ feature: 'marketplace', write: true });
+  const authResult = await requireMarketplacePreviewAccess({ write: true });
   if (!authResult.ok) return authResult.response;
   const limited = checkRateLimit(authResult.auth.userId, {
     name: 'marketplace-sync',
