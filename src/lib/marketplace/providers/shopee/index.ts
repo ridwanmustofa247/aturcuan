@@ -132,7 +132,7 @@ export function normalizeShopeeOrder(value: unknown): NormalizedOrder {
   };
 }
 
-function normalizeSettlement(value: unknown): NormalizedSettlement {
+export function normalizeShopeeSettlement(value: unknown): NormalizedSettlement {
   const row = object(value);
   const income = object(row.order_income ?? row);
   return {
@@ -287,8 +287,23 @@ export const shopeeProvider: MarketplaceProvider = {
       })
     );
     const rows = list(page.escrow_list ?? page.order_income_list);
+    const detailedRows = [];
+    for (const entry of rows) {
+      const row = object(entry);
+      const orderSn = text(row.order_sn);
+      if (!orderSn || row.order_income) {
+        detailedRows.push(row);
+        continue;
+      }
+      const detail = unwrapResponse(
+        await getJson('/api/v2/payment/get_escrow_detail', credentials, {
+          order_sn: orderSn,
+        })
+      );
+      detailedRows.push({ ...row, ...detail, order_sn: orderSn });
+    }
     return {
-      items: rows.map(normalizeSettlement),
+      items: detailedRows.map(normalizeShopeeSettlement),
       nextCursor: page.more ? String(Number(cursor || 1) + 1) : undefined,
     };
   },

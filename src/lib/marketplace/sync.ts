@@ -278,6 +278,51 @@ async function upsertSettlement(connection: MarketplaceConnection, settlement: N
       rawPayloadHash: sha256(JSON.stringify(settlement.rawPayload)),
     },
   });
+  if (settlement.externalOrderId) {
+    const order = await prisma.marketplaceOrder.findUnique({
+      where: {
+        connectionId_externalOrderId: {
+          connectionId: connection.id,
+          externalOrderId: settlement.externalOrderId,
+        },
+      },
+      select: { id: true, costOfGoods: true },
+    });
+    if (order) {
+      const feeAmount = new Prisma.Decimal(settlement.feeAmount).abs();
+      const refundAmount = new Prisma.Decimal(settlement.refundAmount).abs();
+      const netRevenue = new Prisma.Decimal(settlement.netAmount);
+      await prisma.$transaction([
+        prisma.marketplaceOrder.update({
+          where: { id: order.id },
+          data: {
+            marketplaceFee: feeAmount,
+            refundAmount,
+            netRevenue,
+            profitBeforeAds: netRevenue.minus(order.costOfGoods),
+          },
+        }),
+        prisma.marketplaceFee.upsert({
+          where: {
+            orderId_type_externalId: {
+              orderId: order.id,
+              type: 'SETTLEMENT',
+              externalId: settlement.externalSettlementId,
+            },
+          },
+          create: {
+            companyId: connection.companyId,
+            orderId: order.id,
+            externalId: settlement.externalSettlementId,
+            type: 'SETTLEMENT',
+            label: 'Biaya marketplace pada settlement',
+            amount: feeAmount,
+          },
+          update: { amount: feeAmount },
+        }),
+      ]);
+    }
+  }
   return existing ? 'updated' : 'created';
 }
 

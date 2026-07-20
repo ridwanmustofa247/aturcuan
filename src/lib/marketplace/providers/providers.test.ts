@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 vi.mock('server-only', () => ({}));
 
-import { normalizeShopeeOrder } from './shopee';
+import { normalizeShopeeOrder, normalizeShopeeSettlement } from './shopee';
 import { signShopeeRequest, signShopeeWebhook } from './shopee/signing';
 import { normalizeTikTokShopOrder } from './tiktok';
 import { signTikTokShopRequest, signTikTokShopWebhook } from './tiktok/signing';
@@ -54,6 +54,27 @@ describe('Shopee provider contract', () => {
       quantity: '2',
       sellerDiscount: '20000',
       lineTotal: '180000',
+    });
+  });
+
+  it('menormalisasi escrow Shopee sebagai sumber rekonsiliasi biaya', () => {
+    expect(
+      normalizeShopeeSettlement({
+        order_sn: 'SHP-1',
+        escrow_release_id: 'escrow-1',
+        order_income: {
+          order_original_price: '180000',
+          commission_fee: '9000',
+          refund_amount: '0',
+          escrow_amount: '171000',
+        },
+      })
+    ).toMatchObject({
+      externalSettlementId: 'escrow-1',
+      externalOrderId: 'SHP-1',
+      grossAmount: '180000',
+      feeAmount: '9000',
+      netAmount: '171000',
     });
   });
 });
