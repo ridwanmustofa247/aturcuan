@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { Plus, Search, Edit2, Trash2, X, TrendingDown, ArrowUpDown } from 'lucide-react';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import CurrencyInput from '@/components/CurrencyInput';
@@ -69,6 +69,8 @@ export default function ExpensesPage() {
   const [pockets, setPockets] = useState<AllocationPocket[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
   const [accountFilter, setAccountFilter] = useState('');
@@ -129,12 +131,16 @@ export default function ExpensesPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (savingRef.current) return;
     setFormError('');
 
     if (showPocketSelect && !formData.allocationCategoryId) {
       setFormError('Pilih kantong sumber dana');
       return;
     }
+
+    savingRef.current = true;
+    setSaving(true);
 
     try {
       const isEdit = !!formData.id;
@@ -170,6 +176,9 @@ export default function ExpensesPage() {
     } catch (error) {
       console.error('Error saving transaction:', error);
       setFormError('Terjadi kesalahan saat menyimpan');
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
   };
 
@@ -544,7 +553,11 @@ export default function ExpensesPage() {
           <div className="modal-content">
             <div className="modal-header">
               <h2>{formData.id ? 'Edit Pengeluaran' : 'Tambah Pengeluaran Baru'}</h2>
-              <button className="btn-ghost" onClick={() => setIsModalOpen(false)}>
+              <button
+                className="btn-ghost"
+                onClick={() => setIsModalOpen(false)}
+                disabled={saving}
+              >
                 <X size={20} />
               </button>
             </div>
@@ -563,6 +576,7 @@ export default function ExpensesPage() {
                     value={formData.date}
                     onChange={(e) => setFormData({ ...formData, date: e.target.value })}
                     required
+                    disabled={saving}
                   />
                 </div>
                 <div className="form-group">
@@ -572,6 +586,7 @@ export default function ExpensesPage() {
                     value={formData.categoryId}
                     onChange={(e) => setFormData({ ...formData, categoryId: e.target.value })}
                     required
+                    disabled={saving}
                   >
                     <option value="">Pilih Kategori</option>
                     {categories.map((c) => (
@@ -588,6 +603,7 @@ export default function ExpensesPage() {
                     value={formData.accountId}
                     onChange={(e) => handleAccountChange(e.target.value)}
                     required
+                    disabled={saving}
                   >
                     <option value="">Pilih Rekening</option>
                     {accounts.map((a) => (
@@ -607,6 +623,7 @@ export default function ExpensesPage() {
                         setFormData({ ...formData, allocationCategoryId: e.target.value })
                       }
                       required
+                      disabled={saving}
                     >
                       <option value="">Pilih kantong</option>
                       {pocketsForAccount.map((p) => (
@@ -628,6 +645,7 @@ export default function ExpensesPage() {
                     onValueChange={(amount) => setFormData({ ...formData, amount })}
                     placeholder="0"
                     required
+                    disabled={saving}
                   />
                 </div>
                 <div className="form-group">
@@ -639,15 +657,21 @@ export default function ExpensesPage() {
                     onChange={(e) => setFormData({ ...formData, description: e.target.value })}
                     placeholder="Keterangan transaksi"
                     required
+                    disabled={saving}
                   />
                 </div>
               </div>
               <div className="modal-footer">
-                <button type="button" className="btn btn-secondary" onClick={() => setIsModalOpen(false)}>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setIsModalOpen(false)}
+                  disabled={saving}
+                >
                   Batal
                 </button>
-                <button type="submit" className="btn btn-primary">
-                  Simpan
+                <button type="submit" className="btn btn-primary" disabled={saving}>
+                  {saving ? 'Menyimpan...' : 'Simpan'}
                 </button>
               </div>
             </form>
