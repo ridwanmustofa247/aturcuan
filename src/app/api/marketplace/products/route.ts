@@ -1,0 +1,97 @@
+import { NextResponse } from 'next/server';
+import { Prisma } from '@prisma/client';
+import { requireCompanyAccess } from '@/lib/api-auth';
+import { prisma } from '@/lib/prisma';
+import { recalculateMarketplaceProductCosts } from '@/lib/marketplace/analytics/recalculate';
+
+export async function GET(request: Request) {
+  const authResult = await requireCompanyAccess({ feature: 'marketplace' });
+  if (!authResult.ok) return authResult.response;
+  const query = new URL(request.url).searchParams;
+  const products = await prisma.marketplaceProduct.findMany({
+    where: {
+      companyId: authResult.auth.companyId,
+      ...(query.get('connectionId') ? { connectionId: query.get('connectionId')! } : {}),
+    },
+    include: {
+      connection: { select: { platform: true, shopName: true } },
+      product: { select: { id: true, name: true, sku: true } },
+      costs: { orderBy: { effectiveFrom: 'desc' }, take: 1 },
+    },
+    orderBy: [{ connection: { platform: 'asc' } }, { name: 'asc' }],
+  });
+  return NextResponse.json({
+    products: products.map((product) => ({
+      ...product,
+      currentCost: product.costs[0] ? Number(product.costs[0].unitCost) : null,
+      costEffectiveFrom: product.costs[0]?.effectiveFrom ?? null,
+      costs: undefined,
+    })),
+  });
+}
+
+export async function PATCH(request: Request) {
+  const authResult = await requireCompanyAccess({ feature: 'marketplace', write: true });
+  if (!authResult.ok) return authResult.response;
+  const body = (await request.json().catch(() => null)) as {
+    marketplaceProductId?: string;
+    unitCost?: number;
+    effectiveFrom?: string;
+    productId?: string | null;
+  } | null;
+  if (!body?.marketplaceProductId) {
+    return NextResponse.json({ error: 'Produk marketplace wajib dipilih' }, { status: 400 });
+  }
+  const marketplaceProduct = await prisma.marketplaceProduct.findFirst({
+    where: { id: body.marketplaceProductId, companyId: authResult.auth.companyId },
+    select: { id: true },
+  });
+  if (!marketplaceProduct) {
+    return NextResponse.json({ error: 'Produk marketplace tidak ditemukan' }, { status: 404 });
+  }
+
+  if (body.productId !== undefined && body.productId !== null) {
+    const internalProduct = await prisma.product.findFirst({
+      where: { id: body.productId, companyId: authResult.auth.companyId },
+      select: { id: true },
+    });
+    if (!internalProduct) {
+      return NextResponse.json({ error: 'Produk internal tidak ditemukan' }, { status: 400 });
+    }
+  }
+  if (body.unitCost !== undefined && (!Number.isFinite(body.unitCost) || body.unitCost < 0)) {
+    return NextResponse.json({ error: 'HPP harus berupa angka positif' }, { status: 400 });
+  }
+
+  await prisma.marketplaceProduct.update({
+    where: { id: marketplaceProduct.id },
+    data: body.productId !== undefined ? { productId: body.productId } : {},
+  });
+  if (body.unitCost !== undefined) {
+    const effectiveFrom = body.effectiveFrom ? new Date(body.effectiveFrom) : new Date();
+    if (Number.isNaN(effectiveFrom.getTime())) {
+      return NextResponse.json({ error: 'Tanggal efektif tidak valid' }, { status: 400 });
+    }
+    effectiveFrom.setUTCHours(0, 0, 0, 0);
+    await prisma.marketplaceProductCost.upsert({
+      where: {
+        marketplaceProductId_effectiveFrom: {
+          marketplaceProductId: marketplaceProduct.id,
+          effectiveFrom,
+        },
+      },
+      create: {
+        companyId: authResult.auth.companyId,
+        marketplaceProductId: marketplaceProduct.id,
+        unitCost: new Prisma.Decimal(body.unitCost),
+        effectiveFrom,
+      },
+      update: { unitCost: new Prisma.Decimal(body.unitCost) },
+    });
+  }
+  const recalculated = await recalculateMarketplaceProductCosts({
+    companyId: authResult.auth.companyId,
+    marketplaceProductId: marketplaceProduct.id,
+  });
+  return NextResponse.json({ ok: true, recalculated });
+}
