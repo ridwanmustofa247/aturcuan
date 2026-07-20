@@ -1,0 +1,484 @@
+import 'server-only';
+import { Prisma, type MarketplaceConnection } from '@prisma/client';
+import { prisma } from '@/lib/prisma';
+import { calculateProfit } from '@/lib/marketplace/analytics/calculations';
+import { connectionCredentials } from '@/lib/marketplace/connections';
+import { encryptMarketplaceSecret, sha256 } from '@/lib/marketplace/crypto';
+import { marketplaceProvider } from '@/lib/marketplace/providers';
+import type {
+  MarketplaceCredentials,
+  MarketplaceSyncResource,
+  NormalizedAdCampaign,
+  NormalizedOrder,
+  NormalizedProduct,
+  NormalizedSettlement,
+} from '@/lib/marketplace/types';
+
+const MAX_PAGES_PER_RUN = 20;
+const BACKFILL_DAYS = 90;
+
+type Counters = { fetched: number; created: number; updated: number };
+
+async function usableCredentials(connection: MarketplaceConnection) {
+  const provider = marketplaceProvider(connection.platform);
+  const credentials = connectionCredentials(connection);
+  const expiresSoon =
+    connection.accessTokenExpiresAt &&
+    connection.accessTokenExpiresAt.getTime() <= Date.now() + 5 * 60 * 1000;
+  if (!expiresSoon) return credentials;
+
+  const refreshed = await provider.refreshCredentials(credentials);
+  await prisma.marketplaceConnection.update({
+    where: { id: connection.id },
+    data: {
+      credentialsEncrypted: encryptMarketplaceSecret(refreshed.credentials),
+      accessTokenExpiresAt: refreshed.accessTokenExpiresAt,
+      refreshTokenExpiresAt: refreshed.refreshTokenExpiresAt,
+      status: 'ACTIVE',
+      lastSyncError: null,
+    },
+  });
+  return refreshed.credentials;
+}
+
+async function upsertProduct(connection: MarketplaceConnection, product: NormalizedProduct) {
+  const existing = await prisma.marketplaceProduct.findUnique({
+    where: {
+      connectionId_externalProductId_externalSku: {
+        connectionId: connection.id,
+        externalProductId: product.externalProductId,
+        externalSku: product.externalSku,
+      },
+    },
+    select: { id: true },
+  });
+  await prisma.marketplaceProduct.upsert({
+    where: {
+      connectionId_externalProductId_externalSku: {
+        connectionId: connection.id,
+        externalProductId: product.externalProductId,
+        externalSku: product.externalSku,
+      },
+    },
+    create: {
+      companyId: connection.companyId,
+      connectionId: connection.id,
+      ...product,
+    },
+    update: {
+      name: product.name,
+      status: product.status,
+    },
+  });
+  return existing ? 'updated' : 'created';
+}
+
+async function productAndCost(
+  connection: MarketplaceConnection,
+  item: NormalizedOrder['items'][number],
+  orderedAt: Date
+) {
+  const product = await prisma.marketplaceProduct.findFirst({
+    where: {
+      connectionId: connection.id,
+      OR: [
+        ...(item.externalProductId
+          ? [{ externalProductId: item.externalProductId }]
+          : []),
+        ...(item.externalSku ? [{ externalSku: item.externalSku }] : []),
+      ],
+    },
+    select: {
+      id: true,
+      costs: {
+        where: { effectiveFrom: { lte: orderedAt } },
+        orderBy: { effectiveFrom: 'desc' },
+        take: 1,
+        select: { unitCost: true },
+      },
+    },
+  });
+  return {
+    marketplaceProductId: product?.id,
+    unitCost: product?.costs[0]?.unitCost ?? null,
+  };
+}
+
+async function upsertOrder(connection: MarketplaceConnection, order: NormalizedOrder) {
+  const existing = await prisma.marketplaceOrder.findUnique({
+    where: {
+      connectionId_externalOrderId: {
+        connectionId: connection.id,
+        externalOrderId: order.externalOrderId,
+      },
+    },
+    select: { id: true },
+  });
+
+  await prisma.$transaction(async (tx) => {
+    const saved = await tx.marketplaceOrder.upsert({
+      where: {
+        connectionId_externalOrderId: {
+          connectionId: connection.id,
+          externalOrderId: order.externalOrderId,
+        },
+      },
+      create: {
+        companyId: connection.companyId,
+        connectionId: connection.id,
+        externalOrderId: order.externalOrderId,
+        orderNumber: order.orderNumber,
+        status: order.status,
+        currency: order.currency,
+        orderedAt: order.orderedAt,
+        paidAt: order.paidAt,
+        completedAt: order.completedAt,
+        buyerAlias: order.buyerAlias,
+        sourceUpdatedAt: order.sourceUpdatedAt,
+        rawPayloadHash: sha256(JSON.stringify(order.rawPayload)),
+      },
+      update: {
+        orderNumber: order.orderNumber,
+        status: order.status,
+        currency: order.currency,
+        paidAt: order.paidAt,
+        completedAt: order.completedAt,
+        buyerAlias: order.buyerAlias,
+        sourceUpdatedAt: order.sourceUpdatedAt,
+        rawPayloadHash: sha256(JSON.stringify(order.rawPayload)),
+      },
+    });
+
+    await Promise.all([
+      tx.marketplaceOrderItem.deleteMany({ where: { orderId: saved.id } }),
+      tx.marketplaceFee.deleteMany({ where: { orderId: saved.id } }),
+      tx.marketplaceRefund.deleteMany({ where: { orderId: saved.id } }),
+    ]);
+
+    const costOfGoods: Prisma.Decimal[] = [];
+    const itemGrossSales: Prisma.Decimal[] = [];
+    for (const item of order.items) {
+      const mapped = await productAndCost(connection, item, order.orderedAt);
+      const quantity = new Prisma.Decimal(item.quantity);
+      const unitCost = mapped.unitCost;
+      const itemCost = unitCost ? unitCost.times(quantity) : new Prisma.Decimal(0);
+      costOfGoods.push(itemCost);
+      itemGrossSales.push(new Prisma.Decimal(item.unitPrice).times(quantity));
+      await tx.marketplaceOrderItem.create({
+        data: {
+          companyId: connection.companyId,
+          orderId: saved.id,
+          marketplaceProductId: mapped.marketplaceProductId,
+          externalItemId: item.externalItemId,
+          externalProductId: item.externalProductId,
+          externalSku: item.externalSku,
+          name: item.name,
+          quantity,
+          unitPrice: new Prisma.Decimal(item.unitPrice),
+          sellerDiscount: new Prisma.Decimal(item.sellerDiscount),
+          platformDiscount: new Prisma.Decimal(item.platformDiscount),
+          lineTotal: new Prisma.Decimal(item.lineTotal),
+          unitCostSnapshot: unitCost,
+          costOfGoods: itemCost,
+        },
+      });
+    }
+
+    if (order.fees.length > 0) {
+      await tx.marketplaceFee.createMany({
+        data: order.fees.map((fee) => ({
+          companyId: connection.companyId,
+          orderId: saved.id,
+          externalId: fee.externalId,
+          type: fee.type,
+          label: fee.label,
+          amount: new Prisma.Decimal(fee.amount).abs(),
+        })),
+      });
+    }
+    if (order.refunds.length > 0) {
+      await tx.marketplaceRefund.createMany({
+        data: order.refunds.map((refund) => ({
+          companyId: connection.companyId,
+          orderId: saved.id,
+          externalRefundId: refund.externalRefundId,
+          status: refund.status,
+          amount: new Prisma.Decimal(refund.amount).abs(),
+          reason: refund.reason,
+          refundedAt: refund.refundedAt,
+        })),
+      });
+    }
+
+    const totals = calculateProfit({
+      itemGrossSales,
+      sellerDiscount: order.sellerDiscount,
+      platformDiscount: order.platformDiscount,
+      refunds: order.refunds.map((refund) => refund.amount),
+      fees: order.fees.map((fee) => fee.amount),
+      sellerShippingCost: order.sellerShippingCost,
+      reimbursement: order.reimbursement,
+      costOfGoods,
+    });
+    await tx.marketplaceOrder.update({
+      where: { id: saved.id },
+      data: {
+        grossSales: totals.grossSales,
+        sellerDiscount: totals.sellerDiscount,
+        platformDiscount: totals.platformDiscount,
+        refundAmount: totals.refundAmount,
+        marketplaceFee: totals.marketplaceFee,
+        sellerShippingCost: totals.sellerShippingCost,
+        reimbursement: totals.reimbursement,
+        netRevenue: totals.netRevenue,
+        costOfGoods: totals.costOfGoods,
+        profitBeforeAds: totals.profitBeforeAds,
+      },
+    });
+  });
+  return existing ? 'updated' : 'created';
+}
+
+async function upsertSettlement(connection: MarketplaceConnection, settlement: NormalizedSettlement) {
+  const key = {
+    connectionId_externalSettlementId: {
+      connectionId: connection.id,
+      externalSettlementId: settlement.externalSettlementId,
+    },
+  };
+  const existing = await prisma.marketplaceSettlement.findUnique({ where: key, select: { id: true } });
+  await prisma.marketplaceSettlement.upsert({
+    where: key,
+    create: {
+      companyId: connection.companyId,
+      connectionId: connection.id,
+      externalSettlementId: settlement.externalSettlementId,
+      externalOrderId: settlement.externalOrderId,
+      status: settlement.status,
+      currency: settlement.currency,
+      grossAmount: new Prisma.Decimal(settlement.grossAmount),
+      feeAmount: new Prisma.Decimal(settlement.feeAmount).abs(),
+      refundAmount: new Prisma.Decimal(settlement.refundAmount).abs(),
+      netAmount: new Prisma.Decimal(settlement.netAmount),
+      periodStart: settlement.periodStart,
+      periodEnd: settlement.periodEnd,
+      settledAt: settlement.settledAt,
+      rawPayloadHash: sha256(JSON.stringify(settlement.rawPayload)),
+    },
+    update: {
+      externalOrderId: settlement.externalOrderId,
+      status: settlement.status,
+      grossAmount: new Prisma.Decimal(settlement.grossAmount),
+      feeAmount: new Prisma.Decimal(settlement.feeAmount).abs(),
+      refundAmount: new Prisma.Decimal(settlement.refundAmount).abs(),
+      netAmount: new Prisma.Decimal(settlement.netAmount),
+      periodStart: settlement.periodStart,
+      periodEnd: settlement.periodEnd,
+      settledAt: settlement.settledAt,
+      rawPayloadHash: sha256(JSON.stringify(settlement.rawPayload)),
+    },
+  });
+  return existing ? 'updated' : 'created';
+}
+
+async function upsertAds(connection: MarketplaceConnection, campaign: NormalizedAdCampaign) {
+  const product = campaign.externalProductId
+    ? await prisma.marketplaceProduct.findFirst({
+        where: {
+          connectionId: connection.id,
+          externalProductId: campaign.externalProductId,
+          ...(campaign.externalSku ? { externalSku: campaign.externalSku } : {}),
+        },
+        select: { id: true },
+      })
+    : null;
+  const existing = await prisma.marketplaceAdCampaign.findUnique({
+    where: {
+      connectionId_externalCampaignId: {
+        connectionId: connection.id,
+        externalCampaignId: campaign.externalCampaignId,
+      },
+    },
+    select: { id: true },
+  });
+  const saved = await prisma.marketplaceAdCampaign.upsert({
+    where: {
+      connectionId_externalCampaignId: {
+        connectionId: connection.id,
+        externalCampaignId: campaign.externalCampaignId,
+      },
+    },
+    create: {
+      companyId: connection.companyId,
+      connectionId: connection.id,
+      marketplaceProductId: product?.id,
+      externalCampaignId: campaign.externalCampaignId,
+      name: campaign.name,
+      campaignType: campaign.campaignType,
+      status: campaign.status,
+    },
+    update: {
+      marketplaceProductId: product?.id,
+      name: campaign.name,
+      campaignType: campaign.campaignType,
+      status: campaign.status,
+    },
+  });
+  for (const metric of campaign.metrics) {
+    await prisma.marketplaceAdMetric.upsert({
+      where: { campaignId_date: { campaignId: saved.id, date: metric.date } },
+      create: {
+        companyId: connection.companyId,
+        campaignId: saved.id,
+        ...metric,
+        spend: new Prisma.Decimal(metric.spend),
+        attributedSales: new Prisma.Decimal(metric.attributedSales),
+      },
+      update: {
+        impressions: metric.impressions,
+        clicks: metric.clicks,
+        orders: metric.orders,
+        unitsSold: metric.unitsSold,
+        spend: new Prisma.Decimal(metric.spend),
+        attributedSales: new Prisma.Decimal(metric.attributedSales),
+      },
+    });
+  }
+  return existing ? 'updated' : 'created';
+}
+
+async function syncPages<T>(
+  fetchPage: (cursor?: string) => Promise<{ items: T[]; nextCursor?: string }>,
+  apply: (item: T) => Promise<'created' | 'updated'>
+): Promise<Counters> {
+  const counters: Counters = { fetched: 0, created: 0, updated: 0 };
+  let cursor: string | undefined;
+  for (let page = 0; page < MAX_PAGES_PER_RUN; page += 1) {
+    const result = await fetchPage(cursor);
+    counters.fetched += result.items.length;
+    for (const item of result.items) {
+      counters[await apply(item)] += 1;
+    }
+    if (!result.nextCursor || result.nextCursor === cursor) break;
+    cursor = result.nextCursor;
+  }
+  return counters;
+}
+
+export async function syncMarketplaceConnection(input: {
+  companyId: string;
+  connectionId: string;
+  resource: MarketplaceSyncResource;
+  trigger: 'MANUAL' | 'CRON' | 'WEBHOOK';
+  from?: Date;
+  to?: Date;
+}) {
+  const connection = await prisma.marketplaceConnection.findFirst({
+    where: { id: input.connectionId, companyId: input.companyId, status: 'ACTIVE' },
+  });
+  if (!connection) throw new Error('Koneksi marketplace aktif tidak ditemukan');
+
+  const log = await prisma.marketplaceSyncLog.create({
+    data: {
+      companyId: input.companyId,
+      connectionId: input.connectionId,
+      resource: input.resource,
+      trigger: input.trigger,
+    },
+  });
+  const provider = marketplaceProvider(connection.platform);
+  const from =
+    input.from ??
+    connection.lastOrderSyncAt ??
+    new Date(Date.now() - BACKFILL_DAYS * 24 * 60 * 60 * 1000);
+  const to = input.to ?? new Date();
+
+  try {
+    const credentials: MarketplaceCredentials = await usableCredentials(connection);
+    let counters: Counters;
+    if (input.resource === 'ORDERS') {
+      counters = await syncPages(
+        (cursor) => provider.listOrders({ credentials, cursor, from, to }),
+        (item) => upsertOrder(connection, item)
+      );
+    } else if (input.resource === 'PRODUCTS') {
+      counters = await syncPages(
+        (cursor) => provider.listProducts({ credentials, cursor }),
+        (item) => upsertProduct(connection, item)
+      );
+    } else if (input.resource === 'FINANCE') {
+      counters = await syncPages(
+        (cursor) => provider.listSettlements({ credentials, cursor, from, to }),
+        (item) => upsertSettlement(connection, item)
+      );
+    } else {
+      counters = await syncPages(
+        (cursor) => provider.listAds({ credentials, cursor, from, to }),
+        (item) => upsertAds(connection, item)
+      );
+    }
+
+    const timestampField =
+      input.resource === 'ORDERS'
+        ? { lastOrderSyncAt: to }
+        : input.resource === 'FINANCE'
+          ? { lastFinanceSyncAt: to }
+          : input.resource === 'ADS'
+            ? { lastAdsSyncAt: to }
+            : {};
+    await prisma.$transaction([
+      prisma.marketplaceSyncLog.update({
+        where: { id: log.id },
+        data: { ...counters, status: 'SUCCESS', finishedAt: new Date() },
+      }),
+      prisma.marketplaceConnection.update({
+        where: { id: connection.id },
+        data: { ...timestampField, lastSyncError: null },
+      }),
+    ]);
+    return counters;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Sinkronisasi marketplace gagal';
+    await prisma.$transaction([
+      prisma.marketplaceSyncLog.update({
+        where: { id: log.id },
+        data: { status: 'FAILED', errorMessage: message.slice(0, 1000), finishedAt: new Date() },
+      }),
+      prisma.marketplaceConnection.update({
+        where: { id: connection.id },
+        data: { status: 'ERROR', lastSyncError: message.slice(0, 1000) },
+      }),
+    ]);
+    throw error;
+  }
+}
+
+export async function syncAllMarketplaceConnections() {
+  const connections = await prisma.marketplaceConnection.findMany({ where: { status: 'ACTIVE' } });
+  const results = [];
+  for (const connection of connections) {
+    for (const resource of ['PRODUCTS', 'ORDERS', 'FINANCE', 'ADS'] as const) {
+      try {
+        results.push({
+          connectionId: connection.id,
+          resource,
+          ok: true,
+          result: await syncMarketplaceConnection({
+            companyId: connection.companyId,
+            connectionId: connection.id,
+            resource,
+            trigger: 'CRON',
+          }),
+        });
+      } catch (error) {
+        results.push({
+          connectionId: connection.id,
+          resource,
+          ok: false,
+          error: error instanceof Error ? error.message : 'Unknown error',
+        });
+      }
+    }
+  }
+  return results;
+}

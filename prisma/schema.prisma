@@ -15,33 +15,39 @@ enum InvoiceStatus {
   CANCELED
 }
 
+enum MarketplacePlatform {
+  SHOPEE
+  TIKTOK_SHOP
+}
+
 model User {
-  id                      String          @id @default(cuid())
-  email                   String          @unique
+  id                      String                  @id @default(cuid())
+  email                   String                  @unique
   password                String?
   name                    String
   avatar                  String?
   gender                  String?
   phone                   String?
-  isSuperAdmin            Boolean         @default(false)
+  isSuperAdmin            Boolean                 @default(false)
   /// Last workspace the user switched to; JWT company claims sync from this (membership-validated).
   activeCompanyId         String?
   emailVerified           DateTime?
-  emailVerifyToken        String?         @unique
+  emailVerifyToken        String?                 @unique
   emailVerifyExpires      DateTime?
   passwordResetCode       String?
   passwordResetExpires    DateTime?
-  twoFactorEnabled        Boolean         @default(false)
+  twoFactorEnabled        Boolean                 @default(false)
   twoFactorCode           String?
   twoFactorExpires        DateTime?
   twoFactorSensitiveUntil DateTime?
   /// Set after successful login/Google OTP; cleared on Google sign-in when 2FA is on.
   twoFactorVerifiedAt     DateTime?
-  createdAt               DateTime        @default(now())
+  createdAt               DateTime                @default(now())
   members                 Member[]
   whatsappLinks           WhatsAppLink[]
   whatsappActionLogs      WhatsAppActionLog[]
   deviceSessions          DeviceSession[]
+  marketplaceConnections  MarketplaceConnection[]
 }
 
 model DeviceSession {
@@ -100,6 +106,18 @@ model Company {
   invoicePayments           InvoicePayment[]
   invoicePaymentAllocations InvoicePaymentAllocation[]
   invoiceReminderLogs       InvoiceReminderLog[]
+  marketplaceConnections    MarketplaceConnection[]
+  marketplaceProducts       MarketplaceProduct[]
+  marketplaceProductCosts   MarketplaceProductCost[]
+  marketplaceOrders         MarketplaceOrder[]
+  marketplaceOrderItems     MarketplaceOrderItem[]
+  marketplaceFees           MarketplaceFee[]
+  marketplaceRefunds        MarketplaceRefund[]
+  marketplaceSettlements    MarketplaceSettlement[]
+  marketplaceAdCampaigns    MarketplaceAdCampaign[]
+  marketplaceAdMetrics      MarketplaceAdMetric[]
+  marketplaceSyncLogs       MarketplaceSyncLog[]
+  marketplaceOAuthStates    MarketplaceOAuthState[]
 }
 
 /// Display-only group of kantong (saldo grup = Σ displayBalance anggota). Terpisah dari aturan %.
@@ -377,22 +395,315 @@ model Customer {
 }
 
 model Product {
-  id           String        @id @default(cuid())
-  companyId    String
-  sku          String?
-  name         String
-  description  String?
-  unit         String?
-  unitPrice    Decimal       @default(0) @db.Decimal(19, 2)
-  taxRate      Decimal       @default(0) @db.Decimal(9, 4)
-  isActive     Boolean       @default(true)
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @updatedAt
-  company      Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  invoiceItems InvoiceItem[]
+  id                  String               @id @default(cuid())
+  companyId           String
+  sku                 String?
+  name                String
+  description         String?
+  unit                String?
+  unitPrice           Decimal              @default(0) @db.Decimal(19, 2)
+  taxRate             Decimal              @default(0) @db.Decimal(9, 4)
+  isActive            Boolean              @default(true)
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @updatedAt
+  company             Company              @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  invoiceItems        InvoiceItem[]
+  marketplaceProducts MarketplaceProduct[]
 
   @@unique([companyId, sku])
   @@index([companyId, isActive, name])
+}
+
+/// One authorized seller shop. Tokens are stored as an AES-GCM encrypted envelope.
+model MarketplaceConnection {
+  id                    String                  @id @default(cuid())
+  companyId             String
+  connectedById         String
+  platform              MarketplacePlatform
+  externalShopId        String
+  shopName              String
+  region                String?
+  currency              String                  @default("IDR")
+  status                String                  @default("ACTIVE") // PENDING | ACTIVE | ERROR | REVOKED
+  credentialsEncrypted  String
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  lastOrderSyncAt       DateTime?
+  lastFinanceSyncAt     DateTime?
+  lastAdsSyncAt         DateTime?
+  lastSyncError         String?
+  createdAt             DateTime                @default(now())
+  updatedAt             DateTime                @updatedAt
+  company               Company                 @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  connectedBy           User                    @relation(fields: [connectedById], references: [id], onDelete: Restrict)
+  products              MarketplaceProduct[]
+  orders                MarketplaceOrder[]
+  settlements           MarketplaceSettlement[]
+  adCampaigns           MarketplaceAdCampaign[]
+  syncLogs              MarketplaceSyncLog[]
+  oauthStates           MarketplaceOAuthState[]
+
+  @@unique([companyId, platform, externalShopId])
+  @@index([companyId, status])
+  @@index([platform, externalShopId])
+}
+
+/// Listing/SKU marketplace and its optional mapping to the internal product catalog.
+model MarketplaceProduct {
+  id                String                   @id @default(cuid())
+  companyId         String
+  connectionId      String
+  productId         String?
+  externalProductId String
+  externalSku       String
+  name              String
+  status            String                   @default("ACTIVE")
+  createdAt         DateTime                 @default(now())
+  updatedAt         DateTime                 @updatedAt
+  company           Company                  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  connection        MarketplaceConnection    @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  product           Product?                 @relation(fields: [productId], references: [id], onDelete: SetNull)
+  costs             MarketplaceProductCost[]
+  orderItems        MarketplaceOrderItem[]
+  adCampaigns       MarketplaceAdCampaign[]
+
+  @@unique([connectionId, externalProductId, externalSku])
+  @@index([companyId, connectionId])
+  @@index([companyId, externalSku])
+  @@index([companyId, productId])
+}
+
+/// Effective-dated HPP. Historical order profit remains stable after a future HPP update.
+model MarketplaceProductCost {
+  id                   String             @id @default(cuid())
+  companyId            String
+  marketplaceProductId String
+  unitCost             Decimal            @db.Decimal(19, 2)
+  effectiveFrom        DateTime
+  createdAt            DateTime           @default(now())
+  company              Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  marketplaceProduct   MarketplaceProduct @relation(fields: [marketplaceProductId], references: [id], onDelete: Cascade)
+
+  @@unique([marketplaceProductId, effectiveFrom])
+  @@index([companyId, effectiveFrom])
+}
+
+model MarketplaceOrder {
+  id                 String                 @id @default(cuid())
+  companyId          String
+  connectionId       String
+  externalOrderId    String
+  orderNumber        String?
+  status             String
+  currency           String                 @default("IDR")
+  orderedAt          DateTime
+  paidAt             DateTime?
+  completedAt        DateTime?
+  grossSales         Decimal                @default(0) @db.Decimal(19, 2)
+  sellerDiscount     Decimal                @default(0) @db.Decimal(19, 2)
+  platformDiscount   Decimal                @default(0) @db.Decimal(19, 2)
+  refundAmount       Decimal                @default(0) @db.Decimal(19, 2)
+  marketplaceFee     Decimal                @default(0) @db.Decimal(19, 2)
+  sellerShippingCost Decimal                @default(0) @db.Decimal(19, 2)
+  reimbursement      Decimal                @default(0) @db.Decimal(19, 2)
+  netRevenue         Decimal                @default(0) @db.Decimal(19, 2)
+  costOfGoods        Decimal                @default(0) @db.Decimal(19, 2)
+  profitBeforeAds    Decimal                @default(0) @db.Decimal(19, 2)
+  buyerAlias         String?
+  rawPayloadHash     String?
+  sourceUpdatedAt    DateTime?
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
+  company            Company                @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  connection         MarketplaceConnection  @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  items              MarketplaceOrderItem[]
+  fees               MarketplaceFee[]
+  refunds            MarketplaceRefund[]
+
+  @@unique([connectionId, externalOrderId])
+  @@index([companyId, orderedAt])
+  @@index([companyId, status, orderedAt])
+}
+
+model MarketplaceOrderItem {
+  id                   String              @id @default(cuid())
+  companyId            String
+  orderId              String
+  marketplaceProductId String?
+  externalItemId       String
+  externalProductId    String?
+  externalSku          String?
+  name                 String
+  quantity             Decimal             @db.Decimal(19, 4)
+  unitPrice            Decimal             @db.Decimal(19, 2)
+  sellerDiscount       Decimal             @default(0) @db.Decimal(19, 2)
+  platformDiscount     Decimal             @default(0) @db.Decimal(19, 2)
+  lineTotal            Decimal             @db.Decimal(19, 2)
+  unitCostSnapshot     Decimal?            @db.Decimal(19, 2)
+  costOfGoods          Decimal             @default(0) @db.Decimal(19, 2)
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+  company              Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  order                MarketplaceOrder    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  marketplaceProduct   MarketplaceProduct? @relation(fields: [marketplaceProductId], references: [id], onDelete: SetNull)
+
+  @@unique([orderId, externalItemId])
+  @@index([companyId, orderId])
+  @@index([companyId, externalSku])
+}
+
+model MarketplaceFee {
+  id         String           @id @default(cuid())
+  companyId  String
+  orderId    String
+  externalId String?
+  type       String
+  label      String
+  amount     Decimal          @db.Decimal(19, 2)
+  createdAt  DateTime         @default(now())
+  company    Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  order      MarketplaceOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@unique([orderId, type, externalId])
+  @@index([companyId, type])
+}
+
+model MarketplaceRefund {
+  id               String           @id @default(cuid())
+  companyId        String
+  orderId          String
+  externalRefundId String
+  status           String
+  amount           Decimal          @db.Decimal(19, 2)
+  reason           String?
+  refundedAt       DateTime?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+  company          Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  order            MarketplaceOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@unique([orderId, externalRefundId])
+  @@index([companyId, refundedAt])
+}
+
+model MarketplaceSettlement {
+  id                   String                @id @default(cuid())
+  companyId            String
+  connectionId         String
+  externalSettlementId String
+  externalOrderId      String?
+  status               String
+  currency             String                @default("IDR")
+  grossAmount          Decimal               @default(0) @db.Decimal(19, 2)
+  feeAmount            Decimal               @default(0) @db.Decimal(19, 2)
+  refundAmount         Decimal               @default(0) @db.Decimal(19, 2)
+  netAmount            Decimal               @default(0) @db.Decimal(19, 2)
+  periodStart          DateTime?
+  periodEnd            DateTime?
+  settledAt            DateTime?
+  rawPayloadHash       String?
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
+  company              Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  connection           MarketplaceConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+
+  @@unique([connectionId, externalSettlementId])
+  @@index([companyId, settledAt])
+  @@index([companyId, externalOrderId])
+}
+
+model MarketplaceAdCampaign {
+  id                   String                @id @default(cuid())
+  companyId            String
+  connectionId         String
+  marketplaceProductId String?
+  externalCampaignId   String
+  name                 String
+  campaignType         String?
+  status               String
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
+  company              Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  connection           MarketplaceConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  marketplaceProduct   MarketplaceProduct?   @relation(fields: [marketplaceProductId], references: [id], onDelete: SetNull)
+  metrics              MarketplaceAdMetric[]
+
+  @@unique([connectionId, externalCampaignId])
+  @@index([companyId, status])
+}
+
+model MarketplaceAdMetric {
+  id              String                @id @default(cuid())
+  companyId       String
+  campaignId      String
+  date            DateTime
+  impressions     Int                   @default(0)
+  clicks          Int                   @default(0)
+  orders          Int                   @default(0)
+  unitsSold       Int                   @default(0)
+  spend           Decimal               @default(0) @db.Decimal(19, 2)
+  attributedSales Decimal               @default(0) @db.Decimal(19, 2)
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+  company         Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  campaign        MarketplaceAdCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@unique([campaignId, date])
+  @@index([companyId, date])
+}
+
+model MarketplaceSyncLog {
+  id           String                @id @default(cuid())
+  companyId    String
+  connectionId String
+  resource     String
+  trigger      String
+  status       String                @default("RUNNING")
+  cursor       String?
+  fetched      Int                   @default(0)
+  created      Int                   @default(0)
+  updated      Int                   @default(0)
+  errorMessage String?
+  startedAt    DateTime              @default(now())
+  finishedAt   DateTime?
+  company      Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  connection   MarketplaceConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, connectionId, startedAt])
+  @@index([status, startedAt])
+}
+
+model MarketplaceProcessedWebhook {
+  id           String              @id @default(cuid())
+  platform     MarketplacePlatform
+  eventId      String
+  connectionId String?
+  status       String              @default("PROCESSING")
+  attempts     Int                 @default(1)
+  error        String?
+  receivedAt   DateTime            @default(now())
+  processedAt  DateTime?
+  updatedAt    DateTime            @updatedAt
+
+  @@unique([platform, eventId])
+  @@index([status, updatedAt])
+}
+
+model MarketplaceOAuthState {
+  id           String                 @id @default(cuid())
+  companyId    String
+  connectionId String?
+  userId       String
+  platform     MarketplacePlatform
+  nonceHash    String                 @unique
+  redirectUri  String
+  expiresAt    DateTime
+  usedAt       DateTime?
+  createdAt    DateTime               @default(now())
+  company      Company                @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  connection   MarketplaceConnection? @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, platform, expiresAt])
 }
 
 model Invoice {
