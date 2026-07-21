@@ -15,7 +15,8 @@ export type SubscriptionFeature =
   | 'debts'
   | 'invoicing'
   | 'payroll'
-  | 'whatsapp';
+  | 'whatsapp'
+  | 'marketplace';
 
 export type SubscriptionResource =
   | 'transactions_monthly'

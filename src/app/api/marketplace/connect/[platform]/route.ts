@@ -1,0 +1,38 @@
+import { NextResponse } from 'next/server';
+import { requireMarketplacePreviewAccess } from '@/lib/marketplace/access';
+import { createMarketplaceOAuthState } from '@/lib/marketplace/oauth';
+import { marketplaceProvider, parseMarketplacePlatform } from '@/lib/marketplace/providers';
+
+export async function GET(
+  request: Request,
+  { params }: { params: Promise<{ platform: string }> }
+) {
+  const authResult = await requireMarketplacePreviewAccess({
+    write: true,
+    roles: ['OWNER', 'ADMIN'],
+  });
+  if (!authResult.ok) return authResult.response;
+
+  const platform = parseMarketplacePlatform((await params).platform);
+  if (!platform) return NextResponse.json({ error: 'Platform tidak didukung' }, { status: 404 });
+
+  try {
+    const origin = process.env.NEXTAUTH_URL || new URL(request.url).origin;
+    const redirectUri = new URL(`/api/marketplace/callback/${platform.toLowerCase()}`, origin).toString();
+    const state = await createMarketplaceOAuthState({
+      companyId: authResult.auth.companyId,
+      userId: authResult.auth.userId,
+      platform,
+      redirectUri,
+    });
+    return NextResponse.redirect(
+      marketplaceProvider(platform).buildAuthorizationUrl({ redirectUri, state })
+    );
+  } catch (error) {
+    console.error('GET /api/marketplace/connect/[platform]', error);
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : 'Gagal memulai koneksi marketplace' },
+      { status: 503 }
+    );
+  }
+}

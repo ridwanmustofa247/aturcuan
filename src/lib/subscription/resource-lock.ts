@@ -183,6 +183,7 @@ export function upgradePlanForFeature(
     | 'invoicing'
     | 'payroll'
     | 'whatsapp'
+    | 'marketplace'
 ): SubscriptionPlan {
   if (feature === 'custom_dashboard_period' || feature === 'export_reports') return 'BASIC';
   return 'PRO';

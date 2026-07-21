@@ -301,6 +301,13 @@ NEXTAUTH_SECRET=<random-kuat>
 | `WHATSAPP_APP_SECRET` | Opsional (prod: ya) | Signature `X-Hub-Signature-256` |
 | `GEMINI_API_KEY` | Opsional | Parse bahasa bebas chatbot |
 | `GEMINI_MODEL` | Opsional | Default `gemini-2.0-flash` |
+| `MARKETPLACE_ENCRYPTION_KEY` | Marketplace: ya | Base64 dari 32 byte untuk AES-256-GCM |
+| `SHOPEE_PARTNER_*` | Shopee: ya | Partner ID/key dari Open Platform |
+| `SHOPEE_API_BASE_URL` | Shopee: ya | Host API sesuai region/aplikasi |
+| `TIKTOK_SHOP_APP_*`, `TIKTOK_SHOP_SERVICE_ID` | TikTok Shop: ya | App key/secret dan Service ID Custom Service |
+| `TIKTOK_SHOP_API_BASE_URL` | Opsional | Default `https://open-api.tiktokglobalshop.com` |
+| `TIKTOK_SHOP_AUTHORIZATION_URL` | Opsional | Default non-US `https://services.tiktokshop.com/open/authorize` |
+| `TIKTOK_SHOP_AUTH_BASE_URL` | Opsional | Default token host `https://auth.tiktok-shops.com` |
 
 **SMTP Gmail:**
 
@@ -320,6 +327,12 @@ npm run dev
 ```
 
 Setelah ubah `schema.prisma` → selalu `npm run db:push` (atau generate client).
+
+Cron marketplace menjalankan `GET/POST /api/marketplace/cron/sync` dengan header
+`x-cron-secret`. Sinkronisasi menggunakan backfill 90 hari, cursor pagination,
+idempotent upsert, dan webhook raw-body signature. Shopee Ads serta TikTok API
+for Business memerlukan approval/scope terpisah; konfigurasi report path hanya
+diaktifkan setelah endpoint tersedia untuk aplikasi partner.
 
 Seed demo (`prisma/seed.js`, user contoh `demo@aturcuan.com`) **belum** terhubung ke npm script — jalankan manual jika perlu.
 

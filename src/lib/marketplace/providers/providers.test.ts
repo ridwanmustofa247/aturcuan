@@ -1,0 +1,256 @@
+import { createHmac } from 'node:crypto';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+
+vi.mock('server-only', () => ({}));
+
+import { normalizeShopeeOrder, normalizeShopeeSettlement } from './shopee';
+import { signShopeeRequest, signShopeeWebhook } from './shopee/signing';
+import { normalizeTikTokShopOrder, tiktokShopProvider } from './tiktok';
+import {
+  parseTikTokShopWebhookChallenge,
+  signTikTokShopRequest,
+  signTikTokShopWebhook,
+  signTikTokShopWebhookRaw,
+} from './tiktok/signing';
+
+beforeAll(() => {
+  vi.useRealTimers();
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+describe('Shopee provider contract', () => {
+  it('menandatangani shop request sesuai base string resmi', () => {
+    const expected = createHmac('sha256', 'secret')
+      .update('123/api/v2/order/get_order_list1700000000token456')
+      .digest('hex');
+    expect(
+      signShopeeRequest({
+        partnerId: 123,
+        partnerKey: 'secret',
+        path: '/api/v2/order/get_order_list',
+        timestamp: 1700000000,
+        accessToken: 'token',
+        shopId: '456',
+      })
+    ).toBe(expected);
+    expect(signShopeeWebhook('{"id":1}', 'secret')).toBe(
+      createHmac('sha256', 'secret').update('{"id":1}').digest('hex')
+    );
+  });
+
+  it('menormalisasi order dan item Shopee', () => {
+    const order = normalizeShopeeOrder({
+      order_sn: 'SHP-1',
+      order_status: 'COMPLETED',
+      currency: 'IDR',
+      create_time: 1700000000,
+      item_list: [{
+        item_id: 10,
+        model_id: 20,
+        item_name: 'Kaos',
+        model_sku: 'KAOS-M',
+        model_original_price: 100000,
+        model_discounted_price: 90000,
+        model_quantity_purchased: 2,
+      }],
+    });
+    expect(order.externalOrderId).toBe('SHP-1');
+    expect(order.items[0]).toMatchObject({
+      externalSku: 'KAOS-M',
+      quantity: '2',
+      sellerDiscount: '20000',
+      lineTotal: '180000',
+    });
+  });
+
+  it('menormalisasi escrow Shopee sebagai sumber rekonsiliasi biaya', () => {
+    expect(
+      normalizeShopeeSettlement({
+        order_sn: 'SHP-1',
+        escrow_release_id: 'escrow-1',
+        order_income: {
+          order_original_price: '180000',
+          commission_fee: '9000',
+          refund_amount: '0',
+          escrow_amount: '171000',
+        },
+      })
+    ).toMatchObject({
+      externalSettlementId: 'escrow-1',
+      externalOrderId: 'SHP-1',
+      grossAmount: '180000',
+      feeAmount: '9000',
+      netAmount: '171000',
+    });
+  });
+});
+
+describe('TikTok Shop provider contract', () => {
+  it('menandatangani path, query terurut, dan raw body', () => {
+    const path = '/orders/202309/orders/search';
+    const query = { timestamp: 1700000000, app_key: 'app', access_token: 'ignored' };
+    const rawBody = '{"page_size":10}';
+    const base = `secret${path}app_keyapptimestamp1700000000${rawBody}secret`;
+    expect(signTikTokShopRequest({ appSecret: 'secret', path, query, rawBody })).toBe(
+      createHmac('sha256', 'secret').update(base).digest('hex')
+    );
+    expect(signTikTokShopWebhook('payload', 'app', 'secret')).toBe(
+      createHmac('sha256', 'secret').update('apppayload').digest('hex')
+    );
+    expect(signTikTokShopWebhookRaw('payload', 'secret')).toBe(
+      createHmac('sha256', 'secret').update('payload').digest('hex')
+    );
+  });
+
+  it('membangun URL otorisasi Custom Service memakai service_id', () => {
+    vi.stubEnv('TIKTOK_SHOP_APP_KEY', 'app-key');
+    vi.stubEnv('TIKTOK_SHOP_APP_SECRET', 'app-secret');
+    vi.stubEnv('TIKTOK_SHOP_SERVICE_ID', 'service-123');
+    vi.stubEnv('TIKTOK_SHOP_AUTHORIZATION_URL', 'https://services.tiktokshop.com/open/authorize');
+
+    const url = new URL(
+      tiktokShopProvider.buildAuthorizationUrl({
+        redirectUri: 'https://example.com/callback',
+        state: 'csrf-state',
+      })
+    );
+    expect(url.origin + url.pathname).toBe('https://services.tiktokshop.com/open/authorize');
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      service_id: 'service-123',
+      state: 'csrf-state',
+    });
+  });
+
+  it('mem-parsing nama field webhook TikTok Shop dan membuat ID stabil', () => {
+    const rawBody = JSON.stringify({
+      type: 1,
+      shop_id: 'shop-1',
+      timestamp: 1700000000,
+      data: { order_id: 'order-1' },
+    });
+    const first = tiktokShopProvider.parseWebhook(rawBody);
+    const second = tiktokShopProvider.parseWebhook(rawBody);
+    expect(first).toMatchObject({ externalShopId: 'shop-1', orderId: 'order-1' });
+    expect(first.eventId).toBeTruthy();
+    expect(second.eventId).toBe(first.eventId);
+  });
+
+  it('mengenali validation challenge callback TikTok Shop', () => {
+    expect(parseTikTokShopWebhookChallenge('{"challenge":"verify-me"}')).toBe('verify-me');
+    expect(parseTikTokShopWebhookChallenge('{"data":{"challenge":"nested"}}')).toBe('nested');
+    expect(parseTikTokShopWebhookChallenge('{"type":1}')).toBeUndefined();
+  });
+
+  it('menukar auth code di token host lalu mengambil shop cipher dari Open API', async () => {
+    vi.stubEnv('TIKTOK_SHOP_APP_KEY', 'app-key');
+    vi.stubEnv('TIKTOK_SHOP_APP_SECRET', 'app-secret');
+    vi.stubEnv('TIKTOK_SHOP_SERVICE_ID', 'service-123');
+    vi.stubEnv('TIKTOK_SHOP_API_BASE_URL', 'https://open-api.tiktokglobalshop.com');
+    vi.stubEnv('TIKTOK_SHOP_AUTH_BASE_URL', 'https://auth.tiktok-shops.com');
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({
+        code: 0,
+        data: {
+          access_token: 'access-token',
+          refresh_token: 'refresh-token',
+          access_token_expire_in: 1800000000,
+          refresh_token_expire_in: 1900000000,
+          seller_name: 'Seller',
+          seller_base_region: 'ID',
+        },
+      }))
+      .mockResolvedValueOnce(Response.json({
+        code: 0,
+        data: {
+          shops: [{
+            id: 'shop-1',
+            cipher: 'cipher-1',
+            name: 'Toko Satu',
+            region: 'ID',
+          }],
+        },
+      }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await tiktokShopProvider.exchangeAuthorizationCode({
+      code: 'auth-code',
+      redirectUri: 'https://example.com/callback',
+    });
+
+    const tokenUrl = new URL(fetchMock.mock.calls[0][0]);
+    const shopsUrl = new URL(fetchMock.mock.calls[1][0]);
+    expect(tokenUrl.origin + tokenUrl.pathname).toBe(
+      'https://auth.tiktok-shops.com/api/v2/token/get'
+    );
+    expect(tokenUrl.searchParams.get('auth_code')).toBe('auth-code');
+    expect(shopsUrl.origin + shopsUrl.pathname).toBe(
+      'https://open-api.tiktokglobalshop.com/authorization/202309/shops'
+    );
+    expect(fetchMock.mock.calls[1][1].headers['x-tts-access-token']).toBe('access-token');
+    expect(result.credentials).toEqual({
+      accessToken: 'access-token',
+      refreshToken: 'refresh-token',
+      shopId: 'shop-1',
+      merchantId: 'cipher-1',
+    });
+    expect(result.shopName).toBe('Toko Satu');
+  });
+
+  it('memanggil endpoint order resmi dengan shop cipher', async () => {
+    vi.stubEnv('TIKTOK_SHOP_APP_KEY', 'app-key');
+    vi.stubEnv('TIKTOK_SHOP_APP_SECRET', 'app-secret');
+    vi.stubEnv('TIKTOK_SHOP_API_BASE_URL', 'https://open-api.tiktokglobalshop.com');
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({
+      code: 0,
+      data: { orders: [] },
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await tiktokShopProvider.listOrders({
+      credentials: {
+        accessToken: 'access-token',
+        shopId: 'shop-1',
+        merchantId: 'cipher-1',
+      },
+      from: new Date('2026-01-01T00:00:00Z'),
+      to: new Date('2026-01-02T00:00:00Z'),
+      orderIds: ['order-1'],
+    });
+
+    const url = new URL(fetchMock.mock.calls[0][0]);
+    expect(url.pathname).toBe('/order/202309/orders/search');
+    expect(url.searchParams.get('shop_cipher')).toBe('cipher-1');
+    expect(fetchMock.mock.calls[0][1].method).toBe('POST');
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({
+      order_ids: ['order-1'],
+    });
+  });
+
+  it('menormalisasi order dan item TikTok Shop', () => {
+    const order = normalizeTikTokShopOrder({
+      id: 'TTS-1',
+      status: 'COMPLETED',
+      create_time: 1700000000,
+      payment: { currency: 'IDR', seller_discount: '1000', platform_discount: '2000' },
+      line_items: [{
+        id: 'line-1',
+        product_id: 'p-1',
+        seller_sku: 'SKU-1',
+        product_name: 'Kopi',
+        original_price: '50000',
+        sale_price: '49000',
+        quantity: 1,
+      }],
+    });
+    expect(order.externalOrderId).toBe('TTS-1');
+    expect(order.sellerDiscount).toBe('1000');
+    expect(order.items[0]).toMatchObject({
+      externalSku: 'SKU-1',
+      lineTotal: '49000',
+    });
+  });
+});

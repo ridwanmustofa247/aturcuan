@@ -147,6 +147,30 @@ Semua route di bawah ini memanggil `requireFeature(companyId, 'debts')`.
 
 ---
 
+## Marketplace (Coming Soon — super admin preview)
+
+Semua route dashboard marketplace dibatasi ke `User.isSuperAdmin` selama fase preview.
+Pengguna biasa mendapat `403 MARKETPLACE_COMING_SOON`. Webhook dan cron tetap memakai
+signature/secret masing-masing agar koneksi preview dapat diuji. Token seller disimpan
+terenkripsi dan tidak pernah dikirim ke browser.
+
+| Method | Path | Keterangan |
+|--------|------|------------|
+| GET | `/api/marketplace/connections` | Daftar toko terhubung |
+| GET | `/api/marketplace/connect/[platform]` | Mulai OAuth Shopee/TikTok Shop |
+| GET | `/api/marketplace/callback/[platform]` | Callback OAuth sekali pakai |
+| DELETE | `/api/marketplace/connections/[id]` | Cabut token dan koneksi |
+| POST | `/api/marketplace/sync` | Sync produk, order, finance, dan ads |
+| GET | `/api/marketplace/overview` | KPI laba dan iklan per periode |
+| GET | `/api/marketplace/orders` | Daftar pesanan ternormalisasi |
+| GET/PATCH | `/api/marketplace/products` | Listing, mapping, dan HPP bertanggal efektif |
+| POST | `/api/marketplace/webhook/[platform]` | Webhook bertanda tangan dan idempotent |
+| GET/POST | `/api/marketplace/cron/sync` | Rekonsiliasi berkala, header `x-cron-secret` |
+
+Platform: `shopee` dan `tiktok_shop`. Akses order/finance/ads live memerlukan scope aplikasi partner yang disetujui.
+
+---
+
 ## Admin (super admin)
 
 Gate: `requireSuperAdmin()` di `src/lib/admin.ts`.

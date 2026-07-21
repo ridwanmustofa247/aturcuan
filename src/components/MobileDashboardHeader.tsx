@@ -16,6 +16,7 @@ const PAGE_TITLES: Record<string, string> = {
   '/accounts': 'Rekening & Kantong',
   '/budget': 'Rekening & Kantong',
   '/reports': 'Laporan',
+  '/marketplace': 'Marketplace',
   '/settings': 'Pengaturan',
   '/admin': 'Admin Panel',
 };

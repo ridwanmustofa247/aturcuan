@@ -21,6 +21,7 @@ import {
   Users,
   FileText,
   MessageCircle,
+  ShoppingBag,
 } from 'lucide-react';
 import UserAccountMenu from '@/components/UserAccountMenu';
 import BrandLogo from '@/components/BrandLogo';
@@ -95,6 +96,7 @@ function DashboardSidebar({
   const canUsePayroll = canUseDebts;
   const canUseInvoicing = canUseDebts;
   const canUseWhatsApp = canUseDebts;
+  const canPreviewMarketplace = Boolean(user?.isSuperAdmin);
 
   const navItems = [
     {
@@ -128,6 +130,12 @@ function DashboardSidebar({
       section: 'ANALISIS',
       items: [
         { name: 'Laporan', path: '/reports', icon: FileBarChart },
+        {
+          name: 'Marketplace',
+          path: '/marketplace',
+          icon: ShoppingBag,
+          badge: canPreviewMarketplace ? 'Preview' : 'Coming Soon',
+        },
       ],
     },
     {
