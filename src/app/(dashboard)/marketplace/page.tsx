@@ -1,7 +1,6 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import Link from 'next/link';
 import { useSession } from 'next-auth/react';
 import {
   BarChart3,
@@ -24,8 +23,6 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { canUseFeature } from '@/lib/subscription/plans';
-import type { SubscriptionPlan } from '@/lib/subscription/types';
 import { formatCurrency } from '@/lib/utils';
 
 type Tab = 'overview' | 'orders' | 'products' | 'ads' | 'integrations';
@@ -134,9 +131,9 @@ const statusClass = (status: string) =>
       : 'amber';
 
 export default function MarketplacePage() {
-  const { data: session } = useSession();
-  const user = session?.user as { effectivePlan?: SubscriptionPlan } | undefined;
-  const enabled = canUseFeature(user?.effectivePlan ?? 'FREE', 'marketplace');
+  const { data: session, status: sessionStatus } = useSession();
+  const user = session?.user as { isSuperAdmin?: boolean } | undefined;
+  const enabled = Boolean(user?.isSuperAdmin);
   const [tab, setTab] = useState<Tab>('overview');
   const [period, setPeriod] = useState(new Date().toISOString().slice(0, 7));
   const [connections, setConnections] = useState<Connection[]>([]);
@@ -284,20 +281,33 @@ export default function MarketplacePage() {
     setBusy(null);
   };
 
+  if (sessionStatus === 'loading') {
+    return (
+      <div className="stats-grid">
+        {[1, 2, 3, 4].map((item) => (
+          <div key={item} className="glass-card stat-card skeleton marketplace-skeleton" />
+        ))}
+      </div>
+    );
+  }
+
   if (!enabled) {
     return (
       <div>
         <div className="page-header">
           <div>
             <h1 className="page-title">Marketplace</h1>
-            <p className="page-subtitle">Analisis laba Shopee dan TikTok Shop dalam satu tempat.</p>
+            <p className="page-subtitle">Kelola penjualan lintas marketplace dalam satu tempat.</p>
           </div>
         </div>
         <div className="glass-card-static marketplace-upgrade">
+          <span className="badge amber">COMING SOON</span>
           <ShoppingBag size={42} />
-          <h2>Marketplace tersedia di paket Pro</h2>
-          <p>Hubungkan toko, rekonsiliasi settlement, hitung HPP, dan pantau ROAS iklan.</p>
-          <Link href="/billing" className="btn btn-primary">Lihat paket Pro</Link>
+          <h2>Marketplace segera hadir</h2>
+          <p>
+            Integrasi Shopee dan TikTok Shop sedang dalam tahap uji coba terbatas.
+            Nantikan analisis pesanan, laba, settlement, dan performa iklan langsung di AturCuan.
+          </p>
         </div>
       </div>
     );
@@ -309,7 +319,9 @@ export default function MarketplacePage() {
     <div className="marketplace-page">
       <div className="page-header marketplace-header">
         <div>
-          <h1 className="page-title">Marketplace</h1>
+          <h1 className="page-title">
+            Marketplace <span className="badge amber">SUPER ADMIN PREVIEW</span>
+          </h1>
           <p className="page-subtitle">Laba pesanan dan performa iklan lintas toko.</p>
         </div>
         <div className="marketplace-header-actions">

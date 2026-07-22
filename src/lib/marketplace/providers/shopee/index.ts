@@ -208,20 +208,26 @@ export const shopeeProvider: MarketplaceProvider = {
     };
   },
 
-  async listOrders({ credentials, cursor, from, to }) {
-    const page = unwrapResponse(
-      await getJson('/api/v2/order/get_order_list', credentials, {
-        time_range_field: 'update_time',
-        time_from: Math.floor(from.getTime() / 1000),
-        time_to: Math.floor(to.getTime() / 1000),
-        page_size: 50,
-        cursor,
-      })
-    );
-    const orderIds = list(page.order_list)
-      .map((entry) => text(object(entry).order_sn))
-      .filter(Boolean);
-    if (orderIds.length === 0) return { items: [], nextCursor: text(page.next_cursor) || undefined };
+  async listOrders({ credentials, cursor, from, to, orderIds: requestedOrderIds }) {
+    const page = requestedOrderIds?.length
+      ? {}
+      : unwrapResponse(
+          await getJson('/api/v2/order/get_order_list', credentials, {
+            time_range_field: 'update_time',
+            time_from: Math.floor(from.getTime() / 1000),
+            time_to: Math.floor(to.getTime() / 1000),
+            page_size: 50,
+            cursor,
+          })
+        );
+    const orderIds =
+      requestedOrderIds?.filter(Boolean) ??
+      list(page.order_list)
+        .map((entry) => text(object(entry).order_sn))
+        .filter(Boolean);
+    if (orderIds.length === 0) {
+      return { items: [], nextCursor: text(page.next_cursor) || undefined };
+    }
     const details = unwrapResponse(
       await getJson('/api/v2/order/get_order_detail', credentials, {
         order_sn_list: orderIds.join(','),
@@ -353,6 +359,7 @@ export const shopeeProvider: MarketplaceProvider = {
     const data = object(payload.data);
     return {
       eventId: text(payload.event_id ?? payload.msg_id),
+      eventType: text(payload.code ?? payload.event_type) || undefined,
       externalShopId: text(payload.shop_id) || undefined,
       orderId: text(data.ordersn ?? data.order_sn) || undefined,
     };

@@ -16,6 +16,31 @@ export function signTikTokShopRequest(input: {
   return createHmac('sha256', input.appSecret).update(base).digest('hex');
 }
 
-export function signTikTokShopWebhook(rawBody: string, appSecret: string): string {
+export function signTikTokShopWebhook(
+  rawBody: string,
+  appKey: string,
+  appSecret: string
+): string {
+  return createHmac('sha256', appSecret).update(`${appKey}${rawBody}`).digest('hex');
+}
+
+export function signTikTokShopWebhookRaw(rawBody: string, appSecret: string): string {
   return createHmac('sha256', appSecret).update(rawBody).digest('hex');
+}
+
+export function parseTikTokShopWebhookChallenge(rawBody: string): string | undefined {
+  try {
+    const payload = JSON.parse(rawBody) as {
+      challenge?: unknown;
+      data?: { challenge?: unknown } | string;
+    };
+    const data =
+      typeof payload.data === 'string'
+        ? (JSON.parse(payload.data) as { challenge?: unknown })
+        : payload.data;
+    const challenge = payload.challenge ?? data?.challenge;
+    return typeof challenge === 'string' && challenge ? challenge : undefined;
+  } catch {
+    return undefined;
+  }
 }

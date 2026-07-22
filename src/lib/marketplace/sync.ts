@@ -417,6 +417,7 @@ export async function syncMarketplaceConnection(input: {
   trigger: 'MANUAL' | 'CRON' | 'WEBHOOK';
   from?: Date;
   to?: Date;
+  orderIds?: string[];
 }) {
   const connection = await prisma.marketplaceConnection.findFirst({
     where: { id: input.connectionId, companyId: input.companyId, status: 'ACTIVE' },
@@ -443,7 +444,14 @@ export async function syncMarketplaceConnection(input: {
     let counters: Counters;
     if (input.resource === 'ORDERS') {
       counters = await syncPages(
-        (cursor) => provider.listOrders({ credentials, cursor, from, to }),
+        (cursor) =>
+          provider.listOrders({
+            credentials,
+            cursor,
+            from,
+            to,
+            orderIds: input.orderIds,
+          }),
         (item) => upsertOrder(connection, item)
       );
     } else if (input.resource === 'PRODUCTS') {

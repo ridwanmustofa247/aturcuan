@@ -1,13 +1,12 @@
 import { NextResponse } from 'next/server';
-import { requireCompanyAccess } from '@/lib/api-auth';
+import { requireMarketplacePreviewAccess } from '@/lib/marketplace/access';
 import { revokeMarketplaceConnection } from '@/lib/marketplace/connections';
 
 export async function DELETE(
   _request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const authResult = await requireCompanyAccess({
-    feature: 'marketplace',
+  const authResult = await requireMarketplacePreviewAccess({
     write: true,
     roles: ['OWNER', 'ADMIN'],
   });
