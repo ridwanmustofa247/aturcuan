@@ -15,6 +15,7 @@ import {
 import BrandLogo from '@/components/BrandLogo';
 import LandingFeaturePreview from '@/components/LandingFeaturePreview';
 import LandingNav from '@/components/LandingNav';
+import LandingReveal from '@/components/LandingReveal';
 import LandingShowcase from '@/components/LandingShowcase';
 import SiteFooter from '@/components/SiteFooter';
 import { PLAN_PRICES_IDR } from '@/lib/subscription/types';
@@ -115,9 +116,8 @@ export default function LandingPage() {
         <section className="lp-hero" aria-labelledby="lp-hero-title">
           <div className="lp-hero-atmosphere" aria-hidden />
           <div className="lp-hero-inner">
-            <div className="lp-hero-copy">
+            <div className="lp-hero-copy lp-anim-hero-copy">
               <p className="lp-hero-kicker">
-                
                 Keuangan modern untuk UMKM &amp; pribadi
               </p>
               <h1 id="lp-hero-title">
@@ -150,7 +150,7 @@ export default function LandingPage() {
               </ul>
             </div>
 
-            <div className="lp-hero-visual" aria-label="Preview dashboard AturCuan">
+            <div className="lp-hero-visual lp-anim-hero-visual" aria-label="Preview dashboard AturCuan">
               <div className="lp-hero-glow" aria-hidden />
               <div className="lp-window lp-hero-window">
                 <div className="lp-window-bar">
@@ -169,12 +169,12 @@ export default function LandingPage() {
                   <LandingFeaturePreview id="dashboard" />
                 </div>
               </div>
-              <div className="lp-float-card lp-float-card--balance">
+              <div className="lp-float-card lp-float-card--balance lp-anim-float">
                 <span>Total saldo</span>
                 <strong>Rp 48,7 jt</strong>
                 <small>+12,4% bulan ini</small>
               </div>
-              <div className="lp-float-card lp-float-card--secure">
+              <div className="lp-float-card lp-float-card--secure lp-anim-float lp-anim-float--delay">
                 <ShieldCheck size={18} aria-hidden />
                 <span>Data aman &amp; terisolasi</span>
               </div>
@@ -182,30 +182,35 @@ export default function LandingPage() {
           </div>
         </section>
 
-        <section className="lp-trust-strip" aria-label="Keunggulan AturCuan">
-          <div>
-            <span>Dipercaya untuk</span>
-            <strong>Usaha &amp; pribadi</strong>
-          </div>
-          <div>
-            <span>Mulai dari</span>
-            <strong>Rp 0 / bulan</strong>
-          </div>
-          <div>
-            <span>Keamanan</span>
-            <strong>Data per workspace</strong>
-          </div>
-          <div>
-            <span>Laporan</span>
-            <strong>PDF &amp; Excel</strong>
-          </div>
-        </section>
+        <LandingReveal>
+          <section className="lp-trust-strip" aria-label="Keunggulan AturCuan">
+            <div>
+              <span>Dipercaya untuk</span>
+              <strong>Usaha &amp; pribadi</strong>
+            </div>
+            <div>
+              <span>Mulai dari</span>
+              <strong>Rp 0 / bulan</strong>
+            </div>
+            <div>
+              <span>Keamanan</span>
+              <strong>Data per workspace</strong>
+            </div>
+            <div>
+              <span>Laporan</span>
+              <strong>PDF &amp; Excel</strong>
+            </div>
+          </section>
+        </LandingReveal>
 
         <section className="lp-section lp-section-surface" id="fitur">
-          <LandingShowcase />
+          <LandingReveal>
+            <LandingShowcase />
+          </LandingReveal>
         </section>
 
         <section className="lp-section" aria-labelledby="benefit-title">
+        <LandingReveal>
         <div className="lp-section-head">
           <p className="lp-section-eyebrow">Kenapa AturCuan</p>
           <h2 id="benefit-title">Kontrol penuh tanpa kerumitan aplikasi akuntansi</h2>
@@ -213,39 +218,43 @@ export default function LandingPage() {
             Setiap fitur dibuat untuk memberi angka yang jelas dan langkah berikutnya yang mudah dipahami.
           </p>
         </div>
+        </LandingReveal>
         <div className="lp-highlight-grid">
-          {HIGHLIGHTS.map(({ icon: Icon, title, text, color }) => (
-            <article key={title} className={`lp-highlight lp-highlight-${color}`}>
+          {HIGHLIGHTS.map(({ icon: Icon, title, text, color }, index) => (
+            <LandingReveal key={title} as="article" className={`lp-highlight lp-highlight-${color}`} delay={index * 70}>
               <div className="lp-highlight-icon">
                 <Icon size={22} />
               </div>
               <h3>{title}</h3>
               <p>{text}</p>
-            </article>
+            </LandingReveal>
           ))}
         </div>
         </section>
 
         <section className="lp-section lp-section-surface" id="cara-kerja">
+        <LandingReveal>
         <div className="lp-section-head">
           <p className="lp-section-eyebrow">Cara kerja</p>
           <h2>Tiga langkah menuju keuangan yang teratur</h2>
           <p className="lp-section-lead">Setup singkat, manfaat langsung terasa di minggu pertama.</p>
         </div>
+        </LandingReveal>
         <ol className="lp-steps">
-          {STEPS.map((item) => (
-            <li key={item.step} className="lp-step">
+          {STEPS.map((item, index) => (
+            <LandingReveal key={item.step} as="li" className="lp-step" delay={index * 100}>
               <span className="lp-step-num">{item.step}</span>
               <div>
                 <h3>{item.title}</h3>
                 <p>{item.text}</p>
               </div>
-            </li>
+            </LandingReveal>
           ))}
         </ol>
         </section>
 
         <section className="lp-section" id="harga">
+        <LandingReveal>
         <div className="lp-section-head">
           <p className="lp-section-eyebrow">Harga transparan</p>
           <h2>Mulai gratis, naik level saat kebutuhan tumbuh</h2>
@@ -254,9 +263,9 @@ export default function LandingPage() {
             upgrade kapan saja.
           </p>
         </div>
-
+        </LandingReveal>
         <div className="lp-pricing">
-          <article className="lp-price-card">
+          <LandingReveal as="article" className="lp-price-card" delay={0}>
             <h3>Free</h3>
             <p className="lp-price-tagline">Mulai catat belanja &amp; sisihkan tabungan</p>
             <p className="lp-price-amount">
@@ -282,9 +291,9 @@ export default function LandingPage() {
             <Link href="/register" className="btn btn-secondary lp-btn-block">
               Mulai gratis
             </Link>
-          </article>
+          </LandingReveal>
 
-          <article className="lp-price-card">
+          <LandingReveal as="article" className="lp-price-card" delay={70}>
             <h3>Basic</h3>
             <p className="lp-price-tagline">Lebih longgar untuk pribadi &amp; usaha kecil</p>
             <p className="lp-price-amount">
@@ -314,9 +323,9 @@ export default function LandingPage() {
             <Link href="/register" className="btn btn-secondary lp-btn-block">
               Pilih Basic
             </Link>
-          </article>
+          </LandingReveal>
 
-          <article className="lp-price-card lp-price-card-featured">
+          <LandingReveal as="article" className="lp-price-card lp-price-card-featured" delay={140}>
             <p className="lp-price-badge">
               <Sparkles size={14} /> Paling populer
             </p>
@@ -349,9 +358,9 @@ export default function LandingPage() {
             <Link href="/register" className="btn btn-primary lp-btn-brand lp-btn-block">
               Coba Pro gratis
             </Link>
-          </article>
+          </LandingReveal>
 
-          <article className="lp-price-card">
+          <LandingReveal as="article" className="lp-price-card" delay={210}>
             <h3>Business</h3>
             <p className="lp-price-tagline">Multi workspace untuk beberapa usaha</p>
             <p className="lp-price-amount">
@@ -378,25 +387,30 @@ export default function LandingPage() {
             <Link href="/register" className="btn btn-secondary lp-btn-block">
               Pilih Business
             </Link>
-          </article>
+          </LandingReveal>
         </div>
       </section>
 
         <section className="lp-section lp-section-surface" id="faq">
+        <LandingReveal>
         <div className="lp-section-head">
           <p className="lp-section-eyebrow">FAQ</p>
           <h2>Pertanyaan yang sering muncul</h2>
         </div>
+        </LandingReveal>
         <div className="lp-faq">
-          {FAQS.map((item) => (
-            <details key={item.q} className="lp-faq-item">
-              <summary>{item.q}</summary>
-              <p>{item.a}</p>
-            </details>
+          {FAQS.map((item, index) => (
+            <LandingReveal key={item.q} delay={index * 50}>
+              <details className="lp-faq-item">
+                <summary>{item.q}</summary>
+                <p>{item.a}</p>
+              </details>
+            </LandingReveal>
           ))}
         </div>
         </section>
 
+        <LandingReveal>
         <section className="lp-final-cta">
         <div className="lp-final-cta-inner">
           <div className="lp-final-cta-brand">
@@ -418,6 +432,7 @@ export default function LandingPage() {
           </div>
         </div>
         </section>
+        </LandingReveal>
       </main>
 
       <SiteFooter showRegisterCta />

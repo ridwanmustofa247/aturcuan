@@ -13,6 +13,22 @@ const NAV_ITEMS = [
   { href: '#faq', label: 'FAQ' },
 ] as const;
 
+function scrollToSection(hash: string) {
+  const id = hash.replace(/^#/, '');
+  const el = document.getElementById(id);
+  if (!el) return;
+
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  el.scrollIntoView({
+    behavior: reduceMotion ? 'auto' : 'smooth',
+    block: 'start',
+  });
+
+  if (window.history.replaceState) {
+    window.history.replaceState(null, '', `#${id}`);
+  }
+}
+
 export default function LandingNav() {
   const { resolvedTheme, toggleTheme } = useTheme();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -31,6 +47,17 @@ export default function LandingNav() {
 
   const isDark = !mounted || resolvedTheme === 'dark';
 
+  const handleSectionClick = (
+    event: React.MouseEvent<HTMLAnchorElement>,
+    href: string
+  ) => {
+    if (!href.startsWith('#')) return;
+    event.preventDefault();
+    setMenuOpen(false);
+    // Close mobile overlay first so scroll height is correct
+    window.requestAnimationFrame(() => scrollToSection(href));
+  };
+
   return (
     <>
     <header className="lp-header">
@@ -41,7 +68,11 @@ export default function LandingNav() {
 
         <div className="lp-nav-center">
           {NAV_ITEMS.map((item) => (
-            <a key={item.href} href={item.href}>
+            <a
+              key={item.href}
+              href={item.href}
+              onClick={(event) => handleSectionClick(event, item.href)}
+            >
               {item.label}
             </a>
           ))}
@@ -83,7 +114,11 @@ export default function LandingNav() {
         <div className="lp-mobile-menu-inner">
           <p>Jelajahi AturCuan</p>
           {NAV_ITEMS.map((item, index) => (
-            <a key={item.href} href={item.href} onClick={() => setMenuOpen(false)}>
+            <a
+              key={item.href}
+              href={item.href}
+              onClick={(event) => handleSectionClick(event, item.href)}
+            >
               <span>0{index + 1}</span>
               {item.label}
             </a>
