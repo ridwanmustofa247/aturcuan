@@ -8,8 +8,9 @@ import UpgradePrompt from '@/components/UpgradePrompt';
 import InvoicesView from '@/components/invoices/InvoicesView';
 import CustomersView from '@/components/invoices/CustomersView';
 import ProductsView from '@/components/invoices/ProductsView';
+import InventoryView from '@/components/inventory/InventoryView';
 
-type InvoicingTab = 'invoice' | 'pelanggan' | 'produk';
+type InvoicingTab = 'invoice' | 'pelanggan' | 'produk' | 'inventori';
 
 const TAB_META: Record<InvoicingTab, { label: string; subtitle: string }> = {
   invoice: {
@@ -24,11 +25,16 @@ const TAB_META: Record<InvoicingTab, { label: string; subtitle: string }> = {
     label: 'Produk & Jasa',
     subtitle: 'Kelola katalog produk dan jasa untuk item invoice',
   },
+  inventori: {
+    label: 'Inventori',
+    subtitle: 'Stok produk, penyesuaian manual, dan riwayat gerakan',
+  },
 };
 
 function parseTab(value: string | null): InvoicingTab {
   if (value === 'pelanggan' || value === 'customers') return 'pelanggan';
   if (value === 'produk' || value === 'products') return 'produk';
+  if (value === 'inventori' || value === 'inventory' || value === 'stok') return 'inventori';
   return 'invoice';
 }
 
@@ -78,6 +84,7 @@ function InvoicesPageInner() {
             <li>Invoice dengan pajak, diskon, dan jatuh tempo</li>
             <li>Pembayaran parsial masuk ke kas &amp; laporan</li>
             <li>Unduh PDF, kirim email, dan pengingat otomatis</li>
+            <li>Inventori stok yang terintegrasi dengan penjualan</li>
           </ul>
         </div>
       </div>
@@ -96,7 +103,7 @@ function InvoicesPageInner() {
       <div
         className="tabs"
         role="tablist"
-        aria-label="Tampilan invoice, pelanggan, dan produk"
+        aria-label="Tampilan invoice, pelanggan, produk, dan inventori"
         style={{ marginBottom: 18 }}
       >
         {(Object.keys(TAB_META) as InvoicingTab[]).map((tab) => (
@@ -116,6 +123,7 @@ function InvoicesPageInner() {
       {activeTab === 'invoice' && <InvoicesView />}
       {activeTab === 'pelanggan' && <CustomersView />}
       {activeTab === 'produk' && <ProductsView />}
+      {activeTab === 'inventori' && <InventoryView />}
     </div>
   );
 }

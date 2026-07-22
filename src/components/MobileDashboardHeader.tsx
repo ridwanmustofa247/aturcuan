@@ -11,6 +11,7 @@ const PAGE_TITLES: Record<string, string> = {
   '/invoices': 'Invoice & Penjualan',
   '/customers': 'Invoice & Penjualan',
   '/products': 'Invoice & Penjualan',
+  '/inventory': 'Invoice & Penjualan',
   '/debts': 'Utang Piutang',
   '/payroll': 'Gaji Karyawan',
   '/accounts': 'Rekening & Kantong',

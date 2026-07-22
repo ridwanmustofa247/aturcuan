@@ -16,7 +16,7 @@ import BrandLogo from '@/components/BrandLogo';
 import LandingFeaturePreview from '@/components/LandingFeaturePreview';
 import LandingNav from '@/components/LandingNav';
 import LandingShowcase from '@/components/LandingShowcase';
-import { siteConfig } from '@/lib/site-config';
+import SiteFooter from '@/components/SiteFooter';
 import { PLAN_PRICES_IDR } from '@/lib/subscription/types';
 
 const STEPS = [
@@ -420,24 +420,7 @@ export default function LandingPage() {
         </section>
       </main>
 
-      <footer className="landing-footer legal-footer lp-footer">
-        <div className="lp-footer-brand">
-          <BrandLogo size={32} />
-          <div>
-            <strong>AturCuan</strong>
-            <p>Platform keuangan untuk UMKM dan pribadi di Indonesia.</p>
-          </div>
-        </div>
-        <div className="legal-footer-links">
-          <Link href="/terms">Syarat & Ketentuan</Link>
-          <Link href="/privacy">Kebijakan Privasi</Link>
-          <Link href="/refund">Kebijakan Pengembalian</Link>
-          <Link href="/contact">Kontak</Link>
-        </div>
-        <p>
-          © {new Date().getFullYear()} {siteConfig.name}. Semua hak dilindungi.
-        </p>
-      </footer>
+      <SiteFooter showRegisterCta />
     </div>
   );
 }

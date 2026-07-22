@@ -13,6 +13,8 @@ import {
   Lightbulb,
   PieChart,
   FolderOpen,
+  Copy,
+  Check,
 } from 'lucide-react';
 import { formatCurrency, formatDate, getAccountTypeLabel } from '@/lib/utils';
 import CurrencyInput from '@/components/CurrencyInput';
@@ -134,6 +136,30 @@ export default function AccountsView() {
     amount: '',
     description: '',
   });
+  const [copiedRecKey, setCopiedRecKey] = useState<string | null>(null);
+
+  async function copyRecommendationAmount(amount: number, key: string) {
+    const plain = String(Math.round(amount));
+    try {
+      await navigator.clipboard.writeText(plain);
+      setCopiedRecKey(key);
+      window.setTimeout(() => {
+        setCopiedRecKey((current) => (current === key ? null : current));
+      }, 2000);
+    } catch {
+      // Fallback for older browsers / denied permission
+      const input = document.createElement('input');
+      input.value = plain;
+      document.body.appendChild(input);
+      input.select();
+      document.execCommand('copy');
+      document.body.removeChild(input);
+      setCopiedRecKey(key);
+      window.setTimeout(() => {
+        setCopiedRecKey((current) => (current === key ? null : current));
+      }, 2000);
+    }
+  }
 
   async function fetchData() {
     setIsLoading(true);
@@ -565,9 +591,12 @@ export default function AccountsView() {
             dicatat di sini, saran ini akan hilang.
           </p>
           <div style={{ display: 'grid', gap: '12px' }}>
-            {insights.recommendations.map((rec, i) => (
+            {insights.recommendations.map((rec, i) => {
+              const recKey = `${rec.fromAccountId}-${rec.toAccountId}-${i}`;
+              const copied = copiedRecKey === recKey;
+              return (
               <div
-                key={`${rec.fromAccountId}-${rec.toAccountId}-${i}`}
+                key={recKey}
                 style={{
                   display: 'flex',
                   justifyContent: 'space-between',
@@ -600,12 +629,33 @@ export default function AccountsView() {
                     >
                       {rec.toAccountName}
                     </span>
-                    <span className="currency" style={{ fontWeight: 700, color: 'var(--amber, #f59e0b)' }}>
-                      {formatCurrency(rec.amount)}
-                    </span>
+                    <button
+                      type="button"
+                      className="btn-ghost"
+                      onClick={() => void copyRecommendationAmount(rec.amount, recKey)}
+                      title={copied ? 'Nominal disalin' : 'Salin nominal (angka murni)'}
+                      aria-label={
+                        copied
+                          ? 'Nominal sudah disalin'
+                          : `Salin nominal ${formatCurrency(rec.amount)}`
+                      }
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        padding: '4px 8px',
+                        borderRadius: 8,
+                        fontWeight: 700,
+                        color: copied ? 'var(--emerald)' : 'var(--amber, #f59e0b)',
+                      }}
+                    >
+                      <span className="currency">{formatCurrency(rec.amount)}</span>
+                      {copied ? <Check size={14} /> : <Copy size={14} />}
+                    </button>
                   </div>
                   <div style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)', marginTop: '8px' }}>
                     {rec.reason}
+                    {copied ? ' · Nominal disalin' : ''}
                   </div>
                 </div>
                 <button
@@ -622,7 +672,8 @@ export default function AccountsView() {
                   Transfer
                 </button>
               </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}

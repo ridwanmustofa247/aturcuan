@@ -39,27 +39,27 @@ function AccountsPageInner() {
       )}
 
       <div className="accounts-page-nav">
-        <p>Kelola sumber dana dan alokasi tanpa berpindah halaman.</p>
         <div className="tabs accounts-page-tabs" role="tablist" aria-label="Tampilan rekening dan kantong">
-        <button
-          type="button"
-          className={`tab ${activeTab === 'rekening' ? 'active' : ''}`}
-          onClick={() => switchTab('rekening')}
-          role="tab"
-          aria-selected={activeTab === 'rekening'}
-        >
-          Rekening
-        </button>
-        <button
-          type="button"
-          className={`tab ${activeTab === 'kantong' ? 'active' : ''}`}
-          onClick={() => switchTab('kantong')}
-          role="tab"
-          aria-selected={activeTab === 'kantong'}
-        >
-          Kantong Alokasi
-        </button>
+          <button
+            type="button"
+            className={`tab ${activeTab === 'rekening' ? 'active' : ''}`}
+            onClick={() => switchTab('rekening')}
+            role="tab"
+            aria-selected={activeTab === 'rekening'}
+          >
+            Rekening
+          </button>
+          <button
+            type="button"
+            className={`tab ${activeTab === 'kantong' ? 'active' : ''}`}
+            onClick={() => switchTab('kantong')}
+            role="tab"
+            aria-selected={activeTab === 'kantong'}
+          >
+            Kantong Alokasi
+          </button>
         </div>
+        <p>Kelola sumber dana dan alokasi.</p>
       </div>
 
       {activeTab === 'rekening' ? <AccountsView /> : <BudgetView />}

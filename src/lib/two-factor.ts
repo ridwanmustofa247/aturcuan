@@ -4,6 +4,13 @@ import { NextResponse } from 'next/server';
 import { prisma } from './prisma';
 import { sendMail } from './email-verification';
 import {
+  emailCodeBlock,
+  emailMuted,
+  escapeHtml,
+  wrapEmailHtml,
+  wrapEmailText,
+} from './email-layout';
+import {
   TWO_FACTOR_CODE_EXPIRY_MINUTES,
   SENSITIVE_GRANT_MINUTES,
   TWO_FACTOR_SENSITIVE_REQUIRED,
@@ -69,16 +76,20 @@ export async function sendTwoFactorEmail(
   purpose: TwoFactorPurpose
 ) {
   const labels = PURPOSE_COPY[purpose];
-  const html = `
-    <div style="font-family: Arial, sans-serif; line-height: 1.6; color: #111827;">
-      <h2 style="margin-bottom: 8px;">Halo ${name},</h2>
-      <p>${labels.intro}</p>
-      <p style="font-size: 32px; font-weight: 700; letter-spacing: 8px; margin: 24px 0; color: #10b981;">${code}</p>
-      <p style="font-size: 14px; color: #6b7280;">Kode berlaku ${TWO_FACTOR_CODE_EXPIRY_MINUTES} menit.</p>
-      <p style="font-size: 14px; color: #6b7280;">${labels.ignore}</p>
-    </div>
-  `;
-  const text = `Halo ${name},\n\nKode ${labels.textVerb} AturCuan Anda: ${code}\n\nKode berlaku ${TWO_FACTOR_CODE_EXPIRY_MINUTES} menit.`;
+  const html = wrapEmailHtml({
+    title: labels.subject,
+    preheader: labels.intro,
+    bodyHtml: `
+      <h1 style="font-size:20px;margin:0 0 12px;color:#111827;">Halo ${escapeHtml(name)},</h1>
+      <p style="margin:0 0 8px;">${escapeHtml(labels.intro)}</p>
+      ${emailCodeBlock(code)}
+      ${emailMuted(`Kode berlaku ${TWO_FACTOR_CODE_EXPIRY_MINUTES} menit.`)}
+      ${emailMuted(labels.ignore)}
+    `,
+  });
+  const text = wrapEmailText(
+    `Halo ${name},\n\nKode ${labels.textVerb} AturCuan Anda: ${code}\n\nKode berlaku ${TWO_FACTOR_CODE_EXPIRY_MINUTES} menit.\n${labels.ignore}`
+  );
 
   const mailResult = await sendMail({ to: email, subject: labels.subject, html, text });
   if (!mailResult.sent) {

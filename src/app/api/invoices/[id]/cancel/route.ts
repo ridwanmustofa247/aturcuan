@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireCompanyAccess } from '@/lib/api-auth';
+import { reverseInvoiceStock } from '@/lib/inventory';
 import { isConcurrencyError, parseVersion } from '@/lib/invoice-api';
 import { assertOptimisticUpdate, serializeInvoice } from '@/lib/invoices';
 import { prisma } from '@/lib/prisma';
@@ -10,7 +11,7 @@ export async function POST(req: Request, { params }: Context) {
   try {
     const authResult = await requireCompanyAccess({ write: true, feature: 'invoicing' });
     if (!authResult.ok) return authResult.response;
-    const { companyId } = authResult.auth;
+    const { companyId, userId } = authResult.auth;
     const { id } = await params;
     const body = (await req.json()) as Record<string, unknown>;
     const version = parseVersion(body.version);
@@ -26,6 +27,12 @@ export async function POST(req: Request, { params }: Context) {
         throw new Error('Hapus seluruh pembayaran sebelum membatalkan invoice');
       }
       if (current.version !== version) throw new Error('Invoice berubah; muat ulang sebelum mencoba lagi');
+
+      await reverseInvoiceStock(db, {
+        companyId,
+        invoiceId: id,
+        createdById: userId,
+      });
 
       const updated = await db.invoice.updateMany({
         where: { id, companyId, version, paidAmount: 0, status: { notIn: ['CANCELED', 'PAID'] } },

@@ -60,14 +60,8 @@ export async function POST(req: Request) {
     if (!existingUser?.members.length) {
       const companyLimitViolation = await requireCompanyOwnershipLimit(userId);
       if (companyLimitViolation) return subscriptionError(companyLimitViolation);
-
-      if (accountType === 'BUSINESS') {
-        return subscriptionError({
-          code: 'FEATURE_LOCKED',
-          message: 'Tipe akun bisnis hanya tersedia di plan Pro ke atas. Mulai dengan akun individu atau upgrade setelah mendaftar.',
-          upgradePlan: 'PRO',
-        });
-      }
+      // First workspace: Individu dan Bisnis sama-sama diizinkan (plan Free).
+      // Gate Pro untuk tipe Bisnis hanya berlaku saat buat workspace tambahan.
     }
 
     const user = await completeUserOnboarding(userId, {
