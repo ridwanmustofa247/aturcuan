@@ -80,7 +80,7 @@ export default function LandingShowcase() {
               <span />
             </div>
             <div className="lp-window-brand">
-              <BrandLogo size={22} />
+              <BrandLogo variant="mark" size={22} />
               <span>{current.label} · AturCuan</span>
             </div>
             <span className="lp-window-status">Live preview</span>

@@ -111,7 +111,7 @@ export default function OnboardingPage() {
     return (
       <div className="auth-page">
         <div style={{ display: 'flex', justifyContent: 'center' }}>
-          <BrandLogo size={48} style={{ animation: 'pulse 1.5s infinite' }} />
+          <BrandLogo size={48} style={{ animation: 'pulse 1.5s infinite' }} variant="mark" />
         </div>
       </div>
     );
@@ -127,7 +127,7 @@ export default function OnboardingPage() {
 
       <div className="auth-card glass-card-static onboarding-card">
         <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 20 }}>
-          <BrandLogo size={48} />
+          <BrandLogo size={40} />
         </div>
 
         <h1>Lengkapi Profil Anda</h1>

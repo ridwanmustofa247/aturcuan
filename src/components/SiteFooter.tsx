@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { Mail, MapPin, Phone } from 'lucide-react';
 import BrandLogo from '@/components/BrandLogo';
+import { SocialBrandIcon } from '@/components/SocialBrandIcons';
 import { getConfiguredSocialLinks, siteConfig } from '@/lib/site-config';
 
 function whatsappHref(raw: string) {
@@ -21,13 +22,12 @@ export default function SiteFooter({
       <div className="site-footer-inner">
         <div className="site-footer-grid">
           <div className="site-footer-brand">
-            <div className="site-footer-brand-row">
-              <BrandLogo size={32} />
-              <div>
-                <strong>{siteConfig.name}</strong>
-                <p>Platform keuangan untuk UMKM dan pribadi di Indonesia.</p>
-              </div>
-            </div>
+            <Link href="/" className="site-footer-brand-mark" aria-label="AturCuan beranda">
+              <BrandLogo variant="wordmark" size={44} className="site-footer-logo" />
+            </Link>
+            <p className="site-footer-tagline">
+              Platform keuangan untuk UMKM dan pribadi di Indonesia.
+            </p>
             {showRegisterCta && (
               <Link href="/register" className="btn btn-primary site-footer-cta">
                 Daftar gratis
@@ -79,8 +79,14 @@ export default function SiteFooter({
                     href={item.href}
                     target="_blank"
                     rel="noopener noreferrer"
+                    className="site-footer-social-link"
+                    aria-label={item.label}
+                    title={item.label}
                   >
-                    {item.label}
+                    <span className="site-footer-social-icon">
+                      <SocialBrandIcon network={item.key} size={18} />
+                    </span>
+                    <span>{item.label}</span>
                   </a>
                 ))}
               </nav>

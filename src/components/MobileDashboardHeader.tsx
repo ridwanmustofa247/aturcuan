@@ -63,7 +63,7 @@ export default function MobileDashboardHeader({
           <h1 className="mobile-header-title">{title}</h1>
         </div>
         <div className="mobile-header-brand" aria-hidden="true">
-          <BrandLogo size={24} />
+          <BrandLogo variant="mark" size={24} />
         </div>
       </header>
     </>

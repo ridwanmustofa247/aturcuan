@@ -11,11 +11,8 @@ export default function PublicSiteLayout({
   return (
     <div className="landing-page">
       <nav className="landing-nav">
-        <Link href="/" className="landing-nav-brand" style={{ textDecoration: 'none', color: 'inherit' }}>
-          <BrandLogo size={36} />
-          <span className="landing-nav-brand-name">
-            Atur<span className="landing-nav-brand-accent">Cuan.com</span>
-          </span>
+        <Link href="/" className="landing-nav-brand" style={{ textDecoration: 'none', color: 'inherit' }} aria-label="AturCuan beranda">
+          <BrandLogo size={32} className="landing-nav-logo" />
         </Link>
         <div className="landing-nav-links">
           <ThemeToggle compact />

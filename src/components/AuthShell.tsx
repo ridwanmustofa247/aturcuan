@@ -55,10 +55,7 @@ export default function AuthShell({
         <div className="auth-shell-brand-orb auth-shell-brand-orb--two" aria-hidden />
         <div className="auth-shell-brand-inner">
           <Link href="/" className="auth-shell-brand-logo">
-            <BrandLogo size={40} />
-            <span>
-              Atur<span>Cuan</span>
-            </span>
+            <BrandLogo size={36} />
           </Link>
 
           <div className="auth-shell-brand-copy">
@@ -135,13 +132,7 @@ export default function AuthShell({
       <main className="auth-shell-form">
         <div className="auth-shell-form-inner">
           <div className="auth-shell-mobile-brand">
-            <BrandLogo size={36} />
-            <div>
-              <strong>
-                Atur<span>Cuan</span>
-              </strong>
-              <p>Keuangan usaha &amp; pribadi, lebih rapi</p>
-            </div>
+            <BrandLogo size={32} />
           </div>
 
           <Link href="/" className="auth-shell-back">

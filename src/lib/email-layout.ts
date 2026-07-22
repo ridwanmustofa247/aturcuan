@@ -25,6 +25,7 @@ const BRAND = {
   bg: '#f3f4f6',
   card: '#ffffff',
   footerBg: '#f9fafb',
+  headerBg: '#0b1220',
 };
 
 function brandName() {
@@ -32,15 +33,22 @@ function brandName() {
 }
 
 function websiteUrl() {
-  return escapeText(siteConfig.website || 'https://aturcuan.com');
+  return escapeText((siteConfig.website || 'https://aturcuan.com').replace(/\/$/, ''));
 }
 
 function supportEmail() {
   return escapeText(siteConfig.email || 'support@aturcuan.com');
 }
 
+/** Absolute logo URL for email clients (relative paths won't load). */
+export function emailLogoUrl(variant: 'wordmark' | 'mark' = 'wordmark'): string {
+  const base = websiteUrl();
+  const path = variant === 'mark' ? '/logo-aturcuan.png' : '/logo-aturcuan-wordmark.png';
+  return `${base}${path}`;
+}
+
 /**
- * Shared AturCuan email shell: emerald header bar, white card, support footer.
+ * Shared AturCuan email shell: dark logo header, white card body, support footer.
  */
 export function wrapEmailHtml(options: {
   title?: string;
@@ -51,6 +59,8 @@ export function wrapEmailHtml(options: {
   const preheader = options.preheader
     ? `<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">${escapeHtml(options.preheader)}</div>`
     : '';
+  const logoSrc = escapeHtml(emailLogoUrl('wordmark'));
+  const siteHref = escapeHtml(websiteUrl());
 
   return `<!DOCTYPE html>
 <html lang="id">
@@ -59,16 +69,24 @@ export function wrapEmailHtml(options: {
 ${preheader}
 <div style="background:${BRAND.bg};padding:28px 16px;font-family:Arial,Helvetica,sans-serif;color:${BRAND.text};line-height:1.6;">
   <div style="max-width:600px;margin:0 auto;background:${BRAND.card};border-radius:14px;overflow:hidden;border:1px solid ${BRAND.border};">
-    <div style="height:6px;background:linear-gradient(90deg,${BRAND.primary},${BRAND.primarySoft});"></div>
-    <div style="padding:20px 28px 8px;border-bottom:1px solid ${BRAND.border};">
-      <div style="font-size:18px;font-weight:700;color:${BRAND.primary};letter-spacing:-0.02em;">${brandName()}</div>
-      <div style="font-size:12px;color:${BRAND.muted};margin-top:2px;">Platform keuangan UMKM</div>
+    <div style="background:${BRAND.headerBg};padding:22px 28px;text-align:left;">
+      <a href="${siteHref}" style="display:inline-block;text-decoration:none;border:0;">
+        <img
+          src="${logoSrc}"
+          alt="${brandName()}"
+          width="180"
+          height="51"
+          style="display:block;width:180px;max-width:70%;height:auto;border:0;outline:none;text-decoration:none;"
+        />
+      </a>
+      <div style="font-size:12px;color:#94a3b8;margin-top:10px;">Platform keuangan UMKM</div>
     </div>
+    <div style="height:4px;background:linear-gradient(90deg,${BRAND.primary},${BRAND.primarySoft});"></div>
     <div style="padding:24px 28px;">
       ${options.bodyHtml}
     </div>
     <div style="padding:16px 28px;background:${BRAND.footerBg};border-top:1px solid ${BRAND.border};font-size:12px;color:${BRAND.muted};">
-      <div>${brandName()} · <a href="${escapeHtml(websiteUrl())}" style="color:${BRAND.primary};text-decoration:none;">${escapeHtml(websiteUrl())}</a></div>
+      <div>${brandName()} · <a href="${siteHref}" style="color:${BRAND.primary};text-decoration:none;">${escapeHtml(websiteUrl())}</a></div>
       <div style="margin-top:4px;">Bantuan: <a href="mailto:${escapeHtml(supportEmail())}" style="color:${BRAND.primary};text-decoration:none;">${escapeHtml(supportEmail())}</a></div>
       <div style="margin-top:10px;">© ${new Date().getFullYear()} ${brandName()}. Semua hak dilindungi.</div>
     </div>

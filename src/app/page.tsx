@@ -160,7 +160,7 @@ export default function LandingPage() {
                     <span />
                   </div>
                   <div className="lp-window-brand">
-                    <BrandLogo size={20} />
+                    <BrandLogo variant="mark" size={20} />
                     <span>Dashboard · AturCuan</span>
                   </div>
                   <span className="lp-window-status">Tersinkron</span>
@@ -400,7 +400,7 @@ export default function LandingPage() {
         <section className="lp-final-cta">
         <div className="lp-final-cta-inner">
           <div className="lp-final-cta-brand">
-            <BrandLogo size={56} />
+            <BrandLogo size={48} className="lp-final-logo" />
             <ShieldCheck size={22} className="lp-final-shield" aria-hidden />
           </div>
           <h2>Siap atur cuan Anda?</h2>

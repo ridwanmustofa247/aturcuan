@@ -35,7 +35,7 @@ function AdminSidebar({
       )}
       <div className={`sidebar admin-sidebar ${isOpen ? 'open' : ''}`}>
         <div className="sidebar-header">
-          <BrandLogo />
+          <BrandLogo size={24} />
           <div className="sidebar-brand">
             Admin<span>Panel</span>
           </div>
@@ -104,7 +104,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   if (status === 'loading') {
     return (
       <div style={{ height: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <BrandLogo size={40} style={{ animation: 'pulse 1.5s infinite' }} />
+        <BrandLogo variant="mark" size={40} style={{ animation: 'pulse 1.5s infinite' }} />
       </div>
     );
   }

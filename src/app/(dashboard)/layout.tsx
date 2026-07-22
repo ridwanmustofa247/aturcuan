@@ -192,10 +192,11 @@ function DashboardSidebar({
         tabIndex={isOpen ? -1 : undefined}
       >
         <div className="sidebar-header">
-          <BrandLogo />
-          <div className="sidebar-brand">
-            Atur<span>Cuan</span>
-          </div>
+          <BrandLogo
+            variant={isCollapsed ? 'mark' : 'wordmark'}
+            size={isCollapsed ? 32 : 34}
+            className="sidebar-logo"
+          />
           <button
             type="button"
             className="sidebar-collapse-btn"
@@ -341,7 +342,7 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
   if (status === 'loading') {
     return (
       <div style={{ height: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <BrandLogo size={40} style={{ animation: 'pulse 1.5s infinite' }} />
+        <BrandLogo variant="mark" size={40} style={{ animation: 'pulse 1.5s infinite' }} />
       </div>
     );
   }
