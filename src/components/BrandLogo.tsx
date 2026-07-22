@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react';
 
-const MARK_SRC = '/logo-aturcuan.png';
-const WORDMARK_SRC = '/logo-aturcuan-wordmark.png';
+const MARK_SRC = '/logo-aturcuan.webp';
+const WORDMARK_SRC = '/logo-aturcuan-wordmark.webp';
 
 type BrandLogoProps = {
   /** mark = ikon saja; wordmark = logo + teks AturCuan.com (default) */
@@ -33,9 +33,9 @@ export default function BrandLogo({
     );
   }
 
-  // Aspect ~1017x287 ≈ 3.54:1
+  // Aspect ~1078x387 ≈ 2.79:1
   const height = size;
-  const width = Math.round(size * 3.54);
+  const width = Math.round(size * 2.79);
   return (
     // eslint-disable-next-line @next/next/no-img-element
     <img

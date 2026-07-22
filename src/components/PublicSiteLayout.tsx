@@ -12,7 +12,7 @@ export default function PublicSiteLayout({
     <div className="landing-page">
       <nav className="landing-nav">
         <Link href="/" className="landing-nav-brand" style={{ textDecoration: 'none', color: 'inherit' }} aria-label="AturCuan beranda">
-          <BrandLogo size={32} className="landing-nav-logo" />
+          <BrandLogo size={40} className="landing-nav-logo" />
         </Link>
         <div className="landing-nav-links">
           <ThemeToggle compact />

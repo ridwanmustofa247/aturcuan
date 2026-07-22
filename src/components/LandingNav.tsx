@@ -36,7 +36,7 @@ export default function LandingNav() {
     <header className="lp-header">
       <nav className="landing-nav lp-nav" aria-label="Navigasi utama">
         <Link href="/" className="landing-nav-brand" aria-label="AturCuan beranda">
-          <BrandLogo size={32} className="landing-nav-logo" />
+          <BrandLogo size={40} className="landing-nav-logo" />
         </Link>
 
         <div className="lp-nav-center">

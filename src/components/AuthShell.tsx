@@ -55,7 +55,7 @@ export default function AuthShell({
         <div className="auth-shell-brand-orb auth-shell-brand-orb--two" aria-hidden />
         <div className="auth-shell-brand-inner">
           <Link href="/" className="auth-shell-brand-logo">
-            <BrandLogo size={36} />
+            <BrandLogo size={44} />
           </Link>
 
           <div className="auth-shell-brand-copy">
@@ -132,7 +132,7 @@ export default function AuthShell({
       <main className="auth-shell-form">
         <div className="auth-shell-form-inner">
           <div className="auth-shell-mobile-brand">
-            <BrandLogo size={32} />
+            <BrandLogo size={40} />
           </div>
 
           <Link href="/" className="auth-shell-back">
