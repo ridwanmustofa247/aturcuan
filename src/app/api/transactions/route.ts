@@ -45,7 +45,7 @@ export async function GET(req: Request) {
         account: true,
         allocationCategory: { select: { id: true, name: true, color: true } },
       },
-      orderBy: { date: 'desc' },
+      orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
     });
 
     return NextResponse.json({ transactions });

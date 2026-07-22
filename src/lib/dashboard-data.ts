@@ -311,7 +311,7 @@ export async function getCompanyDashboardData(
       },
       debtTransactionIds
     ),
-    orderBy: { date: 'desc' },
+    orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
     take: 8,
     include: { category: true, account: true },
   });

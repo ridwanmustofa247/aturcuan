@@ -27,6 +27,7 @@ interface Transaction {
   date: string;
   description: string;
   amount: number;
+  createdAt?: string;
   category: Category;
   account?: { id: string; name: string } | null;
 }
@@ -192,9 +193,15 @@ export default function IncomePage() {
           cmp = a.amount - b.amount;
           break;
         case 'date':
-        default:
+        default: {
           cmp = new Date(a.date).getTime() - new Date(b.date).getTime();
+          if (cmp === 0) {
+            const aCreated = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+            const bCreated = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+            cmp = aCreated - bCreated;
+          }
           break;
+        }
       }
       return cmp * dir;
     });

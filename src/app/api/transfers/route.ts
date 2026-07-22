@@ -15,7 +15,7 @@ export async function GET() {
         fromAccount: { select: { id: true, name: true, color: true } },
         toAccount: { select: { id: true, name: true, color: true } },
       },
-      orderBy: { date: 'desc' },
+      orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
       take: 50,
     });
 
