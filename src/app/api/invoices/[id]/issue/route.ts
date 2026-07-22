@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireCompanyAccess } from '@/lib/api-auth';
+import { applyInvoiceStockOut } from '@/lib/inventory';
 import { isConcurrencyError, parseVersion } from '@/lib/invoice-api';
 import { assertOptimisticUpdate, serializeInvoice } from '@/lib/invoices';
 import { prisma } from '@/lib/prisma';
@@ -10,7 +11,7 @@ export async function POST(req: Request, { params }: Context) {
   try {
     const authResult = await requireCompanyAccess({ write: true, feature: 'invoicing' });
     if (!authResult.ok) return authResult.response;
-    const { companyId } = authResult.auth;
+    const { companyId, userId } = authResult.auth;
     const { id } = await params;
     const body = (await req.json()) as Record<string, unknown>;
     const version = parseVersion(body.version);
@@ -26,6 +27,12 @@ export async function POST(req: Request, { params }: Context) {
       if (current._count.items === 0 || !current.totalAmount.greaterThan(0)) {
         throw new Error('Invoice belum memiliki item dan total yang valid');
       }
+
+      await applyInvoiceStockOut(db, {
+        companyId,
+        invoiceId: id,
+        createdById: userId,
+      });
 
       const updated = await db.invoice.updateMany({
         where: { id, companyId, status: 'DRAFT', version },

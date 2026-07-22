@@ -9,6 +9,13 @@ import {
 } from '@/lib/subscription/enforce';
 import { getPlanLimits } from '@/lib/subscription/plans';
 import { sendMail, getAppBaseUrl } from '@/lib/email-verification';
+import {
+  emailButton,
+  emailMuted,
+  escapeHtml,
+  wrapEmailHtml,
+  wrapEmailText,
+} from '@/lib/email-layout';
 import { requireCompanyAccess, isAssignableRole } from '@/lib/api-auth';
 
 function generateTempPassword() {
@@ -29,54 +36,52 @@ async function sendMemberInviteEmail(options: {
     options.role === 'ADMIN' ? 'Admin' : options.role === 'VIEWER' ? 'Viewer' : 'Staff';
 
   const subject = `${options.inviterName} mengundang Anda ke ${options.companyName}`;
-  const passwordBlock = options.isNewUser && options.temporaryPassword
-    ? `
-      <p>Akun AturCuan sudah dibuat untuk Anda:</p>
-      <p style="background:#f3f4f6;padding:12px 14px;border-radius:8px;font-size:14px;">
-        Email: <strong>${options.to}</strong><br/>
-        Password sementara: <strong>${options.temporaryPassword}</strong>
-      </p>
-      <p style="font-size: 14px; color: #6b7280;">Harap ganti password setelah login pertama.</p>
+  const passwordBlock =
+    options.isNewUser && options.temporaryPassword
+      ? `
+      <p style="margin:0 0 12px;">Akun AturCuan sudah dibuat untuk Anda:</p>
+      <div style="background:#f3f4f6;padding:14px 16px;border-radius:10px;font-size:14px;margin:0 0 12px;border:1px solid #e5e7eb;">
+        Email: <strong>${escapeHtml(options.to)}</strong><br/>
+        Password sementara: <strong>${escapeHtml(options.temporaryPassword)}</strong>
+      </div>
+      ${emailMuted('Harap ganti password setelah login pertama.')}
     `
-    : `
-      <p>Silakan login dengan akun AturCuan yang sudah Anda miliki, lalu pilih workspace
-      <strong>${options.companyName}</strong>.</p>
+      : `
+      <p style="margin:0 0 12px;">Silakan login dengan akun AturCuan yang sudah Anda miliki, lalu pilih workspace
+      <strong>${escapeHtml(options.companyName)}</strong>.</p>
     `;
 
-  const html = `
-    <div style="font-family: Arial, Helvetica, sans-serif; line-height: 1.6; color: #111827; max-width: 560px;">
-      <p style="margin:0 0 16px;">Halo ${options.inviteeName},</p>
-      <p>
-        ${options.inviterName} mengundang Anda bergabung ke workspace
-        <strong>${options.companyName}</strong> di AturCuan
-        sebagai <strong>${roleLabel}</strong>.
+  const html = wrapEmailHtml({
+    title: subject,
+    preheader: `Undangan ke workspace ${options.companyName}`,
+    bodyHtml: `
+      <h1 style="font-size:20px;margin:0 0 12px;color:#111827;">Halo ${escapeHtml(options.inviteeName)},</h1>
+      <p style="margin:0 0 12px;">
+        ${escapeHtml(options.inviterName)} mengundang Anda bergabung ke workspace
+        <strong>${escapeHtml(options.companyName)}</strong> di AturCuan
+        sebagai <strong>${escapeHtml(roleLabel)}</strong>.
       </p>
       ${passwordBlock}
-      <p style="margin: 24px 0;">
-        <a href="${loginUrl}" style="display: inline-block; background: #059669; color: #fff; text-decoration: none; padding: 12px 18px; border-radius: 8px; font-weight: 600;">
-          Buka AturCuan
-        </a>
-      </p>
-      <p style="font-size: 13px; color: #6b7280;">Atau buka tautan ini: ${loginUrl}</p>
-      <p style="font-size: 12px; color: #9ca3af; margin-top: 28px;">
-        Email ini dikirim karena Anda diundang ke workspace AturCuan.
-        Jika Anda tidak mengharapkan undangan ini, abaikan saja.
-      </p>
-    </div>
-  `;
+      ${emailButton(loginUrl, 'Buka AturCuan')}
+      ${emailMuted(`Atau buka tautan ini: ${loginUrl}`)}
+      ${emailMuted('Jika Anda tidak mengharapkan undangan ini, abaikan saja.')}
+    `,
+  });
 
-  const text = [
-    `Halo ${options.inviteeName},`,
-    '',
-    `${options.inviterName} mengundang Anda ke workspace ${options.companyName} sebagai ${roleLabel}.`,
-    options.isNewUser && options.temporaryPassword
-      ? `Login: ${options.to} / password sementara: ${options.temporaryPassword}`
-      : `Login dengan akun AturCuan Anda, lalu pilih workspace ${options.companyName}.`,
-    '',
-    `Masuk: ${loginUrl}`,
-  ]
-    .filter(Boolean)
-    .join('\n');
+  const text = wrapEmailText(
+    [
+      `Halo ${options.inviteeName},`,
+      '',
+      `${options.inviterName} mengundang Anda ke workspace ${options.companyName} sebagai ${roleLabel}.`,
+      options.isNewUser && options.temporaryPassword
+        ? `Login: ${options.to} / password sementara: ${options.temporaryPassword}`
+        : `Login dengan akun AturCuan Anda, lalu pilih workspace ${options.companyName}.`,
+      '',
+      `Masuk: ${loginUrl}`,
+    ]
+      .filter(Boolean)
+      .join('\n')
+  );
 
   return sendMail({ to: options.to, subject, html, text });
 }

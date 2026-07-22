@@ -159,7 +159,10 @@ export default function OnboardingPage() {
               <button
                 type="button"
                 className={`account-type-card ${accountType === 'BUSINESS' ? 'active' : ''}`}
-                onClick={() => setAccountType('BUSINESS')}
+                onClick={() => {
+                  setAccountType('BUSINESS');
+                  setError('');
+                }}
               >
                 <Building2 size={22} />
                 <div>
@@ -168,6 +171,17 @@ export default function OnboardingPage() {
                 </div>
               </button>
             </div>
+            <p
+              style={{
+                margin: '8px 0 0',
+                fontSize: '0.8rem',
+                color: 'var(--text-tertiary)',
+                lineHeight: 1.4,
+              }}
+            >
+              Pilih sesuai kebutuhan. Keduanya bisa dipakai dari plan Free; fitur Pro (invoice,
+              gaji, dll.) bisa diaktifkan nanti.
+            </p>
           </div>
 
           <div className="form-group">

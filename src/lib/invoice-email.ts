@@ -1,5 +1,6 @@
 import 'server-only';
 import { sendMail } from '@/lib/email-verification';
+import { escapeHtml, escapeText, wrapEmailHtml, wrapEmailText } from '@/lib/email-layout';
 import { isPrismaUniqueConflict } from '@/lib/invoices';
 import { prisma } from '@/lib/prisma';
 
@@ -32,21 +33,7 @@ export type InvoiceEmailData = {
   }>;
 };
 
-export function escapeHtml(value: unknown): string {
-  return String(value ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
-/** Normalizes untrusted values for plain-text email bodies and subjects. */
-export function escapeText(value: unknown): string {
-  return String(value ?? '')
-    .replace(/\r\n?/g, '\n')
-    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '');
-}
+export { escapeHtml, escapeText };
 
 export function isValidInvoiceEmail(value: unknown): value is string {
   if (typeof value !== 'string') return false;
@@ -125,13 +112,9 @@ export function buildInvoiceEmail(
     )
     .join('');
 
-  const html = `
-    <div style="background:#f3f4f6;padding:24px;font-family:Arial,sans-serif;color:#111827;line-height:1.55;">
-      <div style="max-width:680px;margin:0 auto;background:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #e5e7eb;">
-        <div style="height:7px;background:#059669;"></div>
-        <div style="padding:24px;">
-          <div style="font-size:20px;font-weight:700;color:#059669;">${escapeHtml(companyName)}</div>
-          <h1 style="font-size:22px;margin:24px 0 8px;">${reminder ? 'Pengingat pembayaran' : 'Invoice'}</h1>
+  const bodyHtml = `
+          <div style="font-size:15px;font-weight:700;color:#059669;margin-bottom:4px;">${escapeHtml(companyName)}</div>
+          <h1 style="font-size:22px;margin:16px 0 8px;">${reminder ? 'Pengingat pembayaran' : 'Invoice'}</h1>
           <p>Halo ${escapeHtml(customerName)},</p>
           <p>${escapeHtml(opening)}</p>
           <table style="width:100%;margin:20px 0;border-collapse:collapse;">
@@ -152,12 +135,14 @@ export function buildInvoiceEmail(
           ${data.notes ? `<div style="margin-top:18px;"><strong>Catatan</strong><div style="white-space:pre-wrap;">${escapeHtml(data.notes)}</div></div>` : ''}
           ${data.terms ? `<div style="margin-top:18px;"><strong>Syarat pembayaran</strong><div style="white-space:pre-wrap;">${escapeHtml(data.terms)}</div></div>` : ''}
           <p style="margin-top:24px;">Jika pembayaran sudah dilakukan, abaikan pengingat ini atau hubungi ${escapeHtml(companyName)}${data.company.phone ? ` di ${escapeHtml(data.company.phone)}` : ''}.</p>
-        </div>
-        <div style="padding:16px 24px;background:#f9fafb;color:#6b7280;font-size:12px;">
-          ${escapeHtml(data.company.address || companyName)}
-        </div>
-      </div>
-    </div>`;
+          ${data.company.address ? `<p style="margin-top:12px;font-size:12px;color:#6b7280;">${escapeHtml(data.company.address)}</p>` : ''}
+  `;
+
+  const html = wrapEmailHtml({
+    title: subject,
+    preheader: opening,
+    bodyHtml,
+  });
 
   const itemsText = data.items
     .map(
@@ -166,23 +151,25 @@ export function buildInvoiceEmail(
     )
     .join('\n');
   const totalsText = totalRows.map(([label, value]) => `${label}: ${value}`).join('\n');
-  const text = [
-    `Halo ${customerName},`,
-    '',
-    opening,
-    '',
-    `Nomor invoice: ${invoiceNumber}`,
-    `Tanggal terbit: ${formatDate(data.issueDate)}`,
-    `Jatuh tempo: ${formatDate(data.dueDate)}`,
-    '',
-    itemsText,
-    '',
-    totalsText,
-    data.notes ? `\nCatatan:\n${escapeText(data.notes)}` : '',
-    data.terms ? `\nSyarat pembayaran:\n${escapeText(data.terms)}` : '',
-    '',
-    `Salam,\n${companyName}`,
-  ].join('\n');
+  const text = wrapEmailText(
+    [
+      `Halo ${customerName},`,
+      '',
+      opening,
+      '',
+      `Nomor invoice: ${invoiceNumber}`,
+      `Tanggal terbit: ${formatDate(data.issueDate)}`,
+      `Jatuh tempo: ${formatDate(data.dueDate)}`,
+      '',
+      itemsText,
+      '',
+      totalsText,
+      data.notes ? `\nCatatan:\n${escapeText(data.notes)}` : '',
+      data.terms ? `\nSyarat pembayaran:\n${escapeText(data.terms)}` : '',
+      '',
+      `Salam,\n${companyName}`,
+    ].join('\n')
+  );
 
   return { subject, html, text };
 }

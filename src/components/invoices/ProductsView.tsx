@@ -23,6 +23,9 @@ type Product = {
   unitPrice: string;
   taxRate: string;
   isActive: boolean;
+  trackStock?: boolean;
+  stockQty?: string;
+  lowStockThreshold?: string | null;
 };
 
 type StatusFilter = 'all' | 'true' | 'false';
@@ -36,6 +39,9 @@ const emptyForm = {
   unitPrice: '',
   taxRate: '0',
   isActive: true,
+  trackStock: false,
+  stockQty: '0',
+  lowStockThreshold: '',
 };
 
 export default function ProductsView() {
@@ -91,6 +97,12 @@ export default function ProductsView() {
       unitPrice: String(Math.round(Number(product.unitPrice) || 0)),
       taxRate: String(Number(product.taxRate) || 0),
       isActive: product.isActive,
+      trackStock: Boolean(product.trackStock),
+      stockQty: String(Number(product.stockQty) || 0),
+      lowStockThreshold:
+        product.lowStockThreshold != null && product.lowStockThreshold !== ''
+          ? String(Number(product.lowStockThreshold))
+          : '',
     });
     setModalOpen(true);
   };
@@ -107,6 +119,13 @@ export default function ProductsView() {
           ...form,
           unitPrice: form.unitPrice || '0',
           taxRate: form.taxRate || '0',
+          trackStock: form.trackStock,
+          stockQty: form.trackStock ? form.stockQty || '0' : '0',
+          lowStockThreshold: form.trackStock
+            ? form.lowStockThreshold === ''
+              ? null
+              : form.lowStockThreshold
+            : null,
         }),
       });
       const data = await res.json().catch(() => null);
@@ -216,6 +235,7 @@ export default function ProductsView() {
                 <th>Satuan</th>
                 <th style={{ textAlign: 'right' }}>Harga</th>
                 <th style={{ textAlign: 'right' }}>Pajak</th>
+                <th style={{ textAlign: 'right' }}>Stok</th>
                 <th>Status</th>
                 <th style={{ textAlign: 'center' }}>Aksi</th>
               </tr>
@@ -244,6 +264,13 @@ export default function ProductsView() {
                     {formatCurrency(Number(product.unitPrice))}
                   </td>
                   <td style={{ textAlign: 'right' }}>{Number(product.taxRate)}%</td>
+                  <td style={{ textAlign: 'right' }}>
+                    {product.trackStock
+                      ? Number(product.stockQty || 0).toLocaleString('id-ID', {
+                          maximumFractionDigits: 4,
+                        })
+                      : '—'}
+                  </td>
                   <td>
                     <span className={`badge ${product.isActive ? 'badge-emerald' : ''}`}>
                       {product.isActive ? 'Aktif' : 'Nonaktif'}
@@ -400,6 +427,69 @@ export default function ProductsView() {
                     <option value="false">Nonaktif</option>
                   </select>
                 </div>
+                <div className="form-group">
+                  <label
+                    className="form-label"
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={form.trackStock}
+                      onChange={(event) =>
+                        setForm({ ...form, trackStock: event.target.checked })
+                      }
+                    />
+                    Lacak stok inventori
+                  </label>
+                  <p
+                    style={{
+                      margin: '6px 0 0',
+                      fontSize: '0.8rem',
+                      color: 'var(--text-secondary)',
+                    }}
+                  >
+                    Stok otomatis berkurang saat invoice diterbitkan.
+                  </p>
+                </div>
+                {form.trackStock && (
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
+                      gap: 12,
+                    }}
+                  >
+                    <div className="form-group">
+                      <label className="form-label">
+                        {form.id ? 'Stok saat ini' : 'Stok awal'}
+                      </label>
+                      <input
+                        type="number"
+                        className="form-input"
+                        min={0}
+                        step="any"
+                        value={form.stockQty}
+                        onChange={(event) => setForm({ ...form, stockQty: event.target.value })}
+                      />
+                    </div>
+                    <div className="form-group">
+                      <label className="form-label">
+                        Ambang stok rendah <span className="form-label-optional">opsional</span>
+                      </label>
+                      <input
+                        type="number"
+                        className="form-input"
+                        min={0}
+                        step="any"
+                        value={form.lowStockThreshold}
+                        onChange={(event) =>
+                          setForm({ ...form, lowStockThreshold: event.target.value })
+                        }
+                        placeholder="Contoh: 5"
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
               <div className="modal-footer">
                 <button

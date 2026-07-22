@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireCompanyAccess } from '@/lib/api-auth';
+import { parseOptionalStockFields } from '@/lib/inventory';
 import {
   isPrismaUniqueConflict,
   money,
@@ -40,11 +41,17 @@ export async function GET(req: Request) {
     const { searchParams } = new URL(req.url);
     const search = searchParams.get('search')?.trim();
     const active = searchParams.get('active');
+    const trackStock = searchParams.get('trackStock');
 
     const products = await prisma.product.findMany({
       where: {
         companyId,
         ...(active === 'true' ? { isActive: true } : active === 'false' ? { isActive: false } : {}),
+        ...(trackStock === 'true'
+          ? { trackStock: true }
+          : trackStock === 'false'
+            ? { trackStock: false }
+            : {}),
         ...(search
           ? {
               OR: [
@@ -77,6 +84,7 @@ export async function POST(req: Request) {
     const unit = optionalText(body.unit);
     const isActive = body.isActive !== false;
     const decimals = parseProductDecimals(body.unitPrice, body.taxRate);
+    const stock = parseOptionalStockFields(body);
 
     if (name.length < 2 || name.length > 160) {
       return NextResponse.json(
@@ -89,6 +97,9 @@ export async function POST(req: Request) {
     }
     if ('error' in decimals) {
       return NextResponse.json({ error: decimals.error }, { status: 400 });
+    }
+    if ('error' in stock) {
+      return NextResponse.json({ error: stock.error }, { status: 400 });
     }
     if (sku) {
       const duplicate = await prisma.product.findFirst({
@@ -113,6 +124,9 @@ export async function POST(req: Request) {
         unitPrice: decimals.unitPrice,
         taxRate: decimals.taxRate,
         isActive,
+        trackStock: stock.trackStock,
+        stockQty: stock.trackStock ? stock.stockQty : 0,
+        lowStockThreshold: stock.trackStock ? stock.lowStockThreshold : null,
       },
     });
     return NextResponse.json(serializeInvoice(product), { status: 201 });

@@ -1,6 +1,13 @@
 import crypto from 'crypto';
 import nodemailer from 'nodemailer';
 import { addHours } from 'date-fns';
+import {
+  emailButton,
+  emailMuted,
+  escapeHtml,
+  wrapEmailHtml,
+  wrapEmailText,
+} from './email-layout';
 import { prisma } from './prisma';
 
 const VERIFICATION_EXPIRY_HOURS = 24;
@@ -122,22 +129,24 @@ export async function sendMail(options: {
 export async function sendVerificationEmail(email: string, name: string, token: string) {
   const verifyUrl = buildVerificationUrl(token);
   const subject = 'Verifikasi email AturCuan Anda';
-  const html = `
-    <div style="font-family: Arial, sans-serif; line-height: 1.6; color: #111827;">
-      <h2 style="margin-bottom: 8px;">Halo ${name},</h2>
-      <p>Terima kasih telah mendaftar di <strong>AturCuan</strong>.</p>
-      <p>Silakan klik tombol di bawah untuk memverifikasi alamat email Anda:</p>
-      <p style="margin: 24px 0;">
-        <a href="${verifyUrl}" style="display: inline-block; background: #10b981; color: #fff; text-decoration: none; padding: 12px 20px; border-radius: 8px; font-weight: 600;">
-          Verifikasi Email
-        </a>
-      </p>
-      <p style="font-size: 14px; color: #6b7280;">Link berlaku ${VERIFICATION_EXPIRY_HOURS} jam.</p>
-      <p style="font-size: 14px; color: #6b7280;">Jika tombol tidak berfungsi, salin link ini ke browser:</p>
-      <p style="font-size: 14px; word-break: break-all;">${verifyUrl}</p>
-    </div>
+  const safeName = escapeHtml(name);
+  const bodyHtml = `
+      <h1 style="font-size:20px;margin:0 0 12px;color:#111827;">Halo ${safeName},</h1>
+      <p style="margin:0 0 12px;">Terima kasih telah mendaftar di <strong>AturCuan</strong>.</p>
+      <p style="margin:0 0 8px;">Silakan klik tombol di bawah untuk memverifikasi alamat email Anda:</p>
+      ${emailButton(verifyUrl, 'Verifikasi Email')}
+      ${emailMuted(`Link berlaku ${VERIFICATION_EXPIRY_HOURS} jam.`)}
+      ${emailMuted('Jika tombol tidak berfungsi, salin link ini ke browser:')}
+      <p style="font-size:13px;word-break:break-all;color:#059669;">${escapeHtml(verifyUrl)}</p>
   `;
-  const text = `Halo ${name},\n\nVerifikasi email AturCuan Anda dengan membuka link berikut:\n${verifyUrl}\n\nLink berlaku ${VERIFICATION_EXPIRY_HOURS} jam.`;
+  const html = wrapEmailHtml({
+    title: subject,
+    preheader: 'Konfirmasi alamat email Anda untuk mulai memakai AturCuan',
+    bodyHtml,
+  });
+  const text = wrapEmailText(
+    `Halo ${name},\n\nVerifikasi email AturCuan Anda dengan membuka link berikut:\n${verifyUrl}\n\nLink berlaku ${VERIFICATION_EXPIRY_HOURS} jam.`
+  );
 
   const mailResult = await sendMail({ to: email, subject, html, text });
   if (!mailResult.sent) {

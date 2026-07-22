@@ -5108,6 +5108,130 @@ div[id^='snap-'],
   color: var(--text-tertiary);
 }
 
+.site-footer {
+  text-align: left;
+}
+
+.site-footer-inner {
+  width: min(1180px, calc(100% - 2.5rem));
+  margin: 0 auto;
+  padding: 2.5rem 0 2rem;
+}
+
+.site-footer-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 2rem 1.5rem;
+  align-items: start;
+}
+
+.site-footer-brand {
+  grid-column: span 1;
+  min-width: min(100%, 240px);
+}
+
+.site-footer-brand-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.85rem;
+}
+
+.site-footer-brand strong {
+  display: block;
+  font-size: 1rem;
+  color: var(--text-primary);
+}
+
+.site-footer-brand p {
+  margin: 0.2rem 0 0;
+  font-size: 0.85rem;
+  color: var(--text-tertiary);
+  max-width: 28ch;
+}
+
+.site-footer-cta {
+  margin-top: 1rem;
+}
+
+.site-footer-col h3 {
+  margin: 0 0 0.75rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+}
+
+.site-footer-links,
+.site-footer-social {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.site-footer-links a,
+.site-footer-social a,
+.site-footer-contact a {
+  color: var(--text-secondary);
+  text-decoration: none;
+  font-size: 0.9rem;
+}
+
+.site-footer-links a:hover,
+.site-footer-social a:hover,
+.site-footer-contact a:hover {
+  color: var(--emerald);
+}
+
+.site-footer-contact {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.site-footer-contact li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+}
+
+.site-footer-contact svg {
+  flex-shrink: 0;
+  margin-top: 0.15rem;
+  color: var(--text-tertiary);
+}
+
+.site-footer-copy {
+  margin: 2rem 0 0;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--border);
+  font-size: 0.82rem;
+  color: var(--text-tertiary);
+  text-align: center;
+}
+
+@media (max-width: 900px) {
+  .site-footer-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (max-width: 560px) {
+  .site-footer-inner {
+    width: min(100% - 2rem, 1180px);
+  }
+
+  .site-footer-grid {
+    grid-template-columns: 1fr;
+    gap: 1.5rem;
+  }
+}
+
 @keyframes lp-rise {
   from {
     opacity: 0;
@@ -9104,8 +9228,8 @@ div[id^='snap-'],
 .accounts-page-nav {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
+  justify-content: flex-start;
+  gap: 0.85rem;
   margin-bottom: 0.9rem;
   padding: 0.65rem 0.75rem;
   border: 1px solid var(--border);
@@ -9117,6 +9241,7 @@ div[id^='snap-'],
   margin: 0;
   color: var(--text-secondary);
   font-size: 0.76rem;
+  max-width: 36ch;
 }
 
 .accounts-page-tabs {

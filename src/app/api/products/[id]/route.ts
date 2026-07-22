@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireCompanyAccess } from '@/lib/api-auth';
+import { parseOptionalStockFields } from '@/lib/inventory';
 import {
   isPrismaUniqueConflict,
   money,
@@ -56,6 +57,11 @@ export async function PUT(
       body.unitPrice ?? existing.unitPrice,
       body.taxRate ?? existing.taxRate
     );
+    const stock = parseOptionalStockFields(body, {
+      trackStock: existing.trackStock,
+      stockQty: existing.stockQty,
+      lowStockThreshold: existing.lowStockThreshold,
+    });
 
     if (name.length < 2 || name.length > 160) {
       return NextResponse.json(
@@ -68,6 +74,9 @@ export async function PUT(
     }
     if ('error' in decimals) {
       return NextResponse.json({ error: decimals.error }, { status: 400 });
+    }
+    if ('error' in stock) {
+      return NextResponse.json({ error: stock.error }, { status: 400 });
     }
     if (sku) {
       const duplicate = await prisma.product.findFirst({
@@ -96,6 +105,11 @@ export async function PUT(
         unitPrice: decimals.unitPrice,
         taxRate: decimals.taxRate,
         isActive,
+        trackStock: stock.trackStock,
+        ...(body.stockQty !== undefined && body.stockQty !== null && body.stockQty !== ''
+          ? { stockQty: stock.stockQty }
+          : {}),
+        lowStockThreshold: stock.trackStock ? stock.lowStockThreshold : null,
       },
     });
     return NextResponse.json(serializeInvoice(product));

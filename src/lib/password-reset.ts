@@ -4,6 +4,13 @@ import { addMinutes } from 'date-fns';
 import bcrypt from 'bcryptjs';
 import { prisma } from './prisma';
 import { sendMail } from './email-verification';
+import {
+  emailCodeBlock,
+  emailMuted,
+  escapeHtml,
+  wrapEmailHtml,
+  wrapEmailText,
+} from './email-layout';
 
 const RESET_CODE_EXPIRY_MINUTES = 15;
 
@@ -41,17 +48,21 @@ export async function sendPasswordResetEmail(
             textVerb: 'reset',
           };
 
-  const html = `
-    <div style="font-family: Arial, sans-serif; line-height: 1.6; color: #111827;">
-      <h2 style="margin-bottom: 8px;">Halo ${name},</h2>
-      <p>${labels.intro}</p>
-      <p>Gunakan kode verifikasi berikut:</p>
-      <p style="font-size: 32px; font-weight: 700; letter-spacing: 8px; margin: 24px 0; color: #10b981;">${code}</p>
-      <p style="font-size: 14px; color: #6b7280;">Kode berlaku ${RESET_CODE_EXPIRY_MINUTES} menit.</p>
-      <p style="font-size: 14px; color: #6b7280;">${labels.ignore}</p>
-    </div>
-  `;
-  const text = `Halo ${name},\n\nKode ${labels.textVerb} password AturCuan Anda: ${code}\n\nKode berlaku ${RESET_CODE_EXPIRY_MINUTES} menit.`;
+  const html = wrapEmailHtml({
+    title: labels.subject,
+    preheader: labels.intro,
+    bodyHtml: `
+      <h1 style="font-size:20px;margin:0 0 12px;color:#111827;">Halo ${escapeHtml(name)},</h1>
+      <p style="margin:0 0 12px;">${escapeHtml(labels.intro)}</p>
+      <p style="margin:0 0 4px;">Gunakan kode verifikasi berikut:</p>
+      ${emailCodeBlock(code)}
+      ${emailMuted(`Kode berlaku ${RESET_CODE_EXPIRY_MINUTES} menit.`)}
+      ${emailMuted(labels.ignore)}
+    `,
+  });
+  const text = wrapEmailText(
+    `Halo ${name},\n\nKode ${labels.textVerb} password AturCuan Anda: ${code}\n\nKode berlaku ${RESET_CODE_EXPIRY_MINUTES} menit.\n${labels.ignore}`
+  );
 
   const mailResult = await sendMail({ to: email, subject: labels.subject, html, text });
   if (!mailResult.sent) {
