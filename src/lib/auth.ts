@@ -25,21 +25,10 @@ import {
 import { isDeviceSessionActive } from './device-session';
 import { checkRateLimit, RATE_LIMITS } from './rate-limit';
 import { verifyPwaHandoffToken } from './pwa-handoff';
+import { resolveNextAuthSecret } from './auth-secret';
 
 function looksLikeDatabaseId(id: unknown): boolean {
   return typeof id === 'string' && id.length >= 20 && /^c[a-z0-9]+$/i.test(id);
-}
-
-function resolveNextAuthSecret() {
-  const secret = process.env.NEXTAUTH_SECRET?.trim();
-  if (secret) return secret;
-  if (process.env.NODE_ENV === 'production') {
-    throw new Error('NEXTAUTH_SECRET harus di-set di production');
-  }
-  console.warn(
-    '[auth] NEXTAUTH_SECRET belum di-set. Menggunakan secret development yang tidak aman.'
-  );
-  return 'aturcuan-dev-only-secret-not-for-production';
 }
 
 async function attachSubscriptionToToken(token: Record<string, unknown>, companyId: string | null) {
@@ -133,8 +122,8 @@ export const authOptions: NextAuthOptions = {
         return {
           ...sessionUser,
           twoFactorEnabled: Boolean(dbUser.twoFactorEnabled),
-          // Browser already completed 2FA for this session transfer.
-          twoFactorVerified: true,
+          twoFactorVerified:
+            !dbUser.twoFactorEnabled || Boolean(dbUser.twoFactorVerifiedAt),
           sensitiveUntil: dbUser.twoFactorSensitiveUntil?.toISOString() ?? getSensitiveUntilISO(),
         };
       },
@@ -162,7 +151,7 @@ export const authOptions: NextAuthOptions = {
         const otp = typeof credentials.otp === 'string' ? credentials.otp.trim() : '';
 
         const user = await prisma.user.findUnique({
-          where: { email: credentials.email },
+          where: { email: emailKey },
           include: {
             members: {
               include: {
@@ -410,6 +399,21 @@ export const authOptions: NextAuthOptions = {
   session: {
     strategy: 'jwt',
     maxAge: 30 * 24 * 60 * 60,
+  },
+  useSecureCookies: process.env.NODE_ENV === 'production',
+  cookies: {
+    sessionToken: {
+      name:
+        process.env.NODE_ENV === 'production'
+          ? '__Secure-next-auth.session-token'
+          : 'next-auth.session-token',
+      options: {
+        httpOnly: true,
+        sameSite: 'lax',
+        path: '/',
+        secure: process.env.NODE_ENV === 'production',
+      },
+    },
   },
   secret: resolveNextAuthSecret(),
 };

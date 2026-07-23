@@ -19,7 +19,7 @@ import {
 import { requireCompanyAccess, isAssignableRole } from '@/lib/api-auth';
 
 function generateTempPassword() {
-  return `Ac${crypto.randomBytes(4).toString('hex')}!`;
+  return `Ac1!${crypto.randomBytes(24).toString('base64url')}`;
 }
 
 async function sendMemberInviteEmail(options: {
@@ -202,10 +202,21 @@ export async function POST(req: Request) {
       temporaryPassword,
     });
 
+    if (isNewUser && !mailResult.sent) {
+      await prisma.member.delete({ where: { id: member.id } }).catch(() => undefined);
+      await prisma.user.delete({ where: { id: user.id } }).catch(() => undefined);
+      return NextResponse.json(
+        {
+          error:
+            'Undangan gagal dikirim. Konfigurasi email (SMTP) diperlukan untuk membuat anggota baru. Silakan coba lagi nanti.',
+        },
+        { status: 503 }
+      );
+    }
+
     if (!mailResult.sent) {
       console.warn(
-        `[members] Undangan ke ${email} dibuat. Email gagal: ${mailResult.error || 'unknown'}`,
-        isNewUser ? `Password sementara: ${temporaryPassword}` : ''
+        `[members] Undangan ke ${email} dibuat. Email gagal: ${mailResult.error || 'unknown'}`
       );
     }
 
@@ -216,7 +227,6 @@ export async function POST(req: Request) {
           emailSent: mailResult.sent,
           emailError: mailResult.error || null,
           isNewUser,
-          temporaryPassword: mailResult.sent ? undefined : temporaryPassword,
         },
       },
       { status: 201 }

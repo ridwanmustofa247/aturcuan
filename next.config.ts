@@ -25,8 +25,9 @@ const securityHeaders = [
       "img-src 'self' data: blob: https:",
       "font-src 'self' data: https://fonts.gstatic.com",
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-      "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://app.midtrans.com https://app.sandbox.midtrans.com",
-      "connect-src 'self' https://app.midtrans.com https://app.sandbox.midtrans.com https://api.midtrans.com https://api.sandbox.midtrans.com https://generativelanguage.googleapis.com https://fonts.googleapis.com https://fonts.gstatic.com",
+      // React/Next.js need unsafe-eval in development for stack reconstruction & HMR.
+      `script-src 'self' 'unsafe-inline'${isProd ? '' : " 'unsafe-eval'"} https://app.midtrans.com https://app.sandbox.midtrans.com`,
+      `connect-src 'self'${isProd ? '' : ' ws: wss:'} https://app.midtrans.com https://app.sandbox.midtrans.com https://api.midtrans.com https://api.sandbox.midtrans.com https://generativelanguage.googleapis.com https://fonts.googleapis.com https://fonts.gstatic.com`,
       "frame-src 'self' https://app.midtrans.com https://app.sandbox.midtrans.com",
       ...(isProd ? ['upgrade-insecure-requests'] : []),
     ].join('; '),

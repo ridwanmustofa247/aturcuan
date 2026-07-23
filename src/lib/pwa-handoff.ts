@@ -1,14 +1,10 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'crypto';
+import { resolveNextAuthSecret } from './auth-secret';
 
-const HANDOFF_TTL_MS = 15 * 60 * 1000;
+const HANDOFF_TTL_MS = 2 * 60 * 1000;
 
 function handoffSecret() {
-  const secret = process.env.NEXTAUTH_SECRET?.trim();
-  if (secret) return `${secret}:pwa-handoff`;
-  if (process.env.NODE_ENV === 'production') {
-    throw new Error('NEXTAUTH_SECRET harus di-set di production');
-  }
-  return 'aturcuan-dev-only-secret-not-for-production:pwa-handoff';
+  return `${resolveNextAuthSecret()}:pwa-handoff`;
 }
 
 function sign(payload: string) {

@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import { prisma } from '@/lib/prisma';
 import { requireSuperAdmin } from '@/lib/admin';
+import { getPasswordPolicyError } from '@/lib/password-policy';
 
 function serializeUser(user: {
   id: string;
@@ -103,8 +104,9 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     } = { name, email, isSuperAdmin };
 
     if (password) {
-      if (password.length < 6) {
-        return NextResponse.json({ error: 'Password minimal 6 karakter' }, { status: 400 });
+      const passwordError = getPasswordPolicyError(password);
+      if (passwordError) {
+        return NextResponse.json({ error: passwordError }, { status: 400 });
       }
       data.password = await bcrypt.hash(password, 10);
     }

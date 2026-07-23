@@ -11,8 +11,13 @@ import {
   wrapEmailHtml,
   wrapEmailText,
 } from './email-layout';
+import { getPasswordPolicyError } from './password-policy';
+import { hashAtRest, secretsMatch } from './security-tokens';
 
 const RESET_CODE_EXPIRY_MINUTES = 15;
+
+const GENERIC_RESET_MESSAGE =
+  'Jika email terdaftar, kode verifikasi akan dikirim ke inbox Anda.';
 
 export function generatePasswordResetCode() {
   return String(crypto.randomInt(100000, 1000000));
@@ -80,10 +85,7 @@ export async function requestPasswordReset(email: string) {
   const user = await prisma.user.findUnique({ where: { email: normalizedEmail } });
 
   if (!user) {
-    return {
-      message: 'Jika email terdaftar, kode verifikasi akan dikirim ke inbox Anda.',
-      emailSent: false,
-    };
+    return { message: GENERIC_RESET_MESSAGE };
   }
 
   const code = generatePasswordResetCode();
@@ -92,25 +94,19 @@ export async function requestPasswordReset(email: string) {
   await prisma.user.update({
     where: { id: user.id },
     data: {
-      passwordResetCode: code,
+      passwordResetCode: hashAtRest(code),
       passwordResetExpires,
     },
   });
 
-  const result = await sendPasswordResetEmail(
+  await sendPasswordResetEmail(
     user.email,
     user.name,
     code,
     user.password ? 'reset' : 'set'
   );
 
-  return {
-    message: result.sent
-      ? 'Kode verifikasi telah dikirim ke email Anda'
-      : 'SMTP belum dikonfigurasi. Lihat kode di log server untuk development.',
-    email: user.email,
-    emailSent: result.sent,
-  };
+  return { message: GENERIC_RESET_MESSAGE };
 }
 
 export async function requestPasswordChangeForUser(userId: string) {
@@ -126,7 +122,7 @@ export async function requestPasswordChangeForUser(userId: string) {
   await prisma.user.update({
     where: { id: user.id },
     data: {
-      passwordResetCode: code,
+      passwordResetCode: hashAtRest(code),
       passwordResetExpires,
     },
   });
@@ -161,7 +157,7 @@ export async function verifyPasswordResetCode(email: string, code: string) {
     throw new Error('Kode verifikasi tidak valid');
   }
 
-  if (!user.passwordResetCode || user.passwordResetCode !== normalizedCode) {
+  if (!secretsMatch(user.passwordResetCode, normalizedCode)) {
     throw new Error('Kode verifikasi tidak valid');
   }
 
@@ -184,8 +180,9 @@ export async function resetPasswordWithCode(
     throw new Error('Kode verifikasi harus 6 digit');
   }
 
-  if (newPassword.length < 8) {
-    throw new Error('Password baru minimal 8 karakter');
+  const passwordError = getPasswordPolicyError(newPassword);
+  if (passwordError) {
+    throw new Error(passwordError);
   }
 
   const user = await prisma.user.findUnique({ where: { email: normalizedEmail } });
@@ -193,7 +190,7 @@ export async function resetPasswordWithCode(
     throw new Error('Kode verifikasi tidak valid');
   }
 
-  if (!user.passwordResetCode || user.passwordResetCode !== normalizedCode) {
+  if (!secretsMatch(user.passwordResetCode, normalizedCode)) {
     throw new Error('Kode verifikasi tidak valid');
   }
 

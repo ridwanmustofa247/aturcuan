@@ -1,5 +1,11 @@
 import { NextResponse } from 'next/server';
 
+/**
+ * In-memory rate limiter — fine for a single Node process.
+ * Multi-instance / serverless deploys need a shared store (e.g. Redis).
+ * TODO: swap Map store for Redis when horizontally scaling.
+ */
+
 type Bucket = {
   timestamps: number[];
 };

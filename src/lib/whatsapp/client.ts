@@ -29,7 +29,7 @@ export function getWhatsAppBotDisplayNumber(): string | undefined {
 /** Prefills chat so the user initiates the conversation (free service window). */
 export function buildPairingDeepLink(pairingCode: string): string | null {
   const bot = getWhatsAppBotDisplayNumber();
-  if (!bot || !/^\d{6}$/.test(pairingCode)) return null;
+  if (!bot || !/^\d{8}$/.test(pairingCode)) return null;
   const text = encodeURIComponent(`DAFTAR ${pairingCode}`);
   return `https://wa.me/${bot}?text=${text}`;
 }
@@ -38,8 +38,8 @@ export function buildPairingDeepLink(pairingCode: string): string | null {
 export function verifyWhatsAppSignature(rawBody: string, signatureHeader: string | null): boolean {
   const { appSecret } = getConfig();
   if (!appSecret) {
-    // In production always require secret; allow skip only when explicitly unset in local dev.
-    return process.env.NODE_ENV !== 'production';
+    // Reject unless explicitly opted out for local-only testing.
+    return process.env.WHATSAPP_SKIP_SIGNATURE === '1';
   }
   if (!signatureHeader?.startsWith('sha256=')) return false;
   const expected = crypto.createHmac('sha256', appSecret).update(rawBody, 'utf8').digest('hex');

@@ -18,7 +18,7 @@ function pendingPhoneKey(userId: string, companyId: string) {
 }
 
 async function buildPairingAssets(pairingCode: string | null | undefined) {
-  if (!pairingCode || !/^\d{6}$/.test(pairingCode)) {
+  if (!pairingCode || !/^\d{8}$/.test(pairingCode)) {
     return { deepLink: null as string | null, qrDataUrl: null as string | null };
   }
   const deepLink = buildPairingDeepLink(pairingCode);

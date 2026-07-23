@@ -685,11 +685,6 @@ export default function SettingsPage() {
         const invite = data.invite;
         if (invite?.emailSent) {
           showFeedback('success', 'Undangan terkirim ke email anggota.');
-        } else if (invite?.isNewUser && invite?.temporaryPassword) {
-          showFeedback(
-            'success',
-            `Anggota ditambahkan, tapi email gagal dikirim${invite.emailError ? ` (${invite.emailError})` : ''}. Password sementara: ${invite.temporaryPassword}`
-          );
         } else if (invite?.isNewUser === false) {
           showFeedback(
             'success',

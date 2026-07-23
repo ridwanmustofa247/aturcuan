@@ -5,6 +5,7 @@ import { prisma } from '@/lib/prisma';
 import { requireSuperAdmin } from '@/lib/admin';
 import { resolveEffectivePlan } from '@/lib/subscription/trial';
 import { PLAN_LABELS, normalizePlan } from '@/lib/subscription/plans';
+import { getPasswordPolicyError } from '@/lib/password-policy';
 
 function serializeMembership(member: {
   role: string;
@@ -147,17 +148,19 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Email sudah terdaftar' }, { status: 400 });
     }
 
-    const hashedPassword = password ? await bcrypt.hash(password, 10) : null;
-    if (!hashedPassword) {
+    if (!password) {
       return NextResponse.json(
-        { error: 'Password wajib diisi untuk user baru (minimal 6 karakter)' },
+        { error: 'Password wajib diisi untuk user baru' },
         { status: 400 }
       );
     }
 
-    if (password.length < 6) {
-      return NextResponse.json({ error: 'Password minimal 6 karakter' }, { status: 400 });
+    const passwordError = getPasswordPolicyError(password);
+    if (passwordError) {
+      return NextResponse.json({ error: passwordError }, { status: 400 });
     }
+
+    const hashedPassword = await bcrypt.hash(password, 10);
 
     const user = await prisma.user.create({
       data: {

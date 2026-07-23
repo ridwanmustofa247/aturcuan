@@ -254,7 +254,7 @@ export default function DashboardPage() {
   const profitChange = getPercentageChange(data.profit, data.prevProfit);
 
   const allocationPieData = (data.omzetAllocations || []).filter(
-    (a) => (a.pocketBalance ?? a.amount) > 0
+    (a) => (a.percentage || 0) > 0
   );
 
   const compareLabel = data.comparePeriodLabel || 'vs periode sebelumnya';
@@ -1037,29 +1037,53 @@ export default function DashboardPage() {
           <h3 className="chart-card-title">Distribusi Pengeluaran</h3>
           <div className="dashboard-chart-canvas dashboard-chart-canvas--pie">
             {data.expenseByCategory.length > 0 ? (
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie data={data.expenseByCategory} cx="50%" cy="45%" innerRadius={60} outerRadius={100} paddingAngle={2} dataKey="value" stroke="none">
-                    {data.expenseByCategory.map((entry, index) => (
-                      <Cell key={`cell-${index}`} fill={entry.color} />
-                    ))}
-                  </Pie>
-                  <RechartsTooltip formatter={(value) => formatCurrency(Number(value ?? 0))} contentStyle={{ background: 'var(--bg-tertiary)', border: '1px solid var(--border)', borderRadius: '8px' }} itemStyle={{ color: 'var(--text-primary)' }} />
-                </PieChart>
-              </ResponsiveContainer>
+              <div className="dashboard-chart-plot">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={data.expenseByCategory}
+                      cx="50%"
+                      cy="50%"
+                      innerRadius="42%"
+                      outerRadius="72%"
+                      paddingAngle={2}
+                      dataKey="value"
+                      stroke="none"
+                    >
+                      {data.expenseByCategory.map((entry, index) => (
+                        <Cell key={`cell-${index}`} fill={entry.color} />
+                      ))}
+                    </Pie>
+                    <RechartsTooltip
+                      formatter={(value) => formatCurrency(Number(value ?? 0))}
+                      contentStyle={{
+                        background: 'var(--bg-tertiary)',
+                        border: '1px solid var(--border)',
+                        borderRadius: '8px',
+                      }}
+                      itemStyle={{ color: 'var(--text-primary)' }}
+                    />
+                  </PieChart>
+                </ResponsiveContainer>
+              </div>
             ) : (
-              <div className="empty-state" style={{ padding: '40px 0', flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <div className="empty-state dashboard-chart-empty">
                 <p>Belum ada data pengeluaran pada periode ini</p>
               </div>
             )}
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '12px', justifyContent: 'center', marginTop: 'auto' }}>
-              {data.expenseByCategory.map((cat, i) => (
-                <div key={i} style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.75rem' }}>
-                  <div style={{ width: '10px', height: '10px', borderRadius: '50%', background: cat.color }}></div>
-                  <span style={{ color: 'var(--text-secondary)' }}>{cat.name}</span>
-                </div>
-              ))}
-            </div>
+            {data.expenseByCategory.length > 0 && (
+              <div className="dashboard-chart-legend">
+                {data.expenseByCategory.map((cat, i) => (
+                  <div key={i} className="dashboard-chart-legend-item">
+                    <span
+                      className="dashboard-chart-legend-dot"
+                      style={{ background: cat.color }}
+                    />
+                    <span>{cat.name}</span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 
@@ -1067,39 +1091,46 @@ export default function DashboardPage() {
           <h3 className="chart-card-title">Distribusi Kantong</h3>
           <div className="dashboard-chart-canvas dashboard-chart-canvas--pie">
             {allocationPieData.length > 0 ? (
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={allocationPieData.map((allocation) => ({
-                      ...allocation,
-                      amount: allocation.pocketBalance ?? allocation.amount,
-                    }))}
-                    cx="50%"
-                    cy="48%"
-                    innerRadius={48}
-                    outerRadius={82}
-                    paddingAngle={2}
-                    dataKey="amount"
-                    nameKey="name"
-                    stroke="none"
-                  >
-                    {allocationPieData.map((entry, index) => (
-                      <Cell key={`allocation-${index}`} fill={entry.color} />
-                    ))}
-                  </Pie>
-                  <RechartsTooltip
-                    formatter={(value) => formatCurrency(Number(value ?? 0))}
-                    contentStyle={{
-                      background: 'var(--bg-tertiary)',
-                      border: '1px solid var(--border)',
-                      borderRadius: '10px',
-                    }}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
+              <div className="dashboard-chart-plot">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={allocationPieData}
+                      cx="50%"
+                      cy="50%"
+                      innerRadius="42%"
+                      outerRadius="72%"
+                      paddingAngle={2}
+                      dataKey="percentage"
+                      nameKey="name"
+                      stroke="none"
+                    >
+                      {allocationPieData.map((entry, index) => (
+                        <Cell key={`allocation-${index}`} fill={entry.color} />
+                      ))}
+                    </Pie>
+                    <RechartsTooltip
+                      formatter={(value, _name, item) => {
+                        const balance = Number(
+                          item?.payload?.pocketBalance ?? item?.payload?.amount ?? 0
+                        );
+                        return [
+                          `${Number(value ?? 0)}% · ${formatCurrency(balance)}`,
+                          item?.payload?.name || 'Kantong',
+                        ];
+                      }}
+                      contentStyle={{
+                        background: 'var(--bg-tertiary)',
+                        border: '1px solid var(--border)',
+                        borderRadius: '10px',
+                      }}
+                    />
+                  </PieChart>
+                </ResponsiveContainer>
+              </div>
             ) : (
               <div className="empty-state dashboard-chart-empty">
-                <p>Belum ada saldo kantong.</p>
+                <p>Belum ada kantong alokasi.</p>
               </div>
             )}
             {allocationPieData.length > 0 && (

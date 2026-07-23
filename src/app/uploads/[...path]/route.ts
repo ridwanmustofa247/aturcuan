@@ -1,6 +1,8 @@
 import { readFile } from 'fs/promises';
 import path from 'path';
 import { NextResponse } from 'next/server';
+import { getServerSession } from 'next-auth';
+import { authOptions } from '@/lib/auth';
 import { relativeUploadPathFromUrl, resolveExistingUploadFile } from '@/lib/uploads';
 
 export const runtime = 'nodejs';
@@ -24,6 +26,14 @@ export async function GET(_req: Request, context: RouteContext) {
     return new NextResponse('Not Found', { status: 404 });
   }
 
+  // Signatures are private; logos/avatars stay publicly readable.
+  if (segments[0] === 'signatures') {
+    const session = await getServerSession(authOptions);
+    if (!session?.user) {
+      return new NextResponse('Unauthorized', { status: 401 });
+    }
+  }
+
   const filePath = await resolveExistingUploadFile(urlPath);
   if (!filePath) {
     return new NextResponse('Not Found', { status: 404 });
@@ -37,7 +47,10 @@ export async function GET(_req: Request, context: RouteContext) {
     status: 200,
     headers: {
       'Content-Type': contentType,
-      'Cache-Control': 'public, max-age=31536000, immutable',
+      'Cache-Control':
+        segments[0] === 'signatures'
+          ? 'private, no-store'
+          : 'public, max-age=31536000, immutable',
       'X-Content-Type-Options': 'nosniff',
     },
   });

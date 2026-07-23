@@ -9,8 +9,12 @@ import {
   wrapEmailText,
 } from './email-layout';
 import { prisma } from './prisma';
+import { hashAtRest, secretsMatch } from './security-tokens';
 
 const VERIFICATION_EXPIRY_HOURS = 24;
+
+const GENERIC_RESEND_MESSAGE =
+  'Jika email terdaftar dan belum diverifikasi, link verifikasi akan dikirim ke inbox Anda.';
 
 export function generateVerificationToken() {
   return crypto.randomBytes(32).toString('hex');
@@ -164,7 +168,7 @@ export async function assignEmailVerificationToken(userId: string) {
   await prisma.user.update({
     where: { id: userId },
     data: {
-      emailVerifyToken: token,
+      emailVerifyToken: hashAtRest(token),
       emailVerifyExpires,
       emailVerified: null,
     },
@@ -174,11 +178,14 @@ export async function assignEmailVerificationToken(userId: string) {
 }
 
 export async function verifyEmailByToken(token: string) {
+  const hashed = hashAtRest(token);
   const user = await prisma.user.findFirst({
-    where: { emailVerifyToken: token },
+    where: {
+      OR: [{ emailVerifyToken: hashed }, { emailVerifyToken: token }],
+    },
   });
 
-  if (!user) {
+  if (!user || !secretsMatch(user.emailVerifyToken, token)) {
     throw new Error('Link verifikasi tidak valid atau sudah digunakan');
   }
 
@@ -200,21 +207,18 @@ export async function verifyEmailByToken(token: string) {
 
 export async function resendVerificationEmail(email: string) {
   const user = await prisma.user.findUnique({ where: { email: email.toLowerCase().trim() } });
-  if (!user) {
-    throw new Error('Email tidak ditemukan');
-  }
 
-  if (!user.password) {
-    throw new Error('Akun ini menggunakan Google. Tidak perlu verifikasi email.');
-  }
-
-  if (user.emailVerified) {
-    throw new Error('Email sudah diverifikasi. Silakan masuk.');
+  // Enumeration-resistant: always return the same success-shaped result.
+  if (!user || !user.password || user.emailVerified) {
+    return { message: GENERIC_RESEND_MESSAGE, emailSent: false };
   }
 
   const token = await assignEmailVerificationToken(user.id);
   const result = await sendVerificationEmail(user.email, user.name, token);
-  return { email: user.email, ...result };
+  return {
+    message: GENERIC_RESEND_MESSAGE,
+    emailSent: result.sent,
+  };
 }
 
 export function isEmailVerified(user: { emailVerified: Date | null; password: string | null }) {

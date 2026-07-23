@@ -15,6 +15,7 @@ import {
   SENSITIVE_GRANT_MINUTES,
   TWO_FACTOR_SENSITIVE_REQUIRED,
 } from './two-factor-constants';
+import { hashAtRest, secretsMatch } from './security-tokens';
 
 export {
   TWO_FACTOR_CODE_EXPIRY_MINUTES,
@@ -113,7 +114,7 @@ export async function issueTwoFactorCode(userId: string, purpose: TwoFactorPurpo
 
   await prisma.user.update({
     where: { id: user.id },
-    data: { twoFactorCode: code, twoFactorExpires },
+    data: { twoFactorCode: hashAtRest(code), twoFactorExpires },
   });
 
   const result = await sendTwoFactorEmail(user.email, user.name, code, purpose);
@@ -150,7 +151,7 @@ export async function verifyTwoFactorCode(userIdOrEmail: string, code: string) {
     throw new Error('Kode verifikasi tidak valid');
   }
 
-  if (!user.twoFactorCode || user.twoFactorCode !== normalizedCode) {
+  if (!secretsMatch(user.twoFactorCode, normalizedCode)) {
     throw new Error('Kode verifikasi tidak valid');
   }
 

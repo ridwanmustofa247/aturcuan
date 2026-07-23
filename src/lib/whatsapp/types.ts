@@ -1,3 +1,5 @@
+import crypto from 'crypto';
+
 /** Normalize Indonesian / international phone to digits-only E.164 without leading +. */
 export function normalizePhoneE164(input: string): string | null {
   let digits = input.replace(/\D/g, '');
@@ -22,7 +24,8 @@ export function formatRp(amount: number): string {
 }
 
 export function generatePairingCode(): string {
-  return String(Math.floor(100000 + Math.random() * 900000));
+  // 8 digits → ~26.5 bits entropy (vs ~20 bits for 6 digits)
+  return String(crypto.randomInt(10_000_000, 100_000_000));
 }
 
 export type TransactionDraft = {

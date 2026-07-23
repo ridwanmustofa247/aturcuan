@@ -22,14 +22,18 @@ export async function POST(req: Request) {
     const result = await resendVerificationEmail(email);
 
     return NextResponse.json({
-      message: result.sent
-        ? 'Email verifikasi telah dikirim ulang'
-        : 'SMTP belum dikonfigurasi. Gunakan link verifikasi dari log server untuk development.',
-      email: result.email,
-      emailSent: result.sent,
+      message: result.message,
+      emailSent: result.emailSent,
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'Gagal mengirim email verifikasi';
-    return NextResponse.json({ error: message }, { status: 400 });
+    console.error('POST /api/auth/resend-verification', error);
+    return NextResponse.json(
+      {
+        message:
+          'Jika email terdaftar dan belum diverifikasi, link verifikasi akan dikirim ke inbox Anda.',
+        emailSent: false,
+      },
+      { status: 200 }
+    );
   }
 }

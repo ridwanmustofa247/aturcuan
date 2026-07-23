@@ -1,9 +1,11 @@
 import { NextResponse } from 'next/server';
 import { expireTrialsNow } from '@/lib/subscription/service';
+import { timingSafeEqualString } from '@/lib/security-tokens';
 
 export async function POST(req: Request) {
-  const secret = req.headers.get('x-cron-secret');
-  if (!process.env.CRON_SECRET || secret !== process.env.CRON_SECRET) {
+  const secret = req.headers.get('x-cron-secret') || '';
+  const expected = process.env.CRON_SECRET || '';
+  if (!expected || !timingSafeEqualString(secret, expected)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 

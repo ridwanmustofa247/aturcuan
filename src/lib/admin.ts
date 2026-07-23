@@ -9,13 +9,14 @@ export function getSuperAdminEmails(): string[] {
     .filter(Boolean);
 }
 
+/** Sync isSuperAdmin both ways from SUPER_ADMIN_EMAILS allowlist (set true/false). */
 export async function ensureSuperAdminFlag(userId: string, email: string) {
   const emails = getSuperAdminEmails();
-  if (!emails.includes(email.toLowerCase())) return;
+  const shouldBeSuperAdmin = emails.includes(email.toLowerCase());
 
   await prisma.user.update({
     where: { id: userId },
-    data: { isSuperAdmin: true },
+    data: { isSuperAdmin: shouldBeSuperAdmin },
   });
 }
 

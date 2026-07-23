@@ -8913,6 +8913,14 @@ div[id^='snap-'],
 .dashboard-chart-canvas--pie {
   display: flex;
   flex-direction: column;
+  min-height: 0;
+}
+
+.dashboard-chart-plot {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  position: relative;
 }
 
 .dashboard-chart-empty {
@@ -8926,7 +8934,7 @@ div[id^='snap-'],
   flex-wrap: wrap;
   justify-content: center;
   gap: 0.35rem 0.75rem;
-  margin-top: auto;
+  flex: 0 0 auto;
   padding-top: 0.6rem;
 }
 

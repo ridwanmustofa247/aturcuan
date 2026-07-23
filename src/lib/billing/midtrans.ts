@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { addMonths, addYears } from 'date-fns';
 import type { BillingInterval, SubscriptionPlan } from '@/lib/subscription/types';
 import { planPriceIdr } from '@/lib/subscription/types';
+import { timingSafeEqualString } from '@/lib/security-tokens';
 
 const SNAP_SANDBOX = 'https://app.sandbox.midtrans.com/snap/v1/transactions';
 const SNAP_PRODUCTION = 'https://app.midtrans.com/snap/v1/transactions';
@@ -119,7 +120,7 @@ export function verifyMidtransSignature(body: Record<string, string>) {
     .update(`${order_id}${status_code}${gross_amount}${serverKey}`)
     .digest('hex');
 
-  return expected === signature_key;
+  return timingSafeEqualString(expected, signature_key);
 }
 
 export function isSuccessfulPayment(transactionStatus: string, fraudStatus?: string) {

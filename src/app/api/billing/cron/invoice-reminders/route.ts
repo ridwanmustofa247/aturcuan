@@ -6,12 +6,14 @@ import {
 } from '@/lib/invoice-reminders';
 import { dateOnlyToUtc } from '@/lib/invoices';
 import { prisma } from '@/lib/prisma';
+import { timingSafeEqualString } from '@/lib/security-tokens';
 
 const DAY_MS = 86_400_000;
 
 export async function POST(req: Request) {
-  const secret = req.headers.get('x-cron-secret');
-  if (!process.env.CRON_SECRET || secret !== process.env.CRON_SECRET) {
+  const secret = req.headers.get('x-cron-secret') || '';
+  const expected = process.env.CRON_SECRET || '';
+  if (!expected || !timingSafeEqualString(secret, expected)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 

@@ -86,10 +86,10 @@ function featureForIntent(intent: AiParseResult['intent']) {
 
 async function tryPairing(phoneE164: string, text: string): Promise<string | null> {
   const trimmed = text.trim();
-  const match = trimmed.match(/^(?:daftar|hubungkan|pair|link|kode)\s*[:\-]?\s*(\d{6})$/i);
+  const match = trimmed.match(/^(?:daftar|hubungkan|pair|link|kode)\s*[:\-]?\s*(\d{8})$/i);
   if (!match) {
     if (/^(daftar|hubungkan|pair|link|kode)\b/i.test(trimmed)) {
-      return 'Format pairing: *DAFTAR 123456*\n\nKode didapat di AturCuan → Pengaturan → WhatsApp (QR / tautan).';
+      return 'Format pairing: *DAFTAR 12345678*\n\nKode didapat di AturCuan → Pengaturan → WhatsApp (QR / tautan).';
     }
     return null;
   }
@@ -104,6 +104,10 @@ async function tryPairing(phoneE164: string, text: string): Promise<string | nul
   });
 
   if (!pending) {
+    const pairLimit = checkRateLimit(`whatsapp-pair:${phoneE164}`, RATE_LIMITS.otpVerify);
+    if (!pairLimit.ok) {
+      return `Terlalu banyak percobaan pairing. Coba lagi dalam ${pairLimit.retryAfterSec} detik.`;
+    }
     return 'Kode tidak valid atau sudah kedaluwarsa. Buat kode baru di AturCuan → Pengaturan → WhatsApp.';
   }
 

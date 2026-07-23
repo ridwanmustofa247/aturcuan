@@ -34,7 +34,6 @@ export async function GET() {
         avatar: true,
         gender: true,
         phone: true,
-        password: true,
         twoFactorEnabled: true,
       },
     });
@@ -43,6 +42,12 @@ export async function GET() {
       return NextResponse.json({ error: 'User tidak ditemukan' }, { status: 404 });
     }
 
+    // Existence check only — never load password hash into memory for this route.
+    const passwordRow = await prisma.user.findFirst({
+      where: { id: userId, password: { not: null } },
+      select: { id: true },
+    });
+
     return NextResponse.json({
       id: user.id,
       name: user.name,
@@ -50,7 +55,7 @@ export async function GET() {
       avatar: user.avatar,
       gender: user.gender || null,
       phone: user.phone || null,
-      hasPassword: Boolean(user.password),
+      hasPassword: Boolean(passwordRow),
       twoFactorEnabled: user.twoFactorEnabled,
     });
   } catch (error) {
