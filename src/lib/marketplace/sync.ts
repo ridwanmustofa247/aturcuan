@@ -22,7 +22,7 @@ const MAX_DATE_CHUNKS_PER_RUN = 3;
 const MAX_FINANCE_CHUNKS_PER_RUN = 1;
 
 type Counters = { fetched: number; created: number; updated: number };
-type SyncResult = Counters & { hasMore: boolean };
+type SyncResult = Counters & { hasMore: boolean; warning?: string };
 
 function emptyCounters(): Counters {
   return { fetched: 0, created: 0, updated: 0 };
@@ -413,12 +413,13 @@ async function upsertAds(connection: MarketplaceConnection, campaign: Normalized
 
 async function syncPages<T>(
   fetchPage: (cursor?: string) => Promise<{ items: T[]; nextCursor?: string }>,
-  apply: (item: T) => Promise<'created' | 'updated'>
+  apply: (item: T) => Promise<'created' | 'updated'>,
+  maxPages = MAX_PAGES_PER_RUN
 ): Promise<SyncResult> {
   const counters = emptyCounters();
   let cursor: string | undefined;
   let hasMore = false;
-  for (let page = 0; page < MAX_PAGES_PER_RUN; page += 1) {
+  for (let page = 0; page < maxPages; page += 1) {
     const result = await fetchPage(cursor);
     counters.fetched += result.items.length;
     for (const item of result.items) {
@@ -429,7 +430,7 @@ async function syncPages<T>(
       break;
     }
     cursor = result.nextCursor;
-    hasMore = page === MAX_PAGES_PER_RUN - 1;
+    hasMore = page === maxPages - 1;
   }
   return { ...counters, hasMore };
 }
@@ -522,36 +523,61 @@ export async function syncMarketplaceConnection(input: {
         (item) => upsertProduct(connection, item)
       );
     } else if (input.resource === 'FINANCE') {
-      result = { ...emptyCounters(), hasMore: false };
-      let chunkStart = financeFrom;
-      let chunks = 0;
-      while (chunkStart < to && chunks < MAX_FINANCE_CHUNKS_PER_RUN) {
-        const chunkEnd = new Date(
-          Math.min(to.getTime(), addDays(chunkStart, DATE_CHUNK_DAYS).getTime())
-        );
-        const chunk = await syncPages(
-          (cursor) =>
-            provider.listSettlements({
-              credentials,
-              cursor,
-              from: chunkStart,
-              to: chunkEnd,
-            }),
-          (item) => upsertSettlement(connection, item)
-        );
-        mergeCounters(result, chunk);
-        if (chunk.hasMore) {
-          result.hasMore = true;
-          break;
+      try {
+        result = { ...emptyCounters(), hasMore: false };
+        let chunkStart = financeFrom;
+        let chunks = 0;
+        while (chunkStart < to && chunks < MAX_FINANCE_CHUNKS_PER_RUN) {
+          const chunkEnd = new Date(
+            Math.min(to.getTime(), addDays(chunkStart, DATE_CHUNK_DAYS).getTime())
+          );
+          const chunk = await syncPages(
+            (cursor) =>
+              provider.listSettlements({
+                credentials,
+                cursor,
+                from: chunkStart,
+                to: chunkEnd,
+              }),
+            (item) => upsertSettlement(connection, item),
+            3
+          );
+          mergeCounters(result, chunk);
+          if (chunk.hasMore) {
+            result.hasMore = true;
+            break;
+          }
+          await prisma.marketplaceConnection.update({
+            where: { id: connection.id },
+            data: { lastFinanceSyncAt: chunkEnd, lastSyncError: null, status: 'ACTIVE' },
+          });
+          chunkStart = chunkEnd;
+          chunks += 1;
         }
+        result.hasMore = result.hasMore || chunkStart < to;
+      } catch (financeError) {
+        const warning =
+          financeError instanceof Error
+            ? financeError.message
+            : 'Sinkron keuangan gagal';
+        await prisma.marketplaceSyncLog.update({
+          where: { id: log.id },
+          data: {
+            status: 'FAILED',
+            errorMessage: warning.slice(0, 1000),
+            finishedAt: new Date(),
+          },
+        });
+        // Keep connection usable for orders/products; finance is optional enrichment.
         await prisma.marketplaceConnection.update({
           where: { id: connection.id },
-          data: { lastFinanceSyncAt: chunkEnd, lastSyncError: null, status: 'ACTIVE' },
+          data: {
+            status: 'ACTIVE',
+            lastSyncError: `Keuangan: ${warning}`.slice(0, 1000),
+          },
         });
-        chunkStart = chunkEnd;
-        chunks += 1;
+        return { ...emptyCounters(), hasMore: false, warning };
       }
-      result.hasMore = result.hasMore || chunkStart < to;
     } else {
       result = await syncPages(
         (cursor) => provider.listAds({ credentials, cursor, from: adsFrom, to }),

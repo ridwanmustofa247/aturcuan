@@ -58,7 +58,7 @@ async function requestJson(
   query: Record<string, string | number | undefined> = {},
   method: 'GET' | 'POST' = 'GET',
   body?: JsonObject,
-  attempts?: number
+  options: { attempts?: number; timeoutMs?: number } = {}
 ) {
   const { appKey, appSecret, apiBase } = config();
   const rawBody = body ? JSON.stringify(body) : '';
@@ -84,7 +84,7 @@ async function requestJson(
       },
       body: body ? rawBody : undefined,
     },
-    { attempts }
+    options
   );
   const payload = await expectMarketplaceJson<JsonObject>(response);
   if (payload.code && String(payload.code) !== '0') {
@@ -308,18 +308,21 @@ export const tiktokShopProvider: MarketplaceProvider = {
   },
 
   async listSettlements({ credentials, cursor, from, to }) {
+    // Get Statements requires sort_field; keep the call short to avoid proxy 502s.
     const data = await requestJson(
       '/finance/202309/statements',
       credentials,
       {
-        page_size: 50,
+        page_size: 20,
         page_token: cursor,
+        sort_field: 'statement_time',
+        sort_order: 'ASC',
         statement_time_ge: Math.floor(from.getTime() / 1000),
         statement_time_lt: Math.floor(to.getTime() / 1000),
       },
       'GET',
       undefined,
-      1
+      { attempts: 1, timeoutMs: 8_000 }
     );
     return {
       items: list(data.statements).map(normalizeSettlement),

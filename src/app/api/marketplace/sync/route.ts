@@ -4,7 +4,8 @@ import { syncMarketplaceConnection } from '@/lib/marketplace/sync';
 import type { MarketplaceSyncResource } from '@/lib/marketplace/types';
 import { checkRateLimit, rateLimitResponse } from '@/lib/rate-limit';
 
-export const maxDuration = 300;
+export const maxDuration = 60;
+export const dynamic = 'force-dynamic';
 
 const RESOURCES = new Set<MarketplaceSyncResource>(['ORDERS', 'PRODUCTS', 'FINANCE', 'ADS']);
 
@@ -13,7 +14,7 @@ export async function POST(request: Request) {
   if (!authResult.ok) return authResult.response;
   const limited = checkRateLimit(authResult.auth.userId, {
     name: 'marketplace-sync',
-    limit: 30,
+    limit: 40,
     windowMs: 60_000,
   });
   if (!limited.ok) return rateLimitResponse(limited, 'Sinkronisasi terlalu sering. Coba lagi sebentar.');
@@ -49,9 +50,23 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true, results });
   } catch (error) {
     console.error('POST /api/marketplace/sync', error);
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : 'Sinkronisasi marketplace gagal' },
-      { status: 502 }
-    );
+    const message = error instanceof Error ? error.message : 'Sinkronisasi marketplace gagal';
+    // Finance enrichment should not block the rest of marketplace sync UX.
+    if (resources.length === 1 && resources[0] === 'FINANCE') {
+      return NextResponse.json({
+        ok: true,
+        results: [
+          {
+            resource: 'FINANCE',
+            fetched: 0,
+            created: 0,
+            updated: 0,
+            hasMore: false,
+            warning: message,
+          },
+        ],
+      });
+    }
+    return NextResponse.json({ error: message }, { status: 502 });
   }
 }

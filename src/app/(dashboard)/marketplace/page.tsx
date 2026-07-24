@@ -216,6 +216,7 @@ export default function MarketplacePage() {
       { key: 'ADS', label: 'iklan' },
     ] as const;
     const failures: string[] = [];
+    const warnings: string[] = [];
     try {
       for (const resource of resources) {
         let guard = 0;
@@ -224,19 +225,49 @@ export default function MarketplacePage() {
           setSyncProgress(
             `Menyinkronkan ${resource.label}${guard > 0 ? ` (lanjutan ${guard + 1})` : ''}…`
           );
-          const response = await fetch('/api/marketplace/sync', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ connectionId, resource: resource.key }),
-          });
+          const controller = new AbortController();
+          const timeoutMs = resource.key === 'FINANCE' ? 20_000 : 90_000;
+          const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+          let response: Response;
+          try {
+            response = await fetch('/api/marketplace/sync', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ connectionId, resource: resource.key }),
+              signal: controller.signal,
+            });
+          } catch (fetchError) {
+            window.clearTimeout(timer);
+            const aborted =
+              fetchError instanceof DOMException && fetchError.name === 'AbortError';
+            const message = aborted
+              ? `timeout server (${Math.round(timeoutMs / 1000)}s)`
+              : fetchError instanceof Error
+                ? fetchError.message
+                : 'gagal menghubungi server';
+            if (resource.key === 'FINANCE' || resource.key === 'ADS') {
+              warnings.push(`${resource.label}: ${message}`);
+            } else {
+              failures.push(`${resource.label}: ${message}`);
+            }
+            break;
+          }
+          window.clearTimeout(timer);
           const body = await response.json().catch(() => null);
           if (!response.ok) {
-            failures.push(
-              `${resource.label}: ${body?.error || `HTTP ${response.status}`}`
-            );
+            const message = body?.error || `HTTP ${response.status}`;
+            if (resource.key === 'FINANCE' || resource.key === 'ADS') {
+              warnings.push(`${resource.label}: ${message}`);
+            } else {
+              failures.push(`${resource.label}: ${message}`);
+            }
             break;
           }
           const result = Array.isArray(body?.results) ? body.results[0] : null;
+          if (result?.warning) {
+            warnings.push(`${resource.label}: ${result.warning}`);
+            break;
+          }
           hasMore = Boolean(result?.hasMore);
           guard += 1;
         }
@@ -244,6 +275,8 @@ export default function MarketplacePage() {
       await loadData();
       if (failures.length > 0) {
         setError(`Sebagian gagal — ${failures.join('; ')}`);
+      } else if (warnings.length > 0) {
+        setError(`Sinkron utama berhasil. Catatan: ${warnings.join('; ')}`);
       }
     } catch (syncError) {
       setError(syncError instanceof Error ? syncError.message : 'Sinkronisasi gagal');
