@@ -286,10 +286,16 @@ export const tiktokShopProvider: MarketplaceProvider = {
   },
 
   async listProducts({ credentials, cursor }) {
-    const data = await requestJson('/products/202509', credentials, {
-      page_size: 50,
-      page_token: cursor,
-    });
+    const data = await requestJson(
+      '/product/202309/products/search',
+      credentials,
+      {
+        page_size: 50,
+        page_token: cursor,
+      },
+      'POST',
+      { status: 'ALL' }
+    );
     return {
       items: list(data.products).flatMap(normalizeProduct),
       nextCursor: text(data.next_page_token) || undefined,

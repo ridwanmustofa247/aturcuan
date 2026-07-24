@@ -213,8 +213,10 @@ export default function MarketplacePage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ connectionId }),
       });
-      const body = await response.json();
-      if (!response.ok) throw new Error(body.error || 'Sinkronisasi gagal');
+      const body = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(body?.error || `Sinkronisasi gagal (HTTP ${response.status})`);
+      }
       await loadData();
     } catch (syncError) {
       setError(syncError instanceof Error ? syncError.message : 'Sinkronisasi gagal');
