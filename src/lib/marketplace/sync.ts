@@ -16,8 +16,26 @@ import type {
 
 const MAX_PAGES_PER_RUN = 20;
 const BACKFILL_DAYS = 90;
+/** Keep each HTTP sync under Cloudflare/proxy timeouts (~100s). */
+const DATE_CHUNK_DAYS = 7;
+const MAX_DATE_CHUNKS_PER_RUN = 3;
 
 type Counters = { fetched: number; created: number; updated: number };
+type SyncResult = Counters & { hasMore: boolean };
+
+function emptyCounters(): Counters {
+  return { fetched: 0, created: 0, updated: 0 };
+}
+
+function mergeCounters(target: Counters, next: Counters) {
+  target.fetched += next.fetched;
+  target.created += next.created;
+  target.updated += next.updated;
+}
+
+function addDays(date: Date, days: number) {
+  return new Date(date.getTime() + days * 24 * 60 * 60 * 1000);
+}
 
 async function usableCredentials(connection: MarketplaceConnection) {
   const provider = marketplaceProvider(connection.platform);
@@ -395,19 +413,24 @@ async function upsertAds(connection: MarketplaceConnection, campaign: Normalized
 async function syncPages<T>(
   fetchPage: (cursor?: string) => Promise<{ items: T[]; nextCursor?: string }>,
   apply: (item: T) => Promise<'created' | 'updated'>
-): Promise<Counters> {
-  const counters: Counters = { fetched: 0, created: 0, updated: 0 };
+): Promise<SyncResult> {
+  const counters = emptyCounters();
   let cursor: string | undefined;
+  let hasMore = false;
   for (let page = 0; page < MAX_PAGES_PER_RUN; page += 1) {
     const result = await fetchPage(cursor);
     counters.fetched += result.items.length;
     for (const item of result.items) {
       counters[await apply(item)] += 1;
     }
-    if (!result.nextCursor || result.nextCursor === cursor) break;
+    if (!result.nextCursor || result.nextCursor === cursor) {
+      hasMore = false;
+      break;
+    }
     cursor = result.nextCursor;
+    hasMore = page === MAX_PAGES_PER_RUN - 1;
   }
-  return counters;
+  return { ...counters, hasMore };
 }
 
 export async function syncMarketplaceConnection(input: {
@@ -418,9 +441,13 @@ export async function syncMarketplaceConnection(input: {
   from?: Date;
   to?: Date;
   orderIds?: string[];
-}) {
+}): Promise<SyncResult> {
   const connection = await prisma.marketplaceConnection.findFirst({
-    where: { id: input.connectionId, companyId: input.companyId, status: 'ACTIVE' },
+    where: {
+      id: input.connectionId,
+      companyId: input.companyId,
+      status: { in: ['ACTIVE', 'ERROR'] },
+    },
   });
   if (!connection) throw new Error('Koneksi marketplace aktif tidak ditemukan');
 
@@ -433,63 +460,125 @@ export async function syncMarketplaceConnection(input: {
     },
   });
   const provider = marketplaceProvider(connection.platform);
-  const from =
-    input.from ??
-    connection.lastOrderSyncAt ??
-    new Date(Date.now() - BACKFILL_DAYS * 24 * 60 * 60 * 1000);
+  const backfillFrom = new Date(Date.now() - BACKFILL_DAYS * 24 * 60 * 60 * 1000);
+  const orderFrom = input.from ?? connection.lastOrderSyncAt ?? backfillFrom;
+  const financeFrom = input.from ?? connection.lastFinanceSyncAt ?? backfillFrom;
+  const adsFrom = input.from ?? connection.lastAdsSyncAt ?? backfillFrom;
   const to = input.to ?? new Date();
 
   try {
     const credentials: MarketplaceCredentials = await usableCredentials(connection);
-    let counters: Counters;
+    let result: SyncResult;
+
     if (input.resource === 'ORDERS') {
-      counters = await syncPages(
-        (cursor) =>
-          provider.listOrders({
-            credentials,
-            cursor,
-            from,
-            to,
-            orderIds: input.orderIds,
-          }),
-        (item) => upsertOrder(connection, item)
-      );
+      if (input.orderIds?.length) {
+        result = await syncPages(
+          (cursor) =>
+            provider.listOrders({
+              credentials,
+              cursor,
+              from: orderFrom,
+              to,
+              orderIds: input.orderIds,
+            }),
+          (item) => upsertOrder(connection, item)
+        );
+      } else {
+        result = { ...emptyCounters(), hasMore: false };
+        let chunkStart = orderFrom;
+        let chunks = 0;
+        while (chunkStart < to && chunks < MAX_DATE_CHUNKS_PER_RUN) {
+          const chunkEnd = new Date(
+            Math.min(to.getTime(), addDays(chunkStart, DATE_CHUNK_DAYS).getTime())
+          );
+          const chunk = await syncPages(
+            (cursor) =>
+              provider.listOrders({
+                credentials,
+                cursor,
+                from: chunkStart,
+                to: chunkEnd,
+              }),
+            (item) => upsertOrder(connection, item)
+          );
+          mergeCounters(result, chunk);
+          if (chunk.hasMore) {
+            result.hasMore = true;
+            break;
+          }
+          await prisma.marketplaceConnection.update({
+            where: { id: connection.id },
+            data: { lastOrderSyncAt: chunkEnd, lastSyncError: null, status: 'ACTIVE' },
+          });
+          chunkStart = chunkEnd;
+          chunks += 1;
+        }
+        result.hasMore = result.hasMore || chunkStart < to;
+      }
     } else if (input.resource === 'PRODUCTS') {
-      counters = await syncPages(
+      result = await syncPages(
         (cursor) => provider.listProducts({ credentials, cursor }),
         (item) => upsertProduct(connection, item)
       );
     } else if (input.resource === 'FINANCE') {
-      counters = await syncPages(
-        (cursor) => provider.listSettlements({ credentials, cursor, from, to }),
-        (item) => upsertSettlement(connection, item)
-      );
+      result = { ...emptyCounters(), hasMore: false };
+      let chunkStart = financeFrom;
+      let chunks = 0;
+      while (chunkStart < to && chunks < MAX_DATE_CHUNKS_PER_RUN) {
+        const chunkEnd = new Date(
+          Math.min(to.getTime(), addDays(chunkStart, DATE_CHUNK_DAYS).getTime())
+        );
+        const chunk = await syncPages(
+          (cursor) =>
+            provider.listSettlements({
+              credentials,
+              cursor,
+              from: chunkStart,
+              to: chunkEnd,
+            }),
+          (item) => upsertSettlement(connection, item)
+        );
+        mergeCounters(result, chunk);
+        if (chunk.hasMore) {
+          result.hasMore = true;
+          break;
+        }
+        await prisma.marketplaceConnection.update({
+          where: { id: connection.id },
+          data: { lastFinanceSyncAt: chunkEnd, lastSyncError: null, status: 'ACTIVE' },
+        });
+        chunkStart = chunkEnd;
+        chunks += 1;
+      }
+      result.hasMore = result.hasMore || chunkStart < to;
     } else {
-      counters = await syncPages(
-        (cursor) => provider.listAds({ credentials, cursor, from, to }),
+      result = await syncPages(
+        (cursor) => provider.listAds({ credentials, cursor, from: adsFrom, to }),
         (item) => upsertAds(connection, item)
       );
+      if (!result.hasMore) {
+        await prisma.marketplaceConnection.update({
+          where: { id: connection.id },
+          data: { lastAdsSyncAt: to },
+        });
+      }
     }
 
-    const timestampField =
-      input.resource === 'ORDERS'
-        ? { lastOrderSyncAt: to }
-        : input.resource === 'FINANCE'
-          ? { lastFinanceSyncAt: to }
-          : input.resource === 'ADS'
-            ? { lastAdsSyncAt: to }
-            : {};
-    await prisma.$transaction([
-      prisma.marketplaceSyncLog.update({
-        where: { id: log.id },
-        data: { ...counters, status: 'SUCCESS', finishedAt: new Date() },
-      }),
-      prisma.marketplaceConnection.update({
-        where: { id: connection.id },
-        data: { ...timestampField, lastSyncError: null },
-      }),
-    ]);
-    return counters;
+    await prisma.marketplaceSyncLog.update({
+      where: { id: log.id },
+      data: {
+        fetched: result.fetched,
+        created: result.created,
+        updated: result.updated,
+        status: 'SUCCESS',
+        finishedAt: new Date(),
+      },
+    });
+    await prisma.marketplaceConnection.update({
+      where: { id: connection.id },
+      data: { lastSyncError: null, status: 'ACTIVE' },
+    });
+    return result;
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Sinkronisasi marketplace gagal';
     await prisma.$transaction([
@@ -512,16 +601,22 @@ export async function syncAllMarketplaceConnections() {
   for (const connection of connections) {
     for (const resource of ['PRODUCTS', 'ORDERS', 'FINANCE', 'ADS'] as const) {
       try {
-        results.push({
-          connectionId: connection.id,
-          resource,
-          ok: true,
-          result: await syncMarketplaceConnection({
+        let guard = 0;
+        let last: SyncResult | undefined;
+        do {
+          last = await syncMarketplaceConnection({
             companyId: connection.companyId,
             connectionId: connection.id,
             resource,
             trigger: 'CRON',
-          }),
+          });
+          guard += 1;
+        } while (last.hasMore && guard < 30);
+        results.push({
+          connectionId: connection.id,
+          resource,
+          ok: true,
+          result: last,
         });
       } catch (error) {
         results.push({

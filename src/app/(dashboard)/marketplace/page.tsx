@@ -143,6 +143,7 @@ export default function MarketplacePage() {
   const [costDrafts, setCostDrafts] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
+  const [syncProgress, setSyncProgress] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const range = useMemo(() => {
@@ -207,20 +208,47 @@ export default function MarketplacePage() {
   const syncConnection = async (connectionId: string) => {
     setBusy(`sync-${connectionId}`);
     setError(null);
+    setSyncProgress(null);
+    const resources = [
+      { key: 'PRODUCTS', label: 'produk' },
+      { key: 'ORDERS', label: 'pesanan' },
+      { key: 'FINANCE', label: 'keuangan' },
+      { key: 'ADS', label: 'iklan' },
+    ] as const;
+    const failures: string[] = [];
     try {
-      const response = await fetch('/api/marketplace/sync', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ connectionId }),
-      });
-      const body = await response.json().catch(() => null);
-      if (!response.ok) {
-        throw new Error(body?.error || `Sinkronisasi gagal (HTTP ${response.status})`);
+      for (const resource of resources) {
+        let guard = 0;
+        let hasMore = true;
+        while (hasMore && guard < 20) {
+          setSyncProgress(
+            `Menyinkronkan ${resource.label}${guard > 0 ? ` (lanjutan ${guard + 1})` : ''}…`
+          );
+          const response = await fetch('/api/marketplace/sync', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ connectionId, resource: resource.key }),
+          });
+          const body = await response.json().catch(() => null);
+          if (!response.ok) {
+            failures.push(
+              `${resource.label}: ${body?.error || `HTTP ${response.status}`}`
+            );
+            break;
+          }
+          const result = Array.isArray(body?.results) ? body.results[0] : null;
+          hasMore = Boolean(result?.hasMore);
+          guard += 1;
+        }
       }
       await loadData();
+      if (failures.length > 0) {
+        setError(`Sebagian gagal — ${failures.join('; ')}`);
+      }
     } catch (syncError) {
       setError(syncError instanceof Error ? syncError.message : 'Sinkronisasi gagal');
     } finally {
+      setSyncProgress(null);
       setBusy(null);
     }
   };
@@ -344,6 +372,11 @@ export default function MarketplacePage() {
         <div className="alert alert-danger marketplace-alert">
           <span>{error}</span>
           <button className="btn btn-secondary btn-sm" onClick={() => void loadData()}>Coba lagi</button>
+        </div>
+      ) : null}
+      {syncProgress ? (
+        <div className="alert marketplace-alert" role="status">
+          <span>{syncProgress}</span>
         </div>
       ) : null}
 
@@ -475,7 +508,7 @@ export default function MarketplacePage() {
               </div>
               <span className={`badge ${statusClass(connection.status)}`}>{connection.status}</span>
               <div className="marketplace-connection-actions">
-                <button className="btn btn-primary btn-sm" onClick={() => syncConnection(connection.id)} disabled={busy === `sync-${connection.id}`}><RefreshCw size={15} className={busy === `sync-${connection.id}` ? 'spin' : ''} /> {busy === `sync-${connection.id}` ? 'Sinkron…' : 'Sinkronkan'}</button>
+                <button className="btn btn-primary btn-sm" onClick={() => syncConnection(connection.id)} disabled={busy === `sync-${connection.id}`}><RefreshCw size={15} className={busy === `sync-${connection.id}` ? 'spin' : ''} /> {busy === `sync-${connection.id}` ? (syncProgress?.replace('Menyinkronkan ', 'Sinkron ') ?? 'Sinkron…') : 'Sinkronkan'}</button>
                 <button className="btn btn-ghost btn-sm" onClick={() => disconnect(connection)} disabled={busy === `disconnect-${connection.id}`}><Unlink size={15} /> Putuskan</button>
               </div>
             </div>

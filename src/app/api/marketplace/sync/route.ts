@@ -4,6 +4,8 @@ import { syncMarketplaceConnection } from '@/lib/marketplace/sync';
 import type { MarketplaceSyncResource } from '@/lib/marketplace/types';
 import { checkRateLimit, rateLimitResponse } from '@/lib/rate-limit';
 
+export const maxDuration = 300;
+
 const RESOURCES = new Set<MarketplaceSyncResource>(['ORDERS', 'PRODUCTS', 'FINANCE', 'ADS']);
 
 export async function POST(request: Request) {
@@ -11,7 +13,7 @@ export async function POST(request: Request) {
   if (!authResult.ok) return authResult.response;
   const limited = checkRateLimit(authResult.auth.userId, {
     name: 'marketplace-sync',
-    limit: 6,
+    limit: 30,
     windowMs: 60_000,
   });
   if (!limited.ok) return rateLimitResponse(limited, 'Sinkronisasi terlalu sering. Coba lagi sebentar.');
@@ -23,6 +25,7 @@ export async function POST(request: Request) {
   if (!body?.connectionId) {
     return NextResponse.json({ error: 'connectionId wajib diisi' }, { status: 400 });
   }
+  // Prefer a single resource per request so each call fits proxy timeouts.
   const resources: MarketplaceSyncResource[] = body.resource
     ? [body.resource.toUpperCase() as MarketplaceSyncResource]
     : ['PRODUCTS', 'ORDERS', 'FINANCE', 'ADS'];
