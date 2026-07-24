@@ -487,6 +487,7 @@ model MarketplaceProduct {
   externalProductId String
   externalSku       String
   name              String
+  thumbnailUrl      String?
   status            String                   @default("ACTIVE")
   createdAt         DateTime                 @default(now())
   updatedAt         DateTime                 @updatedAt

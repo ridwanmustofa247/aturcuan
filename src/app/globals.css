@@ -9846,6 +9846,16 @@ select option:checked {
   width: auto;
 }
 
+.marketplace-platform-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
 .marketplace-header .page-title {
   display: flex;
   align-items: center;
@@ -9914,10 +9924,52 @@ select option:checked {
   min-width: 760px;
 }
 
+.marketplace-table-wrap .marketplace-orders-table {
+  min-width: 1050px;
+}
+
 .marketplace-table-wrap td small {
   display: block;
   margin-top: 4px;
   color: var(--text-secondary);
+}
+
+.marketplace-product-cell {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 340px;
+}
+
+.marketplace-product-cell > span:last-child {
+  min-width: 0;
+}
+
+.marketplace-product-thumbnail {
+  flex: 0 0 auto;
+  width: 52px;
+  height: 52px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-hover);
+  object-fit: cover;
+}
+
+.marketplace-product-thumbnail-placeholder {
+  display: grid;
+  place-items: center;
+  color: var(--text-secondary);
+}
+
+.marketplace-order-sku {
+  display: block;
+  max-width: 190px;
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+.marketplace-order-sku + .marketplace-order-sku {
+  margin-top: 5px;
 }
 
 .marketplace-positive {
@@ -9930,6 +9982,22 @@ select option:checked {
 
 .marketplace-cost-input {
   width: 150px;
+}
+
+@media (max-width: 900px) {
+  .marketplace-header,
+  .marketplace-header-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .marketplace-platform-filter {
+    width: 100%;
+  }
+
+  .marketplace-platform-filter .btn {
+    flex: 1;
+  }
 }
 
 .marketplace-integrations-grid {

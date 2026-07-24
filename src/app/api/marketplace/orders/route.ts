@@ -34,6 +34,7 @@ export async function GET(request: Request) {
       include: {
         connection: { select: { platform: true, shopName: true } },
         items: { select: { name: true, externalSku: true, quantity: true, unitCostSnapshot: true } },
+        fees: { select: { type: true, label: true, amount: true } },
       },
       orderBy: { orderedAt: 'desc' },
       skip: (page - 1) * pageSize,
@@ -59,6 +60,7 @@ export async function GET(request: Request) {
         quantity: Number(item.quantity),
         unitCostSnapshot: item.unitCostSnapshot == null ? null : Number(item.unitCostSnapshot),
       })),
+      fees: order.fees.map((fee) => ({ ...fee, amount: Number(fee.amount) })),
     })),
     pagination: { page, pageSize, total, pages: Math.ceil(total / pageSize) },
   });

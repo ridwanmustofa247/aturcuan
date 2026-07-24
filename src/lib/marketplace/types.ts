@@ -58,6 +58,7 @@ export type NormalizedProduct = {
   externalProductId: string;
   externalSku: string;
   name: string;
+  thumbnailUrl?: string;
   status: string;
 };
 

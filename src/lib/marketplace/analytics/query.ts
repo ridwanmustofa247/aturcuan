@@ -84,6 +84,7 @@ export async function getMarketplaceOverview(input: {
       where: {
         companyId: input.companyId,
         ...(input.connectionId ? { connectionId: input.connectionId } : {}),
+        ...(input.platform ? { connection: { platform: input.platform } } : {}),
       },
       orderBy: { startedAt: 'desc' },
       take: 8,

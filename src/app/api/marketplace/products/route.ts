@@ -1,17 +1,26 @@
-import { NextResponse } from 'next/server';
+import { after, NextResponse } from 'next/server';
 import { Prisma } from '@prisma/client';
 import { requireMarketplacePreviewAccess } from '@/lib/marketplace/access';
 import { prisma } from '@/lib/prisma';
 import { recalculateMarketplaceProductCosts } from '@/lib/marketplace/analytics/recalculate';
+import { parseMarketplacePlatform } from '@/lib/marketplace/providers';
+
+export const maxDuration = 300;
 
 export async function GET(request: Request) {
   const authResult = await requireMarketplacePreviewAccess();
   if (!authResult.ok) return authResult.response;
   const query = new URL(request.url).searchParams;
+  const platformValue = query.get('platform');
+  const platform = platformValue ? parseMarketplacePlatform(platformValue) : undefined;
+  if (platformValue && !platform) {
+    return NextResponse.json({ error: 'Platform tidak valid' }, { status: 400 });
+  }
   const products = await prisma.marketplaceProduct.findMany({
     where: {
       companyId: authResult.auth.companyId,
       ...(query.get('connectionId') ? { connectionId: query.get('connectionId')! } : {}),
+      ...(platform ? { connection: { platform } } : {}),
     },
     include: {
       connection: { select: { platform: true, shopName: true } },
@@ -89,9 +98,15 @@ export async function PATCH(request: Request) {
       update: { unitCost: new Prisma.Decimal(body.unitCost) },
     });
   }
-  const recalculated = await recalculateMarketplaceProductCosts({
-    companyId: authResult.auth.companyId,
-    marketplaceProductId: marketplaceProduct.id,
+  after(async () => {
+    try {
+      await recalculateMarketplaceProductCosts({
+        companyId: authResult.auth.companyId,
+        marketplaceProductId: marketplaceProduct.id,
+      });
+    } catch (error) {
+      console.error('Recalculate marketplace HPP', error);
+    }
   });
-  return NextResponse.json({ ok: true, recalculated });
+  return NextResponse.json({ ok: true, recalculationScheduled: true });
 }

@@ -21,6 +21,25 @@ const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 const text = (value: unknown, fallback = '') =>
   typeof value === 'string' || typeof value === 'number' ? String(value) : fallback;
 const amount = (value: unknown) => text(value, '0');
+const imageUrl = (value: unknown): string | undefined => {
+  if (typeof value === 'string') return value || undefined;
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      const url = imageUrl(entry);
+      if (url) return url;
+    }
+    return undefined;
+  }
+  if (!value || typeof value !== 'object') return undefined;
+  const image = object(value);
+  return imageUrl(
+    image.image_url
+      ?? image.image_url_list
+      ?? image.url
+      ?? image.urls
+      ?? image.thumb_url
+  );
+};
 const dateFromSeconds = (value: unknown) => {
   const seconds = Number(value);
   return Number.isFinite(seconds) && seconds > 0 ? new Date(seconds * 1000) : undefined;
@@ -260,11 +279,13 @@ export const shopeeProvider: MarketplaceProvider = {
     for (const entry of list(details.item_list)) {
       const item = object(entry);
       const models = list(item.model);
+      const productThumbnail = imageUrl(item.image ?? item.images);
       if (models.length === 0) {
         products.push({
           externalProductId: text(item.item_id),
           externalSku: text(item.item_sku, text(item.item_id)),
           name: text(item.item_name, 'Produk Shopee'),
+          thumbnailUrl: productThumbnail,
           status: text(item.item_status, 'ACTIVE'),
         });
       } else {
@@ -274,6 +295,7 @@ export const shopeeProvider: MarketplaceProvider = {
             externalProductId: text(item.item_id),
             externalSku: text(model.model_sku, text(model.model_id)),
             name: `${text(item.item_name, 'Produk Shopee')} - ${text(model.model_name, 'Varian')}`,
+            thumbnailUrl: imageUrl(model.image ?? model.images) ?? productThumbnail,
             status: text(item.item_status, 'ACTIVE'),
           });
         }

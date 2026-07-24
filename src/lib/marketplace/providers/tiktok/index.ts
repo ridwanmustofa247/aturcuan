@@ -24,6 +24,26 @@ const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 const text = (value: unknown, fallback = '') =>
   typeof value === 'string' || typeof value === 'number' ? String(value) : fallback;
 const amount = (value: unknown) => text(value, '0');
+const imageUrl = (value: unknown): string | undefined => {
+  if (typeof value === 'string') return value || undefined;
+  if (Array.isArray(value)) {
+    for (const entry of value) {
+      const url = imageUrl(entry);
+      if (url) return url;
+    }
+    return undefined;
+  }
+  if (!value || typeof value !== 'object') return undefined;
+  const image = object(value);
+  return imageUrl(
+    image.url
+      ?? image.urls
+      ?? image.thumb_url
+      ?? image.thumb_urls
+      ?? image.image_url
+      ?? image.image_url_list
+  );
+};
 const dateFromValue = (value: unknown) => {
   if (!value) return undefined;
   const numeric = Number(value);
@@ -171,20 +191,28 @@ export function normalizeTikTokShopOrder(value: unknown): NormalizedOrder {
 function normalizeProduct(value: unknown): NormalizedProduct[] {
   const row = object(value);
   const skus = list(row.skus);
+  const productThumbnail = imageUrl(row.main_images ?? row.images);
   if (skus.length === 0) {
     return [{
       externalProductId: text(row.id ?? row.product_id),
       externalSku: text(row.seller_sku, text(row.id ?? row.product_id)),
       name: text(row.title, 'Produk TikTok Shop'),
+      thumbnailUrl: productThumbnail,
       status: text(row.status, 'ACTIVE'),
     }];
   }
   return skus.map((entry) => {
     const sku = object(entry);
+    const skuThumbnail = imageUrl(
+      sku.image
+        ?? sku.images
+        ?? list(sku.sales_attributes).map((attribute) => object(attribute).sku_img)
+    );
     return {
       externalProductId: text(row.id ?? row.product_id),
       externalSku: text(sku.seller_sku, text(sku.id)),
       name: `${text(row.title, 'Produk TikTok Shop')} - ${text(sku.sku_name, text(sku.id))}`,
+      thumbnailUrl: skuThumbnail ?? productThumbnail,
       status: text(row.status, 'ACTIVE'),
     };
   });

@@ -86,6 +86,7 @@ async function upsertProduct(connection: MarketplaceConnection, product: Normali
     },
     update: {
       name: product.name,
+      thumbnailUrl: product.thumbnailUrl,
       status: product.status,
     },
   });

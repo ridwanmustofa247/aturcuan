@@ -26,9 +26,10 @@ import {
 import { formatCurrency } from '@/lib/utils';
 
 type Tab = 'overview' | 'orders' | 'products' | 'ads' | 'integrations';
+type Platform = 'SHOPEE' | 'TIKTOK_SHOP';
 type Connection = {
   id: string;
-  platform: 'SHOPEE' | 'TIKTOK_SHOP';
+  platform: Platform;
   shopName: string;
   status: string;
   lastOrderSyncAt: string | null;
@@ -87,13 +88,18 @@ type Order = {
   costOfGoods: number;
   profitBeforeAds: number;
   marketplaceFee: number;
+  sellerDiscount: number;
+  platformDiscount: number;
+  sellerShippingCost: number;
   connection: { platform: string; shopName: string };
   items: Array<{ name: string; externalSku: string | null; quantity: number }>;
+  fees: Array<{ type: string; label: string; amount: number }>;
 };
 type MarketplaceProduct = {
   id: string;
   name: string;
   externalSku: string;
+  thumbnailUrl: string | null;
   currentCost: number | null;
   costEffectiveFrom: string | null;
   connection: { platform: string; shopName: string };
@@ -135,6 +141,7 @@ export default function MarketplacePage() {
   const user = session?.user as { isSuperAdmin?: boolean } | undefined;
   const enabled = Boolean(user?.isSuperAdmin);
   const [tab, setTab] = useState<Tab>('overview');
+  const [selectedPlatform, setSelectedPlatform] = useState<Platform>('TIKTOK_SHOP');
   const [period, setPeriod] = useState(new Date().toISOString().slice(0, 7));
   const [connections, setConnections] = useState<Connection[]>([]);
   const [overview, setOverview] = useState<Overview | null>(null);
@@ -163,11 +170,12 @@ export default function MarketplacePage() {
     setError(null);
     try {
       const query = new URLSearchParams(range);
+      query.set('platform', selectedPlatform);
       const [connectionsRes, overviewRes, ordersRes, productsRes] = await Promise.all([
         fetch('/api/marketplace/connections'),
         fetch(`/api/marketplace/overview?${query}`),
         fetch(`/api/marketplace/orders?${query}&pageSize=100`),
-        fetch('/api/marketplace/products'),
+        fetch(`/api/marketplace/products?platform=${selectedPlatform}`),
       ]);
       const failed = [connectionsRes, overviewRes, ordersRes, productsRes].find((res) => !res.ok);
       if (failed) {
@@ -197,13 +205,25 @@ export default function MarketplacePage() {
     } finally {
       setLoading(false);
     }
-  }, [enabled, range]);
+  }, [enabled, range, selectedPlatform]);
 
   useEffect(() => {
     // Data loading is intentionally tied to the selected accounting period.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    if (
+      connections.length > 0
+      && !connections.some((connection) => connection.platform === selectedPlatform)
+    ) {
+      const fallback = connections[0]?.platform;
+      // Keep the first connected marketplace visible when only one is integrated.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      if (fallback) setSelectedPlatform(fallback);
+    }
+  }, [connections, selectedPlatform]);
 
   const syncConnection = async (connectionId: string) => {
     setBusy(`sync-${connectionId}`);
@@ -307,22 +327,33 @@ export default function MarketplacePage() {
       return;
     }
     setBusy(`cost-${product.id}`);
-    const response = await fetch('/api/marketplace/products', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        marketplaceProductId: product.id,
-        unitCost,
-        effectiveFrom: `${period}-01`,
-      }),
-    });
-    if (!response.ok) {
-      const body = await response.json().catch(() => ({}));
-      setError(body.error || 'Gagal menyimpan HPP');
-    } else {
-      await loadData();
+    setError(null);
+    try {
+      const response = await fetch('/api/marketplace/products', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          marketplaceProductId: product.id,
+          unitCost,
+          effectiveFrom: `${period}-01`,
+        }),
+      });
+      const body = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(body?.error || 'Gagal menyimpan HPP');
+      }
+      setProducts((current) =>
+        current.map((entry) =>
+          entry.id === product.id
+            ? { ...entry, currentCost: unitCost, costEffectiveFrom: `${period}-01` }
+            : entry
+        )
+      );
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : 'Gagal menyimpan HPP');
+    } finally {
+      setBusy(null);
     }
-    setBusy(null);
   };
 
   const exportData = async () => {
@@ -385,9 +416,25 @@ export default function MarketplacePage() {
           <h1 className="page-title">
             Marketplace <span className="badge amber">SUPER ADMIN PREVIEW</span>
           </h1>
-          <p className="page-subtitle">Laba pesanan dan performa iklan lintas toko.</p>
+          <p className="page-subtitle">
+            Laba pesanan dan performa {platformLabel(selectedPlatform)}.
+          </p>
         </div>
         <div className="marketplace-header-actions">
+          <div className="marketplace-platform-filter" role="group" aria-label="Pilih marketplace">
+            {(['TIKTOK_SHOP', 'SHOPEE'] as const).map((platform) => (
+              <button
+                key={platform}
+                type="button"
+                className={`btn btn-sm ${selectedPlatform === platform ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => setSelectedPlatform(platform)}
+                aria-pressed={selectedPlatform === platform}
+              >
+                <Store size={15} />
+                {platformLabel(platform)}
+              </button>
+            ))}
+          </div>
           <input
             type="month"
             className="form-input"
@@ -472,15 +519,38 @@ export default function MarketplacePage() {
           <div className="marketplace-section-heading"><div><h2>Pesanan</h2><p>Rincian omzet, biaya, HPP, dan laba per pesanan.</p></div></div>
           {orders.length ? (
             <div className="marketplace-table-wrap">
-              <table className="data-table">
-                <thead><tr><th>Pesanan</th><th>Toko</th><th>Status</th><th>Penjualan</th><th>Biaya + HPP</th><th>Laba</th></tr></thead>
+              <table className="data-table marketplace-orders-table">
+                <thead><tr><th>Pesanan</th><th>SKU</th><th>Status</th><th>Penjualan</th><th>Potongan marketplace</th><th>HPP</th><th>Laba</th></tr></thead>
                 <tbody>{orders.map((order) => (
                   <tr key={order.id}>
-                    <td><strong>{order.orderNumber || order.id}</strong><small>{new Date(order.orderedAt).toLocaleDateString('id-ID')} · {order.items[0]?.name || 'Produk'}</small></td>
-                    <td>{platformLabel(order.connection.platform)}<small>{order.connection.shopName}</small></td>
+                    <td>
+                      <strong>{order.orderNumber || order.id}</strong>
+                      <small>{new Date(order.orderedAt).toLocaleDateString('id-ID')} · {order.items[0]?.name || 'Produk'}</small>
+                      <small>{order.connection.shopName}</small>
+                    </td>
+                    <td>
+                      {order.items.map((item, index) => (
+                        <span className="marketplace-order-sku" key={`${item.externalSku ?? item.name}-${index}`}>
+                          {item.externalSku || 'Tanpa SKU'} × {item.quantity}
+                        </span>
+                      ))}
+                    </td>
                     <td><span className={`badge ${statusClass(order.status)}`}>{order.status}</span></td>
                     <td className="currency">{formatCurrency(order.grossSales)}</td>
-                    <td className="currency">{formatCurrency(order.marketplaceFee + order.costOfGoods)}</td>
+                    <td className="currency">
+                      {formatCurrency(order.marketplaceFee)}
+                      {order.marketplaceFee > 0 ? (
+                        <small>
+                          {order.fees.length
+                            ? order.fees.map((fee) => `${fee.label}: ${formatCurrency(fee.amount)}`).join(' · ')
+                            : 'Biaya settlement'}
+                        </small>
+                      ) : <small>Menunggu data settlement</small>}
+                      {order.sellerDiscount > 0 ? <small>Diskon penjual: {formatCurrency(order.sellerDiscount)}</small> : null}
+                      {order.sellerShippingCost > 0 ? <small>Ongkir penjual: {formatCurrency(order.sellerShippingCost)}</small> : null}
+                      {order.platformDiscount > 0 ? <small>Diskon platform: {formatCurrency(order.platformDiscount)} (ditanggung platform)</small> : null}
+                    </td>
+                    <td className="currency">{formatCurrency(order.costOfGoods)}</td>
                     <td className={`currency ${order.profitBeforeAds >= 0 ? 'marketplace-positive' : 'marketplace-negative'}`}>{formatCurrency(order.profitBeforeAds)}</td>
                   </tr>
                 ))}</tbody>
@@ -497,7 +567,29 @@ export default function MarketplacePage() {
                 <thead><tr><th>Produk</th><th>SKU</th><th>Toko</th><th>HPP per unit</th><th></th></tr></thead>
                 <tbody>{products.map((product) => (
                   <tr key={product.id}>
-                    <td><strong>{product.name}</strong><small>{product.product ? `Terhubung: ${product.product.name}` : 'Belum dipetakan ke produk internal'}</small></td>
+                    <td>
+                      <div className="marketplace-product-cell">
+                        {product.thumbnailUrl ? (
+                          // Marketplace image hosts vary by region; keep the original provider URL.
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            className="marketplace-product-thumbnail"
+                            src={product.thumbnailUrl}
+                            alt=""
+                            loading="lazy"
+                            referrerPolicy="no-referrer"
+                          />
+                        ) : (
+                          <span className="marketplace-product-thumbnail marketplace-product-thumbnail-placeholder">
+                            <Package size={20} />
+                          </span>
+                        )}
+                        <span>
+                          <strong>{product.name}</strong>
+                          <small>{product.product ? `Terhubung: ${product.product.name}` : 'Belum dipetakan ke produk internal'}</small>
+                        </span>
+                      </div>
+                    </td>
                     <td>{product.externalSku}</td>
                     <td>{platformLabel(product.connection.platform)}<small>{product.connection.shopName}</small></td>
                     <td><input className="form-input marketplace-cost-input" inputMode="numeric" value={costDrafts[product.id] ?? ''} onChange={(event) => setCostDrafts((current) => ({ ...current, [product.id]: event.target.value }))} placeholder="0" /></td>
