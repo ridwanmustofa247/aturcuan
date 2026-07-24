@@ -1,4 +1,4 @@
-﻿# AturCuan (umkm-finance)
+# AturCuan (umkm-finance)
 
 Aplikasi keuangan UMKM berbasis web: pencatatan kas, rekening, kantong alokasi, laporan, utang/piutang, tim, dan langganan.
 
@@ -7,7 +7,7 @@ Aplikasi keuangan UMKM berbasis web: pencatatan kas, rekening, kantong alokasi, 
 - **Next.js 16** (App Router) + **React 19** + TypeScript
 - **Prisma 7** + **PostgreSQL** (Supabase / Neon via `DATABASE_URL`)
 - **NextAuth v4** (Credentials + Google)
-- **Midtrans Snap** (billing)
+- **DOKU Checkout** (billing)
 - **Nodemailer** (SMTP email)
 
 > Perhatian: Next.js di repo ini mungkin berbeda dari versi lama. Baca `AGENTS.md` dan docs di `node_modules/next/dist/docs/` sebelum mengubah pola framework.
@@ -25,7 +25,7 @@ npm run dev
 
 Buka [http://localhost:3000](http://localhost:3000).
 
-Opsional agar fitur lengkap jalan: Google OAuth, SMTP, Midtrans (lihat `.env.example`).
+Opsional agar fitur lengkap jalan: Google OAuth, SMTP, DOKU (lihat `.env.example`).
 
 ### Migrasi data dari SQLite (cutover)
 

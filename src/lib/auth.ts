@@ -118,13 +118,15 @@ export const authOptions: NextAuthOptions = {
         }
 
         await ensureSuperAdminFlag(dbUser.id, dbUser.email);
-        const sessionUser = mapUserToSession(dbUser, dbUser.activeCompanyId);
+        const refreshed = await findUserWithMembershipById(dbUser.id);
+        const source = refreshed || dbUser;
+        const sessionUser = mapUserToSession(source, source.activeCompanyId);
         return {
           ...sessionUser,
-          twoFactorEnabled: Boolean(dbUser.twoFactorEnabled),
+          twoFactorEnabled: Boolean(source.twoFactorEnabled),
           twoFactorVerified:
-            !dbUser.twoFactorEnabled || Boolean(dbUser.twoFactorVerifiedAt),
-          sensitiveUntil: dbUser.twoFactorSensitiveUntil?.toISOString() ?? getSensitiveUntilISO(),
+            !source.twoFactorEnabled || Boolean(source.twoFactorVerifiedAt),
+          sensitiveUntil: source.twoFactorSensitiveUntil?.toISOString() ?? getSensitiveUntilISO(),
         };
       },
     }),

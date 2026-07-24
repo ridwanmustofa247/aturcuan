@@ -140,9 +140,10 @@ Semua route di bawah ini memanggil `requireFeature(companyId, 'debts')`.
 | Method | Path | Keterangan |
 |--------|------|------------|
 | GET | `/api/billing` | Plan efektif, usage, harga, trial flags |
-| POST | `/api/billing/checkout` | BODY `{ plan: "PRO" \| "BUSINESS" }` → Snap token |
+| POST | `/api/billing/checkout` | BODY `{ plan, interval }` → DOKU `paymentUrl` |
 | POST | `/api/billing/trial` | Mulai trial Pro 30 hari |
-| POST | `/api/billing/webhook` | Callback Midtrans (signature) |
+| POST | `/api/billing/confirm` | Verifikasi status DOKU setelah return |
+| POST | `/api/billing/webhook` | Callback DOKU (HMAC Signature) |
 | GET/POST | `/api/billing/cron/expire-trials` | Header `x-cron-secret` |
 
 ---
@@ -189,6 +190,6 @@ Gate: `requireSuperAdmin()` di `src/lib/admin.ts`.
 
 1. Pastikan cookie session terkirim (same-origin fetch dari dashboard biasanya ok).
 2. Baca `code` + `upgradePlan` pada 403 subscription.
-3. Untuk Midtrans: log webhook di server, cek signature & `order_id`.
+3. Untuk DOKU: log webhook di server, cek Signature header & `order.invoice_number`.
 4. Untuk email: log `[email] sendMail failed:` / `[members] Undangan…`.
 5. Restart `next dev` setelah ubah `.env`.

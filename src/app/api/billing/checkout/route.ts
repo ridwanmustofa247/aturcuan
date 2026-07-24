@@ -1,12 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import {
-  buildOrderId,
-  createSnapTransaction,
-  getMidtransClientKey,
-  isMidtransConfigured,
-  normalizeBillingInterval,
-} from '@/lib/billing/midtrans';
+import { buildOrderId, normalizeBillingInterval } from '@/lib/billing/common';
+import { createCheckoutPayment, isDokuConfigured } from '@/lib/billing/doku';
 import { PAID_PLANS, type SubscriptionPlan } from '@/lib/subscription/types';
 import { requireCompanyAccess } from '@/lib/api-auth';
 
@@ -16,7 +11,7 @@ export async function POST(req: Request) {
     if (!authResult.ok) return authResult.response;
     const { companyId, session } = authResult.auth;
 
-    if (!isMidtransConfigured()) {
+    if (!isDokuConfigured()) {
       return NextResponse.json(
         { error: 'Pembayaran belum dikonfigurasi. Hubungi admin.' },
         { status: 503 }
@@ -37,20 +32,17 @@ export async function POST(req: Request) {
     }
 
     const orderId = buildOrderId(companyId, plan, interval);
-    const snap = await createSnapTransaction({
+    const checkout = await createCheckoutPayment({
       orderId,
       plan,
       interval,
       companyId,
-      companyName: company.name,
       customerEmail: session.user?.email || '',
       customerName: session.user?.name || 'Customer',
     });
 
     return NextResponse.json({
-      snapToken: snap.token,
-      redirectUrl: snap.redirectUrl,
-      clientKey: getMidtransClientKey(),
+      paymentUrl: checkout.paymentUrl,
       orderId,
       plan,
       interval,

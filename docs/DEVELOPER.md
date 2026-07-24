@@ -35,7 +35,7 @@ Nama package: `umkm-finance`. Brand UI: **AturCuan**.
 | Auth | NextAuth v4 (JWT) | `src/lib/auth.ts` |
 | DB | Prisma 7 + PostgreSQL (Supabase/Neon) | `prisma/schema.prisma`, `DATABASE_URL` |
 | Email | Nodemailer | `src/lib/email-verification.ts` |
-| Pembayaran | Midtrans Snap | `src/lib/billing/midtrans.ts` |
+| Pembayaran | DOKU Checkout | `src/lib/billing/doku.ts` |
 | Charts / export | recharts, jspdf, xlsx | halaman reports / dashboard |
 
 **Catatan Next.js:** lihat `AGENTS.md`. Jangan asumsi API Next lama; cek `node_modules/next/dist/docs/` bila ragu.
@@ -205,11 +205,11 @@ Feature flag contoh: `debts`, `export_reports`, `company_branding`, …
 - Sekali pakai (`trialUsedAt`)
 - Cron expire: `GET|POST /api/billing/cron/expire-trials` + header `x-cron-secret: CRON_SECRET`
 
-### Midtrans
+### DOKU Checkout
 
-1. OWNER `POST /api/billing/checkout` → Snap token
-2. Client bayar via Snap.js
-3. Webhook `POST /api/billing/webhook` → ACTIVE + `currentPeriodEnd`
+1. OWNER `POST /api/billing/checkout` → `paymentUrl`
+2. Client redirect ke halaman bayar DOKU
+3. Webhook `POST /api/billing/webhook` (dan/atau `POST /api/billing/confirm` saat return) → ACTIVE + `currentPeriodEnd`
 4. Entitlement owner di-sync ke semua workspace owned (`syncOwnerEntitlementToOwnedWorkspaces`)
 
 Billing bersifat **per owner**, bukan per workspace secara terisolasi.
@@ -264,7 +264,7 @@ Billing bersifat **per owner**, bukan per workspace secara terisolasi.
 | `email-verification.ts` | SMTP, From/Gmail fix, verifikasi email |
 | `password-reset.ts` | Kode reset password |
 | `subscription/*` | Plan, trial, enforce, sync entitlement |
-| `billing/midtrans.ts` | Snap + signature webhook |
+| `billing/doku.ts` | DOKU Checkout + signature webhook |
 | `accounts.ts` | Hitung saldo rekening (+ metadata grup) |
 | `account-groups.ts` | Membership grup tampilan rekening |
 | `allocation-pockets.ts` | Tampilan saldo (share × rekening) + ledger income/expense |
@@ -292,9 +292,9 @@ NEXTAUTH_SECRET=<random-kuat>
 | `GOOGLE_*` | Opsional | Login Google |
 | `SUPER_ADMIN_EMAILS` | Opsional | Email admin (koma) |
 | `SMTP_*` | Prod: ya | Email verifikasi / undangan / reset |
-| `MIDTRANS_*` + `NEXT_PUBLIC_MIDTRANS_*` | Opsional | Billing |
+| `DOKU_CLIENT_ID` / `DOKU_SECRET_KEY` / `DOKU_IS_PRODUCTION` | Opsional | Billing (DOKU Checkout) |
 | `CRON_SECRET` | Prod: ya | Expire trial |
-| `BUSINESS_*` | Disarankan | Legal/kontak Midtrans |
+| `BUSINESS_*` | Disarankan | Legal/kontak bisnis |
 | `WHATSAPP_TOKEN` | Opsional | Cloud API access token |
 | `WHATSAPP_PHONE_NUMBER_ID` | Opsional | ID nomor pengirim bot |
 | `WHATSAPP_VERIFY_TOKEN` | Opsional | Verifikasi webhook Meta |
@@ -343,7 +343,7 @@ Seed demo (`prisma/seed.js`, user contoh `demo@aturcuan.com`) **belum** terhubun
 1. Cek **gejala UI** vs **response API** (Network tab / log server).
 2. Cek **session**: `companyId`, `role`, `effectivePlan` (bisa berbeda dari badge plan tersimpan).
 3. Cek **enforce** di API (`FEATURE_LOCKED`, `*_LIMIT`).
-4. Cek **SMTP / Midtrans env** untuk alur email & bayar.
+4. Cek **SMTP / DOKU env** untuk alur email & bayar.
 5. Cek **PostgreSQL** (`DATABASE_URL`) / schema mismatch → `db:push` + restart.
 
 Lanjut ke playbook detail: [TROUBLESHOOTING.md](./TROUBLESHOOTING.md).

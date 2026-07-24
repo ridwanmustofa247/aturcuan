@@ -143,7 +143,14 @@ export default function AdminUsersPage() {
         return;
       }
 
-      showFeedback('success', isEditing ? 'User berhasil diperbarui' : 'User berhasil ditambahkan');
+      showFeedback(
+        'success',
+        isEditing
+          ? form.isSuperAdmin
+            ? 'User berhasil diperbarui. Agar akses admin aktif, user perlu login ulang.'
+            : 'User berhasil diperbarui'
+          : 'User berhasil ditambahkan'
+      );
       closeModal();
       fetchUsers();
     } catch {
@@ -458,9 +465,14 @@ export default function AdminUsersPage() {
                       setForm((prev) => ({ ...prev, isSuperAdmin: e.target.checked }))
                     }
                   />
-                  <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <Shield size={16} />
-                    Jadikan admin website
+                  <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <Shield size={16} />
+                      Jadikan admin website
+                    </span>
+                    <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                      User perlu login ulang agar panel admin muncul.
+                    </span>
                   </span>
                 </label>
               </div>

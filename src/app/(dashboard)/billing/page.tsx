@@ -28,22 +28,6 @@ import {
 
 const RECOMMENDED_PLAN: SubscriptionPlan = 'PRO';
 
-declare global {
-  interface Window {
-    snap?: {
-      pay: (
-        token: string,
-        options?: {
-          onSuccess?: (result: unknown) => void;
-          onPending?: (result: unknown) => void;
-          onError?: (result: unknown) => void;
-          onClose?: () => void;
-        }
-      ) => void;
-    };
-  }
-}
-
 type BillingData = {
   effectivePlan: SubscriptionPlan;
   planLabel: string;
@@ -70,7 +54,7 @@ type BillingData = {
   pricesYearly?: typeof PLAN_PRICES_YEARLY_IDR;
   trialDaysRemaining: number | null;
   canStartTrial: boolean;
-  midtransConfigured: boolean;
+  dokuConfigured: boolean;
   role: string;
   overLimit?: {
     accounts: boolean;
@@ -141,66 +125,72 @@ export default function BillingPage() {
     loadBilling();
   }, [loadBilling]);
 
-  const waitForSnap = (timeoutMs = 8000) =>
-    new Promise<void>((resolve, reject) => {
-      if (window.snap) {
-        resolve();
-        return;
-      }
-      const started = Date.now();
-      const timer = window.setInterval(() => {
-        if (window.snap) {
-          window.clearInterval(timer);
-          resolve();
-          return;
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const canceled = params.get('canceled') === '1';
+    const paid = params.get('paid') === '1';
+    const orderId = params.get('orderId') || '';
+    const plan = params.get('plan') || '';
+    const interval = params.get('interval') || '';
+
+    if (!canceled && !paid) return;
+
+    const cleanUrl = () => {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('canceled');
+      url.searchParams.delete('paid');
+      url.searchParams.delete('orderId');
+      url.searchParams.delete('plan');
+      url.searchParams.delete('interval');
+      window.history.replaceState({}, '', `${url.pathname}${url.search}`);
+    };
+
+    if (canceled) {
+      setError('Pembayaran dibatalkan.');
+      cleanUrl();
+      return;
+    }
+
+    if (!orderId || !plan) {
+      cleanUrl();
+      return;
+    }
+
+    let cancelled = false;
+    (async () => {
+      setActionLoading('confirm');
+      setError('');
+      setMessage('');
+      try {
+        const confirmRes = await fetch('/api/billing/confirm', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ orderId, plan, interval }),
+        });
+        const confirmJson = await confirmRes.json().catch(() => ({}));
+        if (cancelled) return;
+        if (!confirmRes.ok) {
+          throw new Error(confirmJson.error || 'Pembayaran berhasil, tapi aktivasi plan gagal');
         }
-        if (Date.now() - started > timeoutMs) {
-          window.clearInterval(timer);
-          reject(new Error('Midtrans Snap tidak tersedia. Coba refresh halaman.'));
+        setMessage(confirmJson.message || 'Pembayaran berhasil. Plan Anda sudah diperbarui.');
+        await update();
+        await loadBilling();
+      } catch (e) {
+        if (!cancelled) {
+          setError(e instanceof Error ? e.message : 'Gagal mengaktifkan plan setelah pembayaran');
+          await loadBilling();
         }
-      }, 50);
-    });
-
-  const loadSnapScript = (clientKey?: string) =>
-    new Promise<void>((resolve, reject) => {
-      if (window.snap) {
-        resolve();
-        return;
+      } finally {
+        if (!cancelled) setActionLoading(null);
+        cleanUrl();
       }
+    })();
 
-      const key =
-        clientKey ||
-        process.env.NEXT_PUBLIC_MIDTRANS_CLIENT_KEY ||
-        '';
-      if (!key) {
-        reject(
-          new Error(
-            'Client key Midtrans belum di-set (NEXT_PUBLIC_MIDTRANS_CLIENT_KEY).'
-          )
-        );
-        return;
-      }
-
-      const existing = document.querySelector<HTMLScriptElement>('script[data-midtrans-snap]');
-      if (existing) {
-        waitForSnap().then(resolve).catch(reject);
-        return;
-      }
-
-      const script = document.createElement('script');
-      const prod = process.env.NEXT_PUBLIC_MIDTRANS_IS_PRODUCTION === 'true';
-      script.src = prod
-        ? 'https://app.midtrans.com/snap/snap.js'
-        : 'https://app.sandbox.midtrans.com/snap/snap.js';
-      script.setAttribute('data-client-key', key);
-      script.setAttribute('data-midtrans-snap', '1');
-      script.async = true;
-      script.onload = () => {
-        waitForSnap().then(resolve).catch(reject);
-      };
-      script.onerror = () => reject(new Error('Gagal memuat Midtrans Snap'));
-      document.body.appendChild(script);
-    });
+    return () => {
+      cancelled = true;
+    };
+  }, [loadBilling, update]);
 
   const handleStartTrial = async () => {
     setActionLoading('trial');
@@ -224,7 +214,6 @@ export default function BillingPage() {
     setActionLoading(plan);
     setError('');
     setMessage('');
-    let snapOpened = false;
     try {
       const res = await fetch('/api/billing/checkout', {
         method: 'POST',
@@ -233,60 +222,15 @@ export default function BillingPage() {
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || 'Gagal membuat checkout');
-      if (!json.snapToken) throw new Error('Token pembayaran tidak diterima dari server');
+      if (!json.paymentUrl || typeof json.paymentUrl !== 'string') {
+        throw new Error('URL pembayaran tidak diterima dari server');
+      }
 
-      await loadSnapScript(typeof json.clientKey === 'string' ? json.clientKey : undefined);
-      if (!window.snap) throw new Error('Midtrans Snap tidak tersedia');
-
-      // Close compare modal first so Snap overlay is not trapped under it.
       setCompareOpen(false);
-
-      snapOpened = true;
-      window.snap.pay(json.snapToken, {
-        onSuccess: async (result) => {
-          try {
-            const orderId =
-              result && typeof result === 'object' && 'order_id' in result
-                ? String((result as { order_id?: string }).order_id || json.orderId)
-                : json.orderId;
-            const confirmRes = await fetch('/api/billing/confirm', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                orderId,
-                plan,
-                interval: json.interval || billingInterval,
-              }),
-            });
-            const confirmJson = await confirmRes.json().catch(() => ({}));
-            if (!confirmRes.ok) {
-              throw new Error(confirmJson.error || 'Pembayaran berhasil, tapi aktivasi plan gagal');
-            }
-            setMessage(confirmJson.message || 'Pembayaran berhasil. Plan Anda sudah diperbarui.');
-            await update();
-            await loadBilling();
-          } catch (e) {
-            setError(e instanceof Error ? e.message : 'Gagal mengaktifkan plan setelah pembayaran');
-            await loadBilling();
-          } finally {
-            setActionLoading(null);
-          }
-        },
-        onPending: () => {
-          setMessage('Pembayaran menunggu konfirmasi.');
-          setActionLoading(null);
-        },
-        onError: () => {
-          setError('Pembayaran gagal atau dibatalkan.');
-          setActionLoading(null);
-        },
-        onClose: () => {
-          setActionLoading(null);
-        },
-      });
+      window.location.assign(json.paymentUrl);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Gagal checkout');
-      if (!snapOpened) setActionLoading(null);
+      setActionLoading(null);
     }
   };
 
@@ -420,7 +364,7 @@ export default function BillingPage() {
             </div>
             <div>
               <dt>Pembayaran</dt>
-              <dd>Midtrans</dd>
+              <dd>DOKU</dd>
             </div>
           </dl>
         </div>
@@ -446,7 +390,7 @@ export default function BillingPage() {
             <button
               type="button"
               className="btn btn-primary"
-              disabled={!!actionLoading || !data.midtransConfigured}
+              disabled={!!actionLoading || !data.dokuConfigured}
               onClick={() => setCompareOpen(true)}
             >
               {actionLoading ? <Loader2 size={16} className="spin" /> : <Zap size={16} />}
@@ -457,7 +401,7 @@ export default function BillingPage() {
             <button
               type="button"
               className="btn btn-primary"
-              disabled={!!actionLoading || !data.midtransConfigured}
+              disabled={!!actionLoading || !data.dokuConfigured}
               onClick={() => handleCheckout('PRO')}
             >
               {actionLoading === 'PRO' ? <Loader2 size={16} className="spin" /> : <Zap size={16} />}
@@ -468,7 +412,7 @@ export default function BillingPage() {
             <button
               type="button"
               className="btn btn-primary"
-              disabled={!!actionLoading || !data.midtransConfigured}
+              disabled={!!actionLoading || !data.dokuConfigured}
               onClick={() => handleCheckout('BUSINESS')}
             >
               {actionLoading === 'BUSINESS' ? (
@@ -543,7 +487,7 @@ export default function BillingPage() {
               <div>
                 <h2 id="billing-compare-title">Bandingkan paket</h2>
                 <p className="billing-compare-modal-sub">
-                  Midtrans · GoPay, QRIS, VA, kartu
+                  DOKU · QRIS, VA, e-wallet, kartu
                   {billingInterval === 'yearly' ? ' · Hemat 2 bulan' : ''}
                 </p>
               </div>
@@ -709,13 +653,13 @@ export default function BillingPage() {
                               <button
                                 type="button"
                                 className={`btn btn-sm ${isRecommended ? 'btn-primary' : 'btn-secondary'}`}
-                                disabled={!!actionLoading || !data.midtransConfigured}
+                                disabled={!!actionLoading || !data.dokuConfigured}
                                 onClick={() => handleCheckout(plan)}
                               >
                                 {actionLoading === plan ? (
                                   <Loader2 size={14} className="spin" />
                                 ) : null}
-                                {data.midtransConfigured ? ctaLabel : 'Belum siap'}
+                                {data.dokuConfigured ? ctaLabel : 'Belum siap'}
                               </button>
                             ) : (
                               <span className="billing-owner-hint">Owner only</span>

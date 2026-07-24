@@ -89,12 +89,12 @@ Tanpa SMTP, link/kode sering hanya di **console log** server. Cari log `[email]`
 3. Status `TRIALING` sudah expired?
 4. Workspace yang dibuka — entitlement sync ke owned workspace?
 
-**File:** `resolveEffectivePlan`, `getEffectivePlanForCompany`, webhook Midtrans.
+**File:** `resolveEffectivePlan`, `getEffectivePlanForCompany`, webhook DOKU.
 
 **Perbaikan:**
 
 - Jalankan cron expire trial bila status menunggak
-- Cek webhook Midtrans (URL publik + signature)
+- Cek webhook DOKU (URL publik + Signature header)
 - Admin panel: manul sync plan jika perlu (`/admin/subscriptions`)
 - Login ulang untuk refresh JWT
 
@@ -158,20 +158,21 @@ Error `TRANSACTION_LIMIT` — Free 100 trx/bulan. Upgrade atau tunggu bulan beri
 
 ---
 
-## E. Midtrans / billing UI
+## E. DOKU / billing UI
 
-### E1. Tombol upgrade: “Payment belum dikonfigurasi”
+### E1. Tombol upgrade: “Belum siap” / pembayaran belum dikonfigurasi
 
-Key Midtrans kosong di env (`MIDTRANS_*` / `NEXT_PUBLIC_MIDTRANS_*`).
+Key DOKU kosong di env (`DOKU_CLIENT_ID` / `DOKU_SECRET_KEY`).
 
-### E2. Bayar sukses di Snap tapi plan belum berubah
+### E2. Bayar sukses di DOKU tapi plan belum berubah
 
-**Cek webhook:**
+**Cek webhook / confirm:**
 
-- URL callback reachable dari internet (bukan localhost tanpa tunnel)
-- Signature valid
+- URL notification reachable dari internet (bukan localhost tanpa tunnel)
+- Signature header valid (`DOKU_SECRET_KEY`)
 - Log `POST /api/billing/webhook`
-- Order id & status settlement
+- `order.invoice_number` & `transaction.status === SUCCESS`
+- Return ke `/billing?paid=1` memanggil `/api/billing/confirm`
 
 ### E3. Trial tidak bisa mulai
 
@@ -231,7 +232,7 @@ Saat bug masuk:
 3. [ ] Response Network (status + `code`)
 4. [ ] Log terminal server (SMTP / Prisma / webhook)
 5. [ ] Session fields: `companyId`, `role`, `effectivePlan`
-6. [ ] Env terkait fitur (SMTP / Midtrans / cron)
+6. [ ] Env terkait fitur (SMTP / DOKU / cron)
 7. [ ] Apakah hanya satu workspace / multi-workspace entitlement?
 
 ---

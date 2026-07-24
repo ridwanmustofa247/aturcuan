@@ -1,13 +1,18 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import {
-  isSuccessfulPayment,
   nextBillingPeriodEnd,
   normalizeBillingInterval,
   parseIntervalFromOrderId,
-  verifyMidtransSignature,
-} from '@/lib/billing/midtrans';
-import { PAID_PLANS, type SubscriptionPlan } from '@/lib/subscription/types';
+  parseOrderMetadata,
+} from '@/lib/billing/common';
+import {
+  extractInvoiceFromNotification,
+  isSuccessfulDokuPayment,
+  verifyDokuNotificationSignature,
+  type DokuNotificationBody,
+} from '@/lib/billing/doku';
+import { PAID_PLANS } from '@/lib/subscription/types';
 import { activatePaidSubscription } from '@/lib/subscription/service';
 
 export async function GET() {
@@ -15,35 +20,46 @@ export async function GET() {
 }
 
 /**
- * Midtrans dashboard "Test notification" expects HTTP 2xx.
- * Real payments still require a valid signature + our checkout metadata.
+ * DOKU HTTP notification after successful Checkout payment.
+ * Verify Signature header, then activate subscription from invoice_number metadata.
  */
 export async function POST(req: Request) {
   try {
-    const body = (await req.json()) as Record<string, string>;
+    const rawBody = await req.text();
+    let body: DokuNotificationBody = {};
+    try {
+      body = rawBody ? (JSON.parse(rawBody) as DokuNotificationBody) : {};
+    } catch {
+      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+    }
 
-    if (!verifyMidtransSignature(body)) {
-      // Invalid signature: reject. If Midtrans Test fails with this,
-      // production MIDTRANS_SERVER_KEY likely mismatches the dashboard mode.
-      console.warn('[billing/webhook] invalid signature', {
-        orderId: body.order_id,
-        hasServerKey: Boolean(process.env.MIDTRANS_SERVER_KEY),
-        isProduction: process.env.MIDTRANS_IS_PRODUCTION,
+    if (
+      !verifyDokuNotificationSignature({
+        headers: req.headers,
+        rawBody,
+        requestTarget: '/api/billing/webhook',
+      })
+    ) {
+      console.warn('[billing/webhook] invalid DOKU signature', {
+        invoice: extractInvoiceFromNotification(body),
+        hasSecret: Boolean(process.env.DOKU_SECRET_KEY),
+        isProduction: process.env.DOKU_IS_PRODUCTION,
       });
       return NextResponse.json({ error: 'Invalid signature' }, { status: 403 });
     }
 
-    const companyId = body.custom_field1;
-    const plan = body.custom_field2 as SubscriptionPlan;
-    const interval = body.custom_field3
-      ? normalizeBillingInterval(body.custom_field3)
-      : parseIntervalFromOrderId(body.order_id || '');
-    const transactionStatus = body.transaction_status;
-    const fraudStatus = body.fraud_status;
-    const orderId = body.order_id;
+    const orderId = extractInvoiceFromNotification(body);
+    const transactionStatus = body.transaction?.status;
+    const meta = parseOrderMetadata(orderId);
+    const companyId = meta.companyId;
+    const plan = meta.plan;
+    const interval = meta.plan
+      ? meta.interval
+      : orderId
+        ? parseIntervalFromOrderId(orderId)
+        : normalizeBillingInterval(undefined);
 
-    // Dashboard test payloads usually lack our Snap custom fields — acknowledge only.
-    if (!companyId || !PAID_PLANS.includes(plan as (typeof PAID_PLANS)[number])) {
+    if (!companyId || !plan || !PAID_PLANS.includes(plan)) {
       return NextResponse.json({
         ok: true,
         acknowledged: true,
@@ -51,8 +67,18 @@ export async function POST(req: Request) {
       });
     }
 
-    if (!isSuccessfulPayment(transactionStatus, fraudStatus)) {
-      return NextResponse.json({ ok: true, skipped: true });
+    if (!isSuccessfulDokuPayment(transactionStatus)) {
+      // Checkout can send intermediate updates; ignore non-SUCCESS.
+      return NextResponse.json({ ok: true, skipped: true, status: transactionStatus });
+    }
+
+    const company = await prisma.company.findUnique({ where: { id: companyId } });
+    if (!company) {
+      return NextResponse.json({
+        ok: true,
+        acknowledged: true,
+        message: 'Company not found for invoice',
+      });
     }
 
     const existing = await prisma.subscription.findUnique({ where: { companyId } });
@@ -70,7 +96,6 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: true });
   } catch (error) {
     console.error('POST /api/billing/webhook', error);
-    // Still prefer 200 for Midtrans retries on parse errors of test bodies? Keep 500 for real failures.
     return NextResponse.json({ error: 'Webhook error' }, { status: 500 });
   }
 }

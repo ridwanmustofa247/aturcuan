@@ -1942,15 +1942,6 @@ select option:checked {
   width: 100%;
 }
 
-/* Midtrans Snap must sit above app modals (z-index 1000). */
-iframe.snap-midtrans,
-#snap-midtrans,
-.snap-overlay,
-div[id^='snap-'],
-.midtrans-overlay {
-  z-index: 10050 !important;
-}
-
 .billing-compare-modal .modal-header {
   align-items: flex-start;
   gap: var(--space-3);

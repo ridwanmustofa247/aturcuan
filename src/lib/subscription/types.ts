@@ -70,5 +70,5 @@ export function planPriceIdr(
   return interval === 'yearly' ? PLAN_PRICES_YEARLY_IDR[plan] : PLAN_PRICES_IDR[plan];
 }
 
-/** Paid plans that can be checked out via Midtrans. */
+/** Paid plans that can be checked out via DOKU. */
 export const PAID_PLANS: Exclude<SubscriptionPlan, 'FREE'>[] = ['BASIC', 'PRO', 'BUSINESS'];

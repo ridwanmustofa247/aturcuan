@@ -1,6 +1,6 @@
 import { startOfMonth, endOfMonth } from 'date-fns';
 import { prisma } from '@/lib/prisma';
-import { nextBillingPeriodEnd } from '@/lib/billing/midtrans';
+import { nextBillingPeriodEnd } from '@/lib/billing/common';
 import type { SubscriptionPlan, SubscriptionRecord } from './types';
 import { resolveEffectivePlan } from './trial';
 import { normalizePlan } from './plans';
@@ -143,7 +143,7 @@ export async function activatePaidSubscription(input: {
       plan,
       status: 'ACTIVE',
       currentPeriodEnd: periodEnd,
-      provider: 'midtrans',
+      provider: 'doku',
       providerSubId: orderId,
       trialEndsAt: null,
     },
@@ -151,7 +151,7 @@ export async function activatePaidSubscription(input: {
       plan,
       status: 'ACTIVE',
       currentPeriodEnd: periodEnd,
-      provider: 'midtrans',
+      provider: 'doku',
       providerSubId: orderId,
       trialEndsAt: null,
     },
@@ -175,7 +175,7 @@ export async function activatePaidSubscription(input: {
           plan,
           status: 'ACTIVE',
           currentPeriodEnd: periodEnd,
-          provider: 'midtrans',
+          provider: 'doku',
           providerSubId: orderId,
           trialEndsAt: null,
         },

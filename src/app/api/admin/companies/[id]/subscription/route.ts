@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireSuperAdmin } from '@/lib/admin';
-import { nextBillingPeriodEnd } from '@/lib/billing/midtrans';
+import { nextBillingPeriodEnd } from '@/lib/billing/common';
 import { buildTrialEndDate } from '@/lib/subscription/trial';
 import type { SubscriptionStatus } from '@/lib/subscription/types';
 import {

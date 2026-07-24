@@ -9,14 +9,17 @@ export function getSuperAdminEmails(): string[] {
     .filter(Boolean);
 }
 
-/** Sync isSuperAdmin both ways from SUPER_ADMIN_EMAILS allowlist (set true/false). */
+/**
+ * Bootstrap-only: promote users listed in SUPER_ADMIN_EMAILS.
+ * Never demotes — Kelola User (UI) remains the source of truth for revoke.
+ */
 export async function ensureSuperAdminFlag(userId: string, email: string) {
   const emails = getSuperAdminEmails();
-  const shouldBeSuperAdmin = emails.includes(email.toLowerCase());
+  if (!emails.includes(email.toLowerCase())) return;
 
   await prisma.user.update({
     where: { id: userId },
-    data: { isSuperAdmin: shouldBeSuperAdmin },
+    data: { isSuperAdmin: true },
   });
 }
 

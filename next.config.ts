@@ -11,7 +11,7 @@ const securityHeaders = [
     value: 'camera=(), microphone=(), geolocation=(), payment=()',
   },
   { key: 'X-DNS-Prefetch-Control', value: 'on' },
-  // Midtrans Snap + Google Fonts + Next.js inline bootstraps
+  // DOKU Checkout + Google Fonts + Next.js inline bootstraps
   {
     key: 'Content-Security-Policy',
     value: [
@@ -26,9 +26,9 @@ const securityHeaders = [
       "font-src 'self' data: https://fonts.gstatic.com",
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       // React/Next.js need unsafe-eval in development for stack reconstruction & HMR.
-      `script-src 'self' 'unsafe-inline'${isProd ? '' : " 'unsafe-eval'"} https://app.midtrans.com https://app.sandbox.midtrans.com`,
-      `connect-src 'self'${isProd ? '' : ' ws: wss:'} https://app.midtrans.com https://app.sandbox.midtrans.com https://api.midtrans.com https://api.sandbox.midtrans.com https://generativelanguage.googleapis.com https://fonts.googleapis.com https://fonts.gstatic.com`,
-      "frame-src 'self' https://app.midtrans.com https://app.sandbox.midtrans.com",
+      `script-src 'self' 'unsafe-inline'${isProd ? '' : " 'unsafe-eval'"}`,
+      `connect-src 'self'${isProd ? '' : ' ws: wss:'} https://api.doku.com https://api-sandbox.doku.com https://pay.doku.com https://sandbox.doku.com https://jokul.doku.com https://generativelanguage.googleapis.com https://fonts.googleapis.com https://fonts.gstatic.com`,
+      "frame-src 'self' https://pay.doku.com https://sandbox.doku.com https://jokul.doku.com https://api.doku.com https://api-sandbox.doku.com",
       ...(isProd ? ['upgrade-insecure-requests'] : []),
     ].join('; '),
   },

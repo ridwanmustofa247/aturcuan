@@ -1,46 +1,55 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import {
-  isSuccessfulPayment,
   nextBillingPeriodEnd,
   normalizeBillingInterval,
   parseIntervalFromOrderId,
-} from '@/lib/billing/midtrans';
+  parseOrderMetadata,
+} from '@/lib/billing/common';
+import {
+  fetchDokuOrderStatus,
+  isDokuConfigured,
+  isSuccessfulDokuPayment,
+} from '@/lib/billing/doku';
 import { PAID_PLANS, type SubscriptionPlan } from '@/lib/subscription/types';
 import { activatePaidSubscription } from '@/lib/subscription/service';
 import { requireCompanyAccess } from '@/lib/api-auth';
 
-function getServerKey() {
-  return process.env.MIDTRANS_SERVER_KEY || '';
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function midtransStatusUrl(orderId: string) {
-  const prod = process.env.MIDTRANS_IS_PRODUCTION === 'true';
-  const host = prod ? 'https://api.midtrans.com' : 'https://api.sandbox.midtrans.com';
-  return `${host}/v2/${encodeURIComponent(orderId)}/status`;
-}
+async function waitForSuccessfulPayment(orderId: string) {
+  const attempts = 5;
+  let lastStatus: string | undefined;
 
-async function fetchMidtransStatus(orderId: string) {
-  const serverKey = getServerKey();
-  if (!serverKey) throw new Error('Midtrans belum dikonfigurasi');
+  for (let i = 0; i < attempts; i++) {
+    // Webhook may win the race while we poll status.
+    // Caller also checks DB before/after; keep status-focused here.
+    const status = await fetchDokuOrderStatus(orderId);
+    const txStatus = status.transaction?.status;
+    lastStatus = txStatus || status.order?.status;
 
-  const auth = Buffer.from(`${serverKey}:`).toString('base64');
-  const res = await fetch(midtransStatusUrl(orderId), {
-    headers: {
-      Accept: 'application/json',
-      Authorization: `Basic ${auth}`,
-    },
-  });
-  const data = (await res.json().catch(() => ({}))) as Record<string, string>;
-  if (!res.ok) {
-    throw new Error(data.status_message || 'Gagal memverifikasi pembayaran Midtrans');
+    if (isSuccessfulDokuPayment(txStatus)) {
+      return { ok: true as const, status, lastStatus };
+    }
+
+    const upper = String(txStatus || '').toUpperCase();
+    if (['FAILED', 'EXPIRED', 'REFUNDED'].includes(upper)) {
+      return { ok: false as const, status, lastStatus };
+    }
+
+    if (i < attempts - 1) {
+      await sleep(1500);
+    }
   }
-  return data;
+
+  return { ok: false as const, status: null, lastStatus };
 }
 
 /**
- * Client-side Snap onSuccess often arrives before/without webhook.
- * Confirm activates the paid plan immediately after verifying Midtrans status.
+ * After DOKU redirects back to /billing, client confirms payment.
+ * Activates plan immediately if Check Status reports SUCCESS (webhook may lag).
  */
 export async function POST(req: Request) {
   try {
@@ -48,20 +57,31 @@ export async function POST(req: Request) {
     if (!authResult.ok) return authResult.response;
     const { companyId } = authResult.auth;
 
+    if (!isDokuConfigured()) {
+      return NextResponse.json(
+        { error: 'Pembayaran belum dikonfigurasi' },
+        { status: 503 }
+      );
+    }
+
     const body = await req.json();
     const orderId = typeof body.orderId === 'string' ? body.orderId : '';
-    const plan = body.plan as SubscriptionPlan;
+    const meta = parseOrderMetadata(orderId);
+    const plan = (body.plan as SubscriptionPlan) || meta.plan;
     const interval = body.interval
       ? normalizeBillingInterval(body.interval)
-      : parseIntervalFromOrderId(orderId);
+      : meta.plan
+        ? meta.interval
+        : parseIntervalFromOrderId(orderId);
 
-    if (!orderId || !PAID_PLANS.includes(plan as (typeof PAID_PLANS)[number])) {
+    if (!orderId || !plan || !PAID_PLANS.includes(plan as (typeof PAID_PLANS)[number])) {
       return NextResponse.json({ error: 'Data konfirmasi tidak valid' }, { status: 400 });
     }
 
-    // Order id embeds company prefix: AC-{companyId.slice(0,8)}-{plan}-...
-    const companyPrefix = companyId.slice(0, 8);
-    if (!orderId.includes(companyPrefix) || !orderId.includes(plan)) {
+    if (meta.companyId && meta.companyId !== companyId) {
+      return NextResponse.json({ error: 'Order tidak cocok dengan workspace' }, { status: 400 });
+    }
+    if (!orderId.includes(companyId) || !orderId.includes(plan)) {
       return NextResponse.json({ error: 'Order tidak cocok dengan workspace' }, { status: 400 });
     }
 
@@ -75,10 +95,32 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true, subscription: existing, duplicate: true });
     }
 
-    const status = await fetchMidtransStatus(orderId);
-    if (!isSuccessfulPayment(status.transaction_status, status.fraud_status)) {
+    const result = await waitForSuccessfulPayment(orderId);
+
+    // Re-check DB in case webhook activated during polling.
+    const afterPoll = await prisma.subscription.findUnique({ where: { companyId } });
+    if (
+      afterPoll &&
+      afterPoll.providerSubId === orderId &&
+      afterPoll.status === 'ACTIVE' &&
+      afterPoll.plan === plan
+    ) {
+      return NextResponse.json({ ok: true, subscription: afterPoll, duplicate: true });
+    }
+
+    if (!result.ok) {
+      const pending =
+        !result.lastStatus ||
+        ['PENDING', 'REDIRECT', 'ORDER_GENERATED'].includes(
+          String(result.lastStatus).toUpperCase()
+        );
       return NextResponse.json(
-        { error: 'Pembayaran belum berhasil', status: status.transaction_status },
+        {
+          error: pending
+            ? 'Pembayaran masih diproses. Tunggu sebentar lalu refresh halaman billing.'
+            : `Pembayaran belum berhasil${result.lastStatus ? ` (status: ${result.lastStatus})` : ''}`,
+          status: result.lastStatus,
+        },
         { status: 402 }
       );
     }
