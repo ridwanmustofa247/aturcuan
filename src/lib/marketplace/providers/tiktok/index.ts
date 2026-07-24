@@ -25,7 +25,11 @@ const text = (value: unknown, fallback = '') =>
   typeof value === 'string' || typeof value === 'number' ? String(value) : fallback;
 const amount = (value: unknown) => text(value, '0');
 const imageUrl = (value: unknown): string | undefined => {
-  if (typeof value === 'string') return value || undefined;
+  if (typeof value === 'string') {
+    if (!value) return undefined;
+    if (value.startsWith('http://') || value.startsWith('https://')) return value;
+    return undefined;
+  }
   if (Array.isArray(value)) {
     for (const entry of value) {
       const url = imageUrl(entry);
@@ -36,8 +40,9 @@ const imageUrl = (value: unknown): string | undefined => {
   if (!value || typeof value !== 'object') return undefined;
   const image = object(value);
   return imageUrl(
-    image.url
+    image.url_list
       ?? image.urls
+      ?? image.url
       ?? image.thumb_url
       ?? image.thumb_urls
       ?? image.image_url
@@ -155,10 +160,13 @@ export function normalizeTikTokShopOrder(value: unknown): NormalizedOrder {
     const original = amount(item.original_price ?? item.sale_price ?? item.sku_sale_price);
     const sale = amount(item.sale_price ?? item.sku_sale_price ?? original);
     const quantity = amount(item.quantity ?? 1);
+    const sellerSku = text(item.seller_sku);
+    const skuId = text(item.sku_id);
     return {
       externalItemId: text(item.id ?? item.line_item_id ?? item.sku_id, String(index)),
       externalProductId: text(item.product_id) || undefined,
-      externalSku: text(item.seller_sku ?? item.sku_id) || undefined,
+      externalSku: sellerSku || text(item.sku_name) || skuId || undefined,
+      externalSkuId: skuId || undefined,
       name: text(item.product_name ?? item.display_name, 'Produk TikTok Shop'),
       quantity,
       unitPrice: original,
@@ -192,17 +200,20 @@ function normalizeProduct(value: unknown): NormalizedProduct[] {
   const row = object(value);
   const skus = list(row.skus);
   const productThumbnail = imageUrl(row.main_images ?? row.images);
+  const title = text(row.title, 'Produk TikTok Shop');
   if (skus.length === 0) {
     return [{
       externalProductId: text(row.id ?? row.product_id),
-      externalSku: text(row.seller_sku, text(row.id ?? row.product_id)),
-      name: text(row.title, 'Produk TikTok Shop'),
+      externalSku: text(row.seller_sku) || text(row.id ?? row.product_id),
+      name: title,
       thumbnailUrl: productThumbnail,
       status: text(row.status, 'ACTIVE'),
     }];
   }
   return skus.map((entry) => {
     const sku = object(entry);
+    const skuLabel = text(sku.seller_sku) || text(sku.sku_name) || text(sku.id);
+    const variantLabel = text(sku.sku_name) || text(sku.seller_sku);
     const skuThumbnail = imageUrl(
       sku.image
         ?? sku.images
@@ -210,8 +221,9 @@ function normalizeProduct(value: unknown): NormalizedProduct[] {
     );
     return {
       externalProductId: text(row.id ?? row.product_id),
-      externalSku: text(sku.seller_sku, text(sku.id)),
-      name: `${text(row.title, 'Produk TikTok Shop')} - ${text(sku.sku_name, text(sku.id))}`,
+      // Prefer seller-facing SKU so order line items can match HPP rows.
+      externalSku: skuLabel,
+      name: variantLabel ? `${title} - ${variantLabel}` : title,
       thumbnailUrl: skuThumbnail ?? productThumbnail,
       status: text(row.status, 'ACTIVE'),
     };
@@ -323,14 +335,37 @@ export const tiktokShopProvider: MarketplaceProvider = {
       '/product/202309/products/search',
       credentials,
       {
-        page_size: 50,
+        page_size: 20,
         page_token: cursor,
       },
       'POST',
       { status: 'ALL' }
     );
+    const summaries = list(data.products);
+    const detailed = [];
+    for (const entry of summaries) {
+      const summary = object(entry);
+      const productId = text(summary.id ?? summary.product_id);
+      if (!productId) {
+        detailed.push(entry);
+        continue;
+      }
+      try {
+        const detail = await requestJson(
+          `/product/202309/products/${productId}`,
+          credentials,
+          {},
+          'GET',
+          undefined,
+          { attempts: 1, timeoutMs: 8_000 }
+        );
+        detailed.push({ ...summary, ...detail, skus: list(detail.skus).length ? detail.skus : summary.skus });
+      } catch {
+        detailed.push(entry);
+      }
+    }
     return {
-      items: list(data.products).flatMap(normalizeProduct),
+      items: detailed.flatMap(normalizeProduct),
       nextCursor: text(data.next_page_token) || undefined,
     };
   },

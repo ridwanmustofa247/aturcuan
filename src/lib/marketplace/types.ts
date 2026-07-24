@@ -11,6 +11,8 @@ export type NormalizedOrderItem = {
   externalItemId: string;
   externalProductId?: string;
   externalSku?: string;
+  /** Platform SKU/variant id — used to match catalog rows when seller_sku differs. */
+  externalSkuId?: string;
   name: string;
   quantity: string;
   unitPrice: string;

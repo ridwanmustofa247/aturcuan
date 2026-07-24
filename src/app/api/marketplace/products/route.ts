@@ -1,11 +1,11 @@
-import { after, NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
 import { Prisma } from '@prisma/client';
 import { requireMarketplacePreviewAccess } from '@/lib/marketplace/access';
 import { prisma } from '@/lib/prisma';
 import { recalculateMarketplaceProductCosts } from '@/lib/marketplace/analytics/recalculate';
 import { parseMarketplacePlatform } from '@/lib/marketplace/providers';
 
-export const maxDuration = 300;
+export const maxDuration = 120;
 
 export async function GET(request: Request) {
   const authResult = await requireMarketplacePreviewAccess();
@@ -98,15 +98,11 @@ export async function PATCH(request: Request) {
       update: { unitCost: new Prisma.Decimal(body.unitCost) },
     });
   }
-  after(async () => {
-    try {
-      await recalculateMarketplaceProductCosts({
-        companyId: authResult.auth.companyId,
-        marketplaceProductId: marketplaceProduct.id,
-      });
-    } catch (error) {
-      console.error('Recalculate marketplace HPP', error);
-    }
+
+  // Apply HPP to matching order lines immediately so Pesanan updates without re-sync.
+  const recalculated = await recalculateMarketplaceProductCosts({
+    companyId: authResult.auth.companyId,
+    marketplaceProductId: marketplaceProduct.id,
   });
-  return NextResponse.json({ ok: true, recalculationScheduled: true });
+  return NextResponse.json({ ok: true, recalculated });
 }

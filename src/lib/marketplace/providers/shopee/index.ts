@@ -22,7 +22,11 @@ const text = (value: unknown, fallback = '') =>
   typeof value === 'string' || typeof value === 'number' ? String(value) : fallback;
 const amount = (value: unknown) => text(value, '0');
 const imageUrl = (value: unknown): string | undefined => {
-  if (typeof value === 'string') return value || undefined;
+  if (typeof value === 'string') {
+    if (!value) return undefined;
+    if (value.startsWith('http://') || value.startsWith('https://')) return value;
+    return undefined;
+  }
   if (Array.isArray(value)) {
     for (const entry of value) {
       const url = imageUrl(entry);
@@ -33,10 +37,11 @@ const imageUrl = (value: unknown): string | undefined => {
   if (!value || typeof value !== 'object') return undefined;
   const image = object(value);
   return imageUrl(
-    image.image_url
-      ?? image.image_url_list
-      ?? image.url
+    image.image_url_list
+      ?? image.image_url
+      ?? image.url_list
       ?? image.urls
+      ?? image.url
       ?? image.thumb_url
   );
 };
@@ -121,7 +126,8 @@ export function normalizeShopeeOrder(value: unknown): NormalizedOrder {
     return {
       externalItemId: text(item.order_item_id ?? item.model_id ?? item.item_id, String(index)),
       externalProductId: text(item.item_id) || undefined,
-      externalSku: text(item.model_sku ?? item.item_sku) || undefined,
+      externalSku: text(item.model_sku) || text(item.item_sku) || text(item.model_name) || undefined,
+      externalSkuId: text(item.model_id) || undefined,
       name: text(item.item_name, 'Produk Shopee'),
       quantity,
       unitPrice: original,
@@ -283,7 +289,7 @@ export const shopeeProvider: MarketplaceProvider = {
       if (models.length === 0) {
         products.push({
           externalProductId: text(item.item_id),
-          externalSku: text(item.item_sku, text(item.item_id)),
+          externalSku: text(item.item_sku) || text(item.item_id),
           name: text(item.item_name, 'Produk Shopee'),
           thumbnailUrl: productThumbnail,
           status: text(item.item_status, 'ACTIVE'),
@@ -291,10 +297,13 @@ export const shopeeProvider: MarketplaceProvider = {
       } else {
         for (const modelEntry of models) {
           const model = object(modelEntry);
+          const variantLabel = text(model.model_name) || text(model.model_sku);
           products.push({
             externalProductId: text(item.item_id),
-            externalSku: text(model.model_sku, text(model.model_id)),
-            name: `${text(item.item_name, 'Produk Shopee')} - ${text(model.model_name, 'Varian')}`,
+            externalSku: text(model.model_sku) || text(model.model_name) || text(model.model_id),
+            name: variantLabel
+              ? `${text(item.item_name, 'Produk Shopee')} - ${variantLabel}`
+              : text(item.item_name, 'Produk Shopee'),
             thumbnailUrl: imageUrl(model.image ?? model.images) ?? productThumbnail,
             status: text(item.item_status, 'ACTIVE'),
           });

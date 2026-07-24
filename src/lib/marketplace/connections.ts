@@ -15,7 +15,10 @@ export function serializeMarketplaceConnection(
 
 export async function listMarketplaceConnections(companyId: string) {
   return prisma.marketplaceConnection.findMany({
-    where: { companyId },
+    where: {
+      companyId,
+      status: { not: 'REVOKED' },
+    },
     omit: { credentialsEncrypted: true },
     orderBy: [{ platform: 'asc' }, { shopName: 'asc' }],
   });

@@ -135,6 +135,20 @@ const statusClass = (status: string) =>
     : ['FAILED', 'ERROR', 'CANCELLED', 'REVOKED'].includes(status.toUpperCase())
       ? 'rose'
       : 'amber';
+const statusLabel = (status: string) => {
+  switch (status.toUpperCase()) {
+    case 'ACTIVE':
+      return 'Aktif';
+    case 'ERROR':
+      return 'Error';
+    case 'REVOKED':
+      return 'Diputuskan';
+    case 'PENDING':
+      return 'Menunggu';
+    default:
+      return status;
+  }
+};
 
 export default function MarketplacePage() {
   const { data: session, status: sessionStatus } = useSession();
@@ -349,6 +363,28 @@ export default function MarketplacePage() {
             : entry
         )
       );
+      const updatedOrders = Array.isArray(body?.recalculated?.orders)
+        ? (body.recalculated.orders as Array<{
+            id: string;
+            costOfGoods: number;
+            profitBeforeAds: number;
+          }>)
+        : [];
+      if (updatedOrders.length > 0) {
+        const byId = new Map(updatedOrders.map((order) => [order.id, order]));
+        setOrders((current) =>
+          current.map((order) => {
+            const next = byId.get(order.id);
+            return next
+              ? {
+                  ...order,
+                  costOfGoods: next.costOfGoods,
+                  profitBeforeAds: next.profitBeforeAds,
+                }
+              : order;
+          })
+        );
+      }
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : 'Gagal menyimpan HPP');
     } finally {
@@ -631,7 +667,7 @@ export default function MarketplacePage() {
                 <p>{connection.lastOrderSyncAt ? `Sinkron terakhir ${new Date(connection.lastOrderSyncAt).toLocaleString('id-ID')}` : 'Belum pernah disinkronkan'}</p>
                 {connection.lastSyncError ? <small className="marketplace-negative">{connection.lastSyncError}</small> : null}
               </div>
-              <span className={`badge ${statusClass(connection.status)}`}>{connection.status}</span>
+              <span className={`badge ${statusClass(connection.status)}`}>{statusLabel(connection.status)}</span>
               <div className="marketplace-connection-actions">
                 <button className="btn btn-primary btn-sm" onClick={() => syncConnection(connection.id)} disabled={busy === `sync-${connection.id}`}><RefreshCw size={15} className={busy === `sync-${connection.id}` ? 'spin' : ''} /> {busy === `sync-${connection.id}` ? (syncProgress?.replace('Menyinkronkan ', 'Sinkron ') ?? 'Sinkron…') : 'Sinkronkan'}</button>
                 <button className="btn btn-ghost btn-sm" onClick={() => disconnect(connection)} disabled={busy === `disconnect-${connection.id}`}><Unlink size={15} /> Putuskan</button>

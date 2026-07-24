@@ -61,24 +61,42 @@ async function usableCredentials(connection: MarketplaceConnection) {
 }
 
 async function upsertProduct(connection: MarketplaceConnection, product: NormalizedProduct) {
-  const existing = await prisma.marketplaceProduct.findUnique({
-    where: {
-      connectionId_externalProductId_externalSku: {
-        connectionId: connection.id,
-        externalProductId: product.externalProductId,
-        externalSku: product.externalSku,
-      },
-    },
+  const key = {
+    connectionId: connection.id,
+    externalProductId: product.externalProductId,
+    externalSku: product.externalSku,
+  };
+  const existingExact = await prisma.marketplaceProduct.findUnique({
+    where: { connectionId_externalProductId_externalSku: key },
     select: { id: true },
   });
-  await prisma.marketplaceProduct.upsert({
-    where: {
-      connectionId_externalProductId_externalSku: {
+
+  if (!existingExact) {
+    const legacy = await prisma.marketplaceProduct.findFirst({
+      where: {
         connectionId: connection.id,
         externalProductId: product.externalProductId,
-        externalSku: product.externalSku,
+        name: { endsWith: ` - ${product.externalSku}` },
+        externalSku: { not: product.externalSku },
       },
-    },
+      select: { id: true },
+    });
+    if (legacy) {
+      await prisma.marketplaceProduct.update({
+        where: { id: legacy.id },
+        data: {
+          externalSku: product.externalSku,
+          name: product.name,
+          thumbnailUrl: product.thumbnailUrl,
+          status: product.status,
+        },
+      });
+      return 'updated';
+    }
+  }
+
+  await prisma.marketplaceProduct.upsert({
+    where: { connectionId_externalProductId_externalSku: key },
     create: {
       companyId: connection.companyId,
       connectionId: connection.id,
@@ -90,7 +108,7 @@ async function upsertProduct(connection: MarketplaceConnection, product: Normali
       status: product.status,
     },
   });
-  return existing ? 'updated' : 'created';
+  return existingExact ? 'updated' : 'created';
 }
 
 async function productAndCost(
@@ -98,26 +116,67 @@ async function productAndCost(
   item: NormalizedOrder['items'][number],
   orderedAt: Date
 ) {
-  const product = await prisma.marketplaceProduct.findFirst({
-    where: {
-      connectionId: connection.id,
-      OR: [
-        ...(item.externalProductId
-          ? [{ externalProductId: item.externalProductId }]
-          : []),
-        ...(item.externalSku ? [{ externalSku: item.externalSku }] : []),
-      ],
-    },
-    select: {
-      id: true,
-      costs: {
-        where: { effectiveFrom: { lte: orderedAt } },
-        orderBy: { effectiveFrom: 'desc' },
-        take: 1,
-        select: { unitCost: true },
-      },
-    },
-  });
+  const skuCandidates = [item.externalSku, item.externalSkuId].filter(
+    (value, index, list): value is string => Boolean(value) && list.indexOf(value) === index
+  );
+  const product =
+    (item.externalProductId && skuCandidates.length
+      ? await prisma.marketplaceProduct.findFirst({
+          where: {
+            connectionId: connection.id,
+            externalProductId: item.externalProductId,
+            externalSku: { in: skuCandidates },
+          },
+          select: {
+            id: true,
+            costs: {
+              where: { effectiveFrom: { lte: orderedAt } },
+              orderBy: { effectiveFrom: 'desc' },
+              take: 1,
+              select: { unitCost: true },
+            },
+          },
+        })
+      : null)
+    ?? (skuCandidates.length
+      ? await prisma.marketplaceProduct.findFirst({
+          where: {
+            connectionId: connection.id,
+            externalSku: { in: skuCandidates },
+          },
+          select: {
+            id: true,
+            costs: {
+              where: { effectiveFrom: { lte: orderedAt } },
+              orderBy: { effectiveFrom: 'desc' },
+              take: 1,
+              select: { unitCost: true },
+            },
+          },
+        })
+      : null)
+    ?? (item.externalProductId
+      ? await (async () => {
+          const matches = await prisma.marketplaceProduct.findMany({
+            where: {
+              connectionId: connection.id,
+              externalProductId: item.externalProductId,
+            },
+            take: 2,
+            select: {
+              id: true,
+              costs: {
+                where: { effectiveFrom: { lte: orderedAt } },
+                orderBy: { effectiveFrom: 'desc' },
+                take: 1,
+                select: { unitCost: true },
+              },
+            },
+          });
+          return matches.length === 1 ? matches[0] : null;
+        })()
+      : null);
+
   return {
     marketplaceProductId: product?.id,
     unitCost: product?.costs[0]?.unitCost ?? null,
@@ -523,6 +582,27 @@ export async function syncMarketplaceConnection(input: {
         (cursor) => provider.listProducts({ credentials, cursor }),
         (item) => upsertProduct(connection, item)
       );
+      // Relink existing order lines to refreshed SKU catalog for correct HPP.
+      const catalog = await prisma.marketplaceProduct.findMany({
+        where: { connectionId: connection.id },
+        select: { id: true, externalSku: true, externalProductId: true },
+      });
+      for (const product of catalog) {
+        await prisma.marketplaceOrderItem.updateMany({
+          where: {
+            companyId: connection.companyId,
+            order: { connectionId: connection.id },
+            OR: [
+              { externalSku: product.externalSku },
+              {
+                externalProductId: product.externalProductId,
+                externalSku: product.externalSku,
+              },
+            ],
+          },
+          data: { marketplaceProductId: product.id },
+        });
+      }
     } else if (input.resource === 'FINANCE') {
       try {
         result = { ...emptyCounters(), hasMore: false };
