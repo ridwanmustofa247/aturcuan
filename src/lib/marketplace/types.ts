@@ -48,6 +48,7 @@ export type NormalizedOrder = {
   platformDiscount: string;
   sellerShippingCost: string;
   reimbursement: string;
+  isCod?: boolean;
   buyerAlias?: string;
   sourceUpdatedAt?: Date;
   rawPayload: unknown;

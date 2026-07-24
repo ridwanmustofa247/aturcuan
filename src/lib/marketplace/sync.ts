@@ -5,6 +5,7 @@ import { calculateProfit } from '@/lib/marketplace/analytics/calculations';
 import { connectionCredentials } from '@/lib/marketplace/connections';
 import { encryptMarketplaceSecret, sha256 } from '@/lib/marketplace/crypto';
 import { marketplaceProvider } from '@/lib/marketplace/providers';
+import { compactMarketplaceThumbnailUrl } from '@/lib/marketplace/thumbnail';
 import type {
   MarketplaceCredentials,
   MarketplaceSyncResource,
@@ -22,7 +23,7 @@ const MAX_DATE_CHUNKS_PER_RUN = 3;
 const MAX_FINANCE_CHUNKS_PER_RUN = 1;
 
 type Counters = { fetched: number; created: number; updated: number };
-type SyncResult = Counters & { hasMore: boolean; warning?: string };
+type SyncResult = Counters & { hasMore: boolean; warning?: string; nextFrom?: string };
 
 function emptyCounters(): Counters {
   return { fetched: 0, created: 0, updated: 0 };
@@ -61,6 +62,7 @@ async function usableCredentials(connection: MarketplaceConnection) {
 }
 
 async function upsertProduct(connection: MarketplaceConnection, product: NormalizedProduct) {
+  const thumbnailUrl = compactMarketplaceThumbnailUrl(product.thumbnailUrl) ?? null;
   const key = {
     connectionId: connection.id,
     externalProductId: product.externalProductId,
@@ -87,7 +89,7 @@ async function upsertProduct(connection: MarketplaceConnection, product: Normali
         data: {
           externalSku: product.externalSku,
           name: product.name,
-          thumbnailUrl: product.thumbnailUrl,
+          thumbnailUrl,
           status: product.status,
         },
       });
@@ -100,11 +102,15 @@ async function upsertProduct(connection: MarketplaceConnection, product: Normali
     create: {
       companyId: connection.companyId,
       connectionId: connection.id,
-      ...product,
+      externalProductId: product.externalProductId,
+      externalSku: product.externalSku,
+      name: product.name,
+      thumbnailUrl,
+      status: product.status,
     },
     update: {
       name: product.name,
-      thumbnailUrl: product.thumbnailUrl,
+      thumbnailUrl,
       status: product.status,
     },
   });
@@ -213,6 +219,7 @@ async function upsertOrder(connection: MarketplaceConnection, order: NormalizedO
         paidAt: order.paidAt,
         completedAt: order.completedAt,
         buyerAlias: order.buyerAlias,
+        isCod: Boolean(order.isCod),
         sourceUpdatedAt: order.sourceUpdatedAt,
         rawPayloadHash: sha256(JSON.stringify(order.rawPayload)),
       },
@@ -223,6 +230,7 @@ async function upsertOrder(connection: MarketplaceConnection, order: NormalizedO
         paidAt: order.paidAt,
         completedAt: order.completedAt,
         buyerAlias: order.buyerAlias,
+        isCod: Boolean(order.isCod),
         sourceUpdatedAt: order.sourceUpdatedAt,
         rawPayloadHash: sha256(JSON.stringify(order.rawPayload)),
       },
@@ -575,7 +583,12 @@ export async function syncMarketplaceConnection(input: {
           chunkStart = chunkEnd;
           chunks += 1;
         }
-        result.hasMore = result.hasMore || chunkStart < to;
+        if (chunkStart < to) {
+          result.hasMore = true;
+          result.nextFrom = chunkStart.toISOString();
+        } else {
+          result.hasMore = result.hasMore || false;
+        }
       }
     } else if (input.resource === 'PRODUCTS') {
       result = await syncPages(
@@ -635,7 +648,12 @@ export async function syncMarketplaceConnection(input: {
           chunkStart = chunkEnd;
           chunks += 1;
         }
-        result.hasMore = result.hasMore || chunkStart < to;
+        if (chunkStart < to) {
+          result.hasMore = true;
+          result.nextFrom = chunkStart.toISOString();
+        } else {
+          result.hasMore = result.hasMore || false;
+        }
       } catch (financeError) {
         const warning =
           financeError instanceof Error

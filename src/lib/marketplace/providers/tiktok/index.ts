@@ -16,6 +16,7 @@ import {
   signTikTokShopWebhook,
   signTikTokShopWebhookRaw,
 } from './signing';
+import { extractMarketplaceThumbnail } from '@/lib/marketplace/thumbnail';
 
 type JsonObject = Record<string, unknown>;
 const object = (value: unknown): JsonObject =>
@@ -24,31 +25,13 @@ const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 const text = (value: unknown, fallback = '') =>
   typeof value === 'string' || typeof value === 'number' ? String(value) : fallback;
 const amount = (value: unknown) => text(value, '0');
-const imageUrl = (value: unknown): string | undefined => {
-  if (typeof value === 'string') {
-    if (!value) return undefined;
-    if (value.startsWith('http://') || value.startsWith('https://')) return value;
-    return undefined;
-  }
-  if (Array.isArray(value)) {
-    for (const entry of value) {
-      const url = imageUrl(entry);
-      if (url) return url;
-    }
-    return undefined;
-  }
-  if (!value || typeof value !== 'object') return undefined;
-  const image = object(value);
-  return imageUrl(
-    image.url_list
-      ?? image.urls
-      ?? image.url
-      ?? image.thumb_url
-      ?? image.thumb_urls
-      ?? image.image_url
-      ?? image.image_url_list
-  );
+const isTruthy = (value: unknown) =>
+  value === true || value === 1 || value === '1' || value === 'true' || value === 'TRUE';
+const looksLikeCod = (value: unknown) => {
+  const label = text(value).trim().toUpperCase();
+  return label === 'COD' || label.includes('CASH ON DELIVERY') || label.includes('BAYAR DI TEMPAT');
 };
+const imageUrl = (value: unknown): string | undefined => extractMarketplaceThumbnail(value);
 const dateFromValue = (value: unknown) => {
   if (!value) return undefined;
   const numeric = Number(value);
@@ -187,13 +170,67 @@ export function normalizeTikTokShopOrder(value: unknown): NormalizedOrder {
     platformDiscount: amount(payment.platform_discount),
     sellerShippingCost: amount(payment.seller_shipping_fee),
     reimbursement: amount(payment.shipping_fee_cofunded_discount),
+    isCod:
+      isTruthy(row.is_cod) ||
+      looksLikeCod(row.payment_method_name) ||
+      looksLikeCod(payment.payment_method_name),
     buyerAlias: text(object(row.recipient_address).name) || undefined,
     sourceUpdatedAt: dateFromValue(row.update_time),
     rawPayload: row,
     items,
-    fees: [],
+    fees: extractPaymentFees(payment),
     refunds: [],
   };
+}
+
+function extractPaymentFees(payment: JsonObject): NormalizedOrder['fees'] {
+  const candidates: Array<{ type: string; label: string; key: string }> = [
+    { type: 'COMMISSION', label: 'Komisi TikTok Shop', key: 'platform_commission' },
+    { type: 'TRANSACTION', label: 'Biaya transaksi', key: 'transaction_fee' },
+    { type: 'SERVICE', label: 'Biaya layanan', key: 'service_fee' },
+    { type: 'AFFILIATE', label: 'Komisi afiliasi', key: 'affiliate_commission' },
+    { type: 'AFFILIATE', label: 'Komisi afiliasi', key: 'affiliate_commission_amount' },
+  ];
+  const fees: NormalizedOrder['fees'] = [];
+  for (const candidate of candidates) {
+    const value = Number(payment[candidate.key] ?? 0);
+    if (!Number.isFinite(value) || value === 0) continue;
+    fees.push({
+      externalId: candidate.key,
+      type: candidate.type,
+      label: candidate.label,
+      amount: String(Math.abs(value)),
+    });
+  }
+  return fees;
+}
+
+function feesFromStatementTransactions(data: JsonObject): NormalizedOrder['fees'] {
+  const fees: NormalizedOrder['fees'] = [];
+  const pushFee = (type: string, label: string, value: unknown, externalId: string) => {
+    const amountValue = Number(value ?? 0);
+    if (!Number.isFinite(amountValue) || amountValue === 0) return;
+    fees.push({
+      externalId,
+      type,
+      label,
+      amount: String(Math.abs(amountValue)),
+    });
+  };
+
+  for (const entry of list(data.sku_transactions ?? data.transactions ?? data.statement_transactions)) {
+    const row = object(entry);
+    const breakdown = object(object(row.fee_tax_breakdown).fee);
+    pushFee('COMMISSION', 'Komisi TikTok Shop', breakdown.platform_commission_amount ?? row.platform_commission_amount, text(row.id, 'commission'));
+    pushFee('TRANSACTION', 'Biaya transaksi', breakdown.transaction_fee_amount ?? row.transaction_fee_amount, `${text(row.id)}-trx`);
+    pushFee('AFFILIATE', 'Komisi afiliasi', breakdown.affiliate_commission_amount ?? row.affiliate_commission_amount, `${text(row.id)}-aff`);
+    pushFee('SERVICE', 'Biaya layanan', breakdown.referral_fee_amount ?? row.fee_amount, `${text(row.id)}-fee`);
+  }
+
+  if (fees.length === 0) {
+    pushFee('SETTLEMENT', 'Biaya marketplace', data.fee_amount ?? data.total_fee_amount, 'order-fee');
+  }
+  return fees;
 }
 
 function normalizeProduct(value: unknown): NormalizedProduct[] {
@@ -324,8 +361,36 @@ export const tiktokShopProvider: MarketplaceProvider = {
         ...(orderIds?.length ? { order_ids: orderIds } : {}),
       }
     );
+    const orders = list(data.orders).map(normalizeTikTokShopOrder);
+    // Enrich settled/completed orders with Finance statement transactions when scope allows.
+    for (const order of orders) {
+      if (order.fees.length > 0) continue;
+      const status = order.status.toUpperCase();
+      if (
+        status.includes('AWAITING')
+        || status.includes('UNPAID')
+        || status.includes('ON_HOLD')
+        || status.includes('CANCEL')
+      ) {
+        continue;
+      }
+      try {
+        const statement = await requestJson(
+          `/finance/202309/orders/${order.externalOrderId}/statement_transactions`,
+          credentials,
+          {},
+          'GET',
+          undefined,
+          { attempts: 1, timeoutMs: 6_000 }
+        );
+        const fees = feesFromStatementTransactions(statement);
+        if (fees.length > 0) order.fees = fees;
+      } catch {
+        // Finance scope may be missing; keep order without fees.
+      }
+    }
     return {
-      items: list(data.orders).map(normalizeTikTokShopOrder),
+      items: orders,
       nextCursor: text(data.next_page_token) || undefined,
     };
   },

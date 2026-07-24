@@ -71,14 +71,10 @@ export function connectionCredentials(connection: Pick<MarketplaceConnection, 'c
 }
 
 export async function revokeMarketplaceConnection(companyId: string, id: string) {
-  const result = await prisma.marketplaceConnection.updateMany({
+  // Hard-delete so orders, products, settlements, ads, and sync logs cascade away.
+  // Soft REVOKED left stale marketplace data visible in ringkasan/pesanan.
+  const result = await prisma.marketplaceConnection.deleteMany({
     where: { id, companyId },
-    data: {
-      status: 'REVOKED',
-      credentialsEncrypted: encryptMarketplaceSecret({ revoked: true }),
-      accessTokenExpiresAt: null,
-      refreshTokenExpiresAt: null,
-    },
   });
   return result.count === 1;
 }

@@ -22,6 +22,8 @@ export async function POST(request: Request) {
   const body = (await request.json().catch(() => null)) as {
     connectionId?: string;
     resource?: string;
+    from?: string;
+    to?: string;
   } | null;
   if (!body?.connectionId) {
     return NextResponse.json({ error: 'connectionId wajib diisi' }, { status: 400 });
@@ -34,6 +36,24 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Resource sinkronisasi tidak valid' }, { status: 400 });
   }
 
+  const from = body.from ? new Date(body.from) : undefined;
+  const to = body.to ? new Date(body.to) : undefined;
+  if (from && Number.isNaN(from.getTime())) {
+    return NextResponse.json({ error: 'Tanggal mulai tidak valid' }, { status: 400 });
+  }
+  if (to && Number.isNaN(to.getTime())) {
+    return NextResponse.json({ error: 'Tanggal akhir tidak valid' }, { status: 400 });
+  }
+  if (from && to && from > to) {
+    return NextResponse.json({ error: 'Rentang tanggal tidak valid' }, { status: 400 });
+  }
+  if (from && to) {
+    const maxMs = 366 * 24 * 60 * 60 * 1000;
+    if (to.getTime() - from.getTime() > maxMs) {
+      return NextResponse.json({ error: 'Rentang sinkronisasi maksimal 366 hari' }, { status: 400 });
+    }
+  }
+
   try {
     const results = [];
     for (const resource of resources) {
@@ -44,6 +64,8 @@ export async function POST(request: Request) {
           connectionId: body.connectionId,
           resource,
           trigger: 'MANUAL',
+          from,
+          to,
         })),
       });
     }

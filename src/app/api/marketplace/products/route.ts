@@ -4,6 +4,7 @@ import { requireMarketplacePreviewAccess } from '@/lib/marketplace/access';
 import { prisma } from '@/lib/prisma';
 import { recalculateMarketplaceProductCosts } from '@/lib/marketplace/analytics/recalculate';
 import { parseMarketplacePlatform } from '@/lib/marketplace/providers';
+import { compactMarketplaceThumbnailUrl } from '@/lib/marketplace/thumbnail';
 
 export const maxDuration = 120;
 
@@ -32,6 +33,7 @@ export async function GET(request: Request) {
   return NextResponse.json({
     products: products.map((product) => ({
       ...product,
+      thumbnailUrl: compactMarketplaceThumbnailUrl(product.thumbnailUrl) ?? null,
       currentCost: product.costs[0] ? Number(product.costs[0].unitCost) : null,
       costEffectiveFrom: product.costs[0]?.effectiveFrom ?? null,
       costs: undefined,
@@ -82,21 +84,30 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: 'Tanggal efektif tidak valid' }, { status: 400 });
     }
     effectiveFrom.setUTCHours(0, 0, 0, 0);
-    await prisma.marketplaceProductCost.upsert({
-      where: {
-        marketplaceProductId_effectiveFrom: {
+    if (body.unitCost === 0) {
+      await prisma.marketplaceProductCost.deleteMany({
+        where: {
           marketplaceProductId: marketplaceProduct.id,
           effectiveFrom,
         },
-      },
-      create: {
-        companyId: authResult.auth.companyId,
-        marketplaceProductId: marketplaceProduct.id,
-        unitCost: new Prisma.Decimal(body.unitCost),
-        effectiveFrom,
-      },
-      update: { unitCost: new Prisma.Decimal(body.unitCost) },
-    });
+      });
+    } else {
+      await prisma.marketplaceProductCost.upsert({
+        where: {
+          marketplaceProductId_effectiveFrom: {
+            marketplaceProductId: marketplaceProduct.id,
+            effectiveFrom,
+          },
+        },
+        create: {
+          companyId: authResult.auth.companyId,
+          marketplaceProductId: marketplaceProduct.id,
+          unitCost: new Prisma.Decimal(body.unitCost),
+          effectiveFrom,
+        },
+        update: { unitCost: new Prisma.Decimal(body.unitCost) },
+      });
+    }
   }
 
   // Apply HPP to matching order lines immediately so Pesanan updates without re-sync.

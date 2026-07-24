@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import {
   BarChart3,
+  ChevronDown,
+  ChevronRight,
   Download,
   Link2,
   Package,
@@ -23,6 +25,10 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import SyncDateRangePicker, {
+  defaultSyncDateRange,
+  type SyncDateRange,
+} from '@/components/marketplace/SyncDateRangePicker';
 import { formatCurrency } from '@/lib/utils';
 
 type Tab = 'overview' | 'orders' | 'products' | 'ads' | 'integrations';
@@ -83,6 +89,9 @@ type Order = {
   orderNumber: string | null;
   status: string;
   orderedAt: string;
+  isCod: boolean;
+  isSettled: boolean;
+  settledAt: string | null;
   grossSales: number;
   netRevenue: number;
   costOfGoods: number;
@@ -98,7 +107,9 @@ type Order = {
 type MarketplaceProduct = {
   id: string;
   name: string;
+  externalProductId: string;
   externalSku: string;
+  connectionId: string;
   thumbnailUrl: string | null;
   currentCost: number | null;
   costEffectiveFrom: string | null;
@@ -150,6 +161,57 @@ const statusLabel = (status: string) => {
   }
 };
 
+const ORDER_STATUS_LABELS: Record<string, string> = {
+  UNPAID: 'Belum Dibayar',
+  ON_HOLD: 'Ditahan',
+  AWAITING_PAYMENT: 'Menunggu Pembayaran',
+  PAID: 'Sudah Dibayar',
+  AWAITING_SHIPMENT: 'Siap Dikirim',
+  AWAITING_COLLECTION: 'Menunggu Kurir',
+  READY_TO_SHIP: 'Siap Dikirim',
+  PROCESSED: 'Diproses',
+  RETRY_SHIP: 'Kirim Ulang',
+  PARTIALLY_SHIPPING: 'Dikirim Sebagian',
+  SHIPPED: 'Dikirim',
+  IN_TRANSIT: 'Dalam Pengiriman',
+  TO_CONFIRM_RECEIVE: 'Menunggu Konfirmasi Terima',
+  DELIVERED: 'Terkirim',
+  COMPLETED: 'Selesai',
+  IN_CANCEL: 'Proses Pembatalan',
+  CANCELLED: 'Dibatalkan',
+  TO_RETURN: 'Pengembalian',
+  RETURNED: 'Dikembalikan',
+  INVOICE_PENDING: 'Menunggu Faktur',
+  UNKNOWN: 'Tidak Diketahui',
+};
+
+const orderStatusLabel = (order: Order) => {
+  const status = order.status.toUpperCase();
+  const base = ORDER_STATUS_LABELS[status];
+  if (status === 'DELIVERED') {
+    return order.isSettled ? 'Terkirim - Sudah Cair' : 'Terkirim - Belum Cair';
+  }
+  return base ?? order.status.replace(/_/g, ' ').toLowerCase();
+};
+
+const orderStatusClass = (order: Order) => {
+  const status = order.status.toUpperCase();
+  if (status === 'DELIVERED') return order.isSettled ? 'emerald' : 'amber';
+  return statusClass(status);
+};
+
+const productBaseName = (name: string) => {
+  const separator = name.lastIndexOf(' - ');
+  return separator > 0 ? name.slice(0, separator) : name;
+};
+
+const productVariantLabel = (product: MarketplaceProduct, baseName: string) => {
+  if (product.name.startsWith(`${baseName} - `)) {
+    return product.name.slice(baseName.length + 3);
+  }
+  return product.externalSku;
+};
+
 export default function MarketplacePage() {
   const { data: session, status: sessionStatus } = useSession();
   const user = session?.user as { isSuperAdmin?: boolean } | undefined;
@@ -157,11 +219,13 @@ export default function MarketplacePage() {
   const [tab, setTab] = useState<Tab>('overview');
   const [selectedPlatform, setSelectedPlatform] = useState<Platform>('TIKTOK_SHOP');
   const [period, setPeriod] = useState(new Date().toISOString().slice(0, 7));
+  const [syncRange, setSyncRange] = useState<SyncDateRange>(() => defaultSyncDateRange());
   const [connections, setConnections] = useState<Connection[]>([]);
   const [overview, setOverview] = useState<Overview | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
   const [products, setProducts] = useState<MarketplaceProduct[]>([]);
   const [costDrafts, setCostDrafts] = useState<Record<string, string>>({});
+  const [collapsedProductGroups, setCollapsedProductGroups] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [syncProgress, setSyncProgress] = useState<string | null>(null);
@@ -221,6 +285,41 @@ export default function MarketplacePage() {
     }
   }, [enabled, range, selectedPlatform]);
 
+  const productGroups = useMemo(() => {
+    const groups = new Map<string, {
+      key: string;
+      title: string;
+      thumbnailUrl: string | null;
+      connection: MarketplaceProduct['connection'];
+      variants: MarketplaceProduct[];
+    }>();
+    for (const product of products) {
+      const key = `${product.connectionId}:${product.externalProductId || product.id}`;
+      const title = productBaseName(product.name);
+      const current = groups.get(key);
+      if (current) {
+        current.variants.push(product);
+        if (!current.thumbnailUrl && product.thumbnailUrl) {
+          current.thumbnailUrl = product.thumbnailUrl;
+        }
+      } else {
+        groups.set(key, {
+          key,
+          title,
+          thumbnailUrl: product.thumbnailUrl,
+          connection: product.connection,
+          variants: [product],
+        });
+      }
+    }
+    return [...groups.values()].map((group) => ({
+      ...group,
+      variants: [...group.variants].sort((left, right) =>
+        left.externalSku.localeCompare(right.externalSku, 'id')
+      ),
+    }));
+  }, [products]);
+
   useEffect(() => {
     // Data loading is intentionally tied to the selected accounting period.
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -239,7 +338,7 @@ export default function MarketplacePage() {
     }
   }, [connections, selectedPlatform]);
 
-  const syncConnection = async (connectionId: string) => {
+  const syncConnection = async (connectionId: string, range = syncRange) => {
     setBusy(`sync-${connectionId}`);
     setError(null);
     setSyncProgress(null);
@@ -251,11 +350,16 @@ export default function MarketplacePage() {
     ] as const;
     const failures: string[] = [];
     const warnings: string[] = [];
+    const rangePayload = {
+      from: range.from.toISOString(),
+      to: range.to.toISOString(),
+    };
     try {
       for (const resource of resources) {
         let guard = 0;
         let hasMore = true;
-        while (hasMore && guard < 20) {
+        let fromCursor = rangePayload.from;
+        while (hasMore && guard < 60) {
           setSyncProgress(
             `Menyinkronkan ${resource.label}${guard > 0 ? ` (lanjutan ${guard + 1})` : ''}…`
           );
@@ -267,7 +371,13 @@ export default function MarketplacePage() {
             response = await fetch('/api/marketplace/sync', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ connectionId, resource: resource.key }),
+              body: JSON.stringify({
+                connectionId,
+                resource: resource.key,
+                ...(resource.key === 'PRODUCTS'
+                  ? {}
+                  : { from: fromCursor, to: rangePayload.to }),
+              }),
               signal: controller.signal,
             });
           } catch (fetchError) {
@@ -302,6 +412,9 @@ export default function MarketplacePage() {
             warnings.push(`${resource.label}: ${result.warning}`);
             break;
           }
+          if (typeof result?.nextFrom === 'string' && result.nextFrom) {
+            fromCursor = result.nextFrom;
+          }
           hasMore = Boolean(result?.hasMore);
           guard += 1;
         }
@@ -320,8 +433,25 @@ export default function MarketplacePage() {
     }
   };
 
+  const syncSelectedPlatform = async () => {
+    const targets = connections.filter((connection) => connection.platform === selectedPlatform);
+    if (!targets.length) {
+      setError(`Belum ada koneksi ${platformLabel(selectedPlatform)} yang aktif.`);
+      return;
+    }
+    for (const connection of targets) {
+      await syncConnection(connection.id, syncRange);
+    }
+  };
+
   const disconnect = async (connection: Connection) => {
-    if (!window.confirm(`Putuskan koneksi ${connection.shopName}?`)) return;
+    if (
+      !window.confirm(
+        `Putuskan ${connection.shopName}? Semua pesanan, produk, iklan, dan ringkasan dari toko ini akan dihapus.`
+      )
+    ) {
+      return;
+    }
     setBusy(`disconnect-${connection.id}`);
     const response = await fetch(`/api/marketplace/connections/${connection.id}`, {
       method: 'DELETE',
@@ -400,6 +530,7 @@ export default function MarketplacePage() {
       period,
       orders: orders.map((order) => ({
         ...order,
+        status: orderStatusLabel(order),
         platform: platformLabel(order.connection.platform),
         shopName: order.connection.shopName,
       })),
@@ -470,6 +601,21 @@ export default function MarketplacePage() {
                 {platformLabel(platform)}
               </button>
             ))}
+          </div>
+          <div className="marketplace-sync-controls">
+            <SyncDateRangePicker
+              value={syncRange}
+              onChange={setSyncRange}
+              disabled={Boolean(busy?.startsWith('sync-'))}
+            />
+            <button
+              className="btn btn-primary"
+              onClick={() => void syncSelectedPlatform()}
+              disabled={Boolean(busy?.startsWith('sync-'))}
+            >
+              <RefreshCw size={17} className={busy?.startsWith('sync-') ? 'spin' : ''} />
+              {busy?.startsWith('sync-') ? 'Menyinkronkan…' : 'Sinkronisasi Data'}
+            </button>
           </div>
           <input
             type="month"
@@ -560,7 +706,10 @@ export default function MarketplacePage() {
                 <tbody>{orders.map((order) => (
                   <tr key={order.id}>
                     <td>
-                      <strong>{order.orderNumber || order.id}</strong>
+                      <div className="marketplace-order-id-row">
+                        <strong>{order.orderNumber || order.id}</strong>
+                        {order.isCod ? <span className="badge marketplace-cod-badge">COD</span> : null}
+                      </div>
                       <small>{new Date(order.orderedAt).toLocaleDateString('id-ID')} · {order.items[0]?.name || 'Produk'}</small>
                       <small>{order.connection.shopName}</small>
                     </td>
@@ -571,7 +720,12 @@ export default function MarketplacePage() {
                         </span>
                       ))}
                     </td>
-                    <td><span className={`badge ${statusClass(order.status)}`}>{order.status}</span></td>
+                    <td>
+                      <span className={`badge ${orderStatusClass(order)}`}>{orderStatusLabel(order)}</span>
+                      {order.settledAt ? (
+                        <small>Cair {new Date(order.settledAt).toLocaleDateString('id-ID')}</small>
+                      ) : null}
+                    </td>
                     <td className="currency">{formatCurrency(order.grossSales)}</td>
                     <td className="currency">
                       {formatCurrency(order.marketplaceFee)}
@@ -581,7 +735,11 @@ export default function MarketplacePage() {
                             ? order.fees.map((fee) => `${fee.label}: ${formatCurrency(fee.amount)}`).join(' · ')
                             : 'Biaya settlement'}
                         </small>
-                      ) : <small>Menunggu data settlement</small>}
+                      ) : (
+                        <small>
+                          Menunggu settlement Finance API (aktifkan scope Finance di Partner Center)
+                        </small>
+                      )}
                       {order.sellerDiscount > 0 ? <small>Diskon penjual: {formatCurrency(order.sellerDiscount)}</small> : null}
                       {order.sellerShippingCost > 0 ? <small>Ongkir penjual: {formatCurrency(order.sellerShippingCost)}</small> : null}
                       {order.platformDiscount > 0 ? <small>Diskon platform: {formatCurrency(order.platformDiscount)} (ditanggung platform)</small> : null}
@@ -596,43 +754,97 @@ export default function MarketplacePage() {
         </div>
       ) : tab === 'products' ? (
         <div className="glass-card-static marketplace-table-card">
-          <div className="marketplace-section-heading"><div><h2>Produk & HPP</h2><p>HPP berlaku mulai awal periode dan digunakan sebagai snapshot laba pesanan.</p></div></div>
-          {products.length ? (
-            <div className="marketplace-table-wrap">
-              <table className="data-table">
-                <thead><tr><th>Produk</th><th>SKU</th><th>Toko</th><th>HPP per unit</th><th></th></tr></thead>
-                <tbody>{products.map((product) => (
-                  <tr key={product.id}>
-                    <td>
-                      <div className="marketplace-product-cell">
-                        {product.thumbnailUrl ? (
-                          // Marketplace image hosts vary by region; keep the original provider URL.
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img
-                            className="marketplace-product-thumbnail"
-                            src={product.thumbnailUrl}
-                            alt=""
-                            loading="lazy"
-                            referrerPolicy="no-referrer"
-                          />
-                        ) : (
-                          <span className="marketplace-product-thumbnail marketplace-product-thumbnail-placeholder">
-                            <Package size={20} />
-                          </span>
-                        )}
-                        <span>
-                          <strong>{product.name}</strong>
-                          <small>{product.product ? `Terhubung: ${product.product.name}` : 'Belum dipetakan ke produk internal'}</small>
+          <div className="marketplace-section-heading"><div><h2>Produk & HPP</h2><p>HPP diatur per varian/SKU dan langsung dipakai di pesanan terkait.</p></div></div>
+          {productGroups.length ? (
+            <div className="marketplace-product-groups">
+              {productGroups.map((group) => {
+                const collapsed = Boolean(collapsedProductGroups[group.key]);
+                const multi = group.variants.length > 1;
+                return (
+                  <section key={group.key} className="marketplace-product-group">
+                    <button
+                      type="button"
+                      className="marketplace-product-group-header"
+                      onClick={() => {
+                        if (!multi) return;
+                        setCollapsedProductGroups((current) => ({
+                          ...current,
+                          [group.key]: !current[group.key],
+                        }));
+                      }}
+                      aria-expanded={multi ? !collapsed : undefined}
+                    >
+                      <span className="marketplace-product-group-toggle" aria-hidden={!multi}>
+                        {multi ? (collapsed ? <ChevronRight size={18} /> : <ChevronDown size={18} />) : null}
+                      </span>
+                      {group.thumbnailUrl ? (
+                        // Marketplace image hosts vary by region; keep the original provider URL.
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          className="marketplace-product-thumbnail"
+                          src={group.thumbnailUrl}
+                          alt=""
+                          width={36}
+                          height={36}
+                          loading="lazy"
+                          decoding="async"
+                          referrerPolicy="no-referrer"
+                        />
+                      ) : (
+                        <span className="marketplace-product-thumbnail marketplace-product-thumbnail-placeholder">
+                          <Package size={14} />
                         </span>
+                      )}
+                      <span className="marketplace-product-group-copy">
+                        <strong>{group.title}</strong>
+                        <small>
+                          {platformLabel(group.connection.platform)} · {group.connection.shopName}
+                          {multi ? ` · ${group.variants.length} varian` : ''}
+                        </small>
+                      </span>
+                    </button>
+                    {!collapsed ? (
+                      <div className="marketplace-product-variants">
+                        {group.variants.map((product) => (
+                          <div key={product.id} className="marketplace-product-variant-row">
+                            <div className="marketplace-product-variant-meta">
+                              <strong>{productVariantLabel(product, group.title)}</strong>
+                              <small>SKU: {product.externalSku}</small>
+                              <small>
+                                {product.product
+                                  ? `Terhubung: ${product.product.name}`
+                                  : 'Belum dipetakan ke produk internal'}
+                              </small>
+                            </div>
+                            <label className="marketplace-product-variant-cost">
+                              <span>HPP per unit</span>
+                              <input
+                                className="form-input marketplace-cost-input"
+                                inputMode="numeric"
+                                value={costDrafts[product.id] ?? ''}
+                                onChange={(event) =>
+                                  setCostDrafts((current) => ({
+                                    ...current,
+                                    [product.id]: event.target.value,
+                                  }))
+                                }
+                                placeholder="0"
+                              />
+                            </label>
+                            <button
+                              className="btn btn-secondary btn-sm"
+                              onClick={() => saveCost(product)}
+                              disabled={busy === `cost-${product.id}`}
+                            >
+                              {busy === `cost-${product.id}` ? 'Menyimpan…' : 'Simpan'}
+                            </button>
+                          </div>
+                        ))}
                       </div>
-                    </td>
-                    <td>{product.externalSku}</td>
-                    <td>{platformLabel(product.connection.platform)}<small>{product.connection.shopName}</small></td>
-                    <td><input className="form-input marketplace-cost-input" inputMode="numeric" value={costDrafts[product.id] ?? ''} onChange={(event) => setCostDrafts((current) => ({ ...current, [product.id]: event.target.value }))} placeholder="0" /></td>
-                    <td><button className="btn btn-secondary btn-sm" onClick={() => saveCost(product)} disabled={busy === `cost-${product.id}`}>{busy === `cost-${product.id}` ? 'Menyimpan…' : 'Simpan'}</button></td>
-                  </tr>
-                ))}</tbody>
-              </table>
+                    ) : null}
+                  </section>
+                );
+              })}
             </div>
           ) : <EmptyState title="Belum ada produk" copy="Sinkronkan katalog toko untuk mengatur HPP setiap SKU." />}
         </div>
@@ -669,13 +881,13 @@ export default function MarketplacePage() {
               </div>
               <span className={`badge ${statusClass(connection.status)}`}>{statusLabel(connection.status)}</span>
               <div className="marketplace-connection-actions">
-                <button className="btn btn-primary btn-sm" onClick={() => syncConnection(connection.id)} disabled={busy === `sync-${connection.id}`}><RefreshCw size={15} className={busy === `sync-${connection.id}` ? 'spin' : ''} /> {busy === `sync-${connection.id}` ? (syncProgress?.replace('Menyinkronkan ', 'Sinkron ') ?? 'Sinkron…') : 'Sinkronkan'}</button>
+                <button className="btn btn-primary btn-sm" onClick={() => void syncConnection(connection.id)} disabled={Boolean(busy?.startsWith('sync-'))}><RefreshCw size={15} className={busy === `sync-${connection.id}` ? 'spin' : ''} /> {busy === `sync-${connection.id}` ? (syncProgress?.replace('Menyinkronkan ', 'Sinkron ') ?? 'Sinkron…') : 'Sinkronkan'}</button>
                 <button className="btn btn-ghost btn-sm" onClick={() => disconnect(connection)} disabled={busy === `disconnect-${connection.id}`}><Unlink size={15} /> Putuskan</button>
               </div>
             </div>
           ))}
           <ConnectCard platform="shopee" title="Shopee Seller Center" copy="Pesanan, escrow, produk, dan Shopee Ads." />
-          <ConnectCard platform="tiktok_shop" title="TikTok Shop" copy="Pesanan, finance, produk, dan Shop Ads." />
+          <ConnectCard platform="tiktok_shop" title="TikTok Shop" copy="Pesanan, finance/settlement, produk, dan Shop Ads. Aktifkan scope Product, Order, dan Finance di Partner Center." />
         </div>
       )}
     </div>

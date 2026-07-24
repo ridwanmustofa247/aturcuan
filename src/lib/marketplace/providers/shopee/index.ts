@@ -12,6 +12,7 @@ import type {
 import { expectMarketplaceJson, marketplaceFetch } from '@/lib/marketplace/http';
 import { safeHexEqual } from '@/lib/marketplace/crypto';
 import { signShopeeRequest, signShopeeWebhook } from './signing';
+import { extractMarketplaceThumbnail } from '@/lib/marketplace/thumbnail';
 
 type JsonObject = Record<string, unknown>;
 
@@ -21,30 +22,13 @@ const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 const text = (value: unknown, fallback = '') =>
   typeof value === 'string' || typeof value === 'number' ? String(value) : fallback;
 const amount = (value: unknown) => text(value, '0');
-const imageUrl = (value: unknown): string | undefined => {
-  if (typeof value === 'string') {
-    if (!value) return undefined;
-    if (value.startsWith('http://') || value.startsWith('https://')) return value;
-    return undefined;
-  }
-  if (Array.isArray(value)) {
-    for (const entry of value) {
-      const url = imageUrl(entry);
-      if (url) return url;
-    }
-    return undefined;
-  }
-  if (!value || typeof value !== 'object') return undefined;
-  const image = object(value);
-  return imageUrl(
-    image.image_url_list
-      ?? image.image_url
-      ?? image.url_list
-      ?? image.urls
-      ?? image.url
-      ?? image.thumb_url
-  );
+const isTruthy = (value: unknown) =>
+  value === true || value === 1 || value === '1' || value === 'true' || value === 'TRUE';
+const looksLikeCod = (value: unknown) => {
+  const label = text(value).trim().toUpperCase();
+  return label === 'COD' || label.includes('CASH ON DELIVERY') || label.includes('BAYAR DI TEMPAT');
 };
+const imageUrl = (value: unknown): string | undefined => extractMarketplaceThumbnail(value);
 const dateFromSeconds = (value: unknown) => {
   const seconds = Number(value);
   return Number.isFinite(seconds) && seconds > 0 ? new Date(seconds * 1000) : undefined;
@@ -148,6 +132,7 @@ export function normalizeShopeeOrder(value: unknown): NormalizedOrder {
     platformDiscount: amount(row.shopee_discount),
     sellerShippingCost: amount(row.actual_shipping_fee_confirmed ? row.actual_shipping_fee : 0),
     reimbursement: amount(row.shipping_reimbursement),
+    isCod: isTruthy(row.cod) || looksLikeCod(row.payment_method),
     buyerAlias: text(row.buyer_username ?? row.buyer_user_id) || undefined,
     sourceUpdatedAt: dateFromSeconds(row.update_time),
     rawPayload: row,

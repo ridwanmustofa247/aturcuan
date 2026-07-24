@@ -59,12 +59,26 @@ describe('Shopee provider contract', () => {
       }],
     });
     expect(order.externalOrderId).toBe('SHP-1');
+    expect(order.isCod).toBe(false);
     expect(order.items[0]).toMatchObject({
       externalSku: 'KAOS-M',
       quantity: '2',
       sellerDiscount: '20000',
       lineTotal: '180000',
     });
+  });
+
+  it('menandai pesanan Shopee COD dari field cod', () => {
+    expect(
+      normalizeShopeeOrder({
+        order_sn: 'SHP-COD',
+        order_status: 'READY_TO_SHIP',
+        currency: 'IDR',
+        create_time: 1700000000,
+        cod: true,
+        item_list: [],
+      }).isCod
+    ).toBe(true);
   });
 
   it('menormalisasi escrow Shopee sebagai sumber rekonsiliasi biaya', () => {
@@ -248,9 +262,23 @@ describe('TikTok Shop provider contract', () => {
     });
     expect(order.externalOrderId).toBe('TTS-1');
     expect(order.sellerDiscount).toBe('1000');
+    expect(order.isCod).toBe(false);
     expect(order.items[0]).toMatchObject({
       externalSku: 'SKU-1',
       lineTotal: '49000',
     });
+  });
+
+  it('menandai pesanan TikTok COD dari is_cod', () => {
+    expect(
+      normalizeTikTokShopOrder({
+        id: 'TTS-COD',
+        status: 'AWAITING_SHIPMENT',
+        create_time: 1700000000,
+        is_cod: true,
+        payment: { currency: 'IDR' },
+        line_items: [],
+      }).isCod
+    ).toBe(true);
   });
 });

@@ -540,6 +540,7 @@ model MarketplaceOrder {
   netRevenue         Decimal                @default(0) @db.Decimal(19, 2)
   costOfGoods        Decimal                @default(0) @db.Decimal(19, 2)
   profitBeforeAds    Decimal                @default(0) @db.Decimal(19, 2)
+  isCod              Boolean                @default(false)
   buyerAlias         String?
   rawPayloadHash     String?
   sourceUpdatedAt    DateTime?
