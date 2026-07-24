@@ -19,6 +19,7 @@ const BACKFILL_DAYS = 90;
 /** Keep each HTTP sync under Cloudflare/proxy timeouts (~100s). */
 const DATE_CHUNK_DAYS = 7;
 const MAX_DATE_CHUNKS_PER_RUN = 3;
+const MAX_FINANCE_CHUNKS_PER_RUN = 1;
 
 type Counters = { fetched: number; created: number; updated: number };
 type SyncResult = Counters & { hasMore: boolean };
@@ -524,7 +525,7 @@ export async function syncMarketplaceConnection(input: {
       result = { ...emptyCounters(), hasMore: false };
       let chunkStart = financeFrom;
       let chunks = 0;
-      while (chunkStart < to && chunks < MAX_DATE_CHUNKS_PER_RUN) {
+      while (chunkStart < to && chunks < MAX_FINANCE_CHUNKS_PER_RUN) {
         const chunkEnd = new Date(
           Math.min(to.getTime(), addDays(chunkStart, DATE_CHUNK_DAYS).getTime())
         );

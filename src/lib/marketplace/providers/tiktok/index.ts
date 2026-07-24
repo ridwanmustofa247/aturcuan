@@ -57,7 +57,8 @@ async function requestJson(
   credentials: MarketplaceCredentials,
   query: Record<string, string | number | undefined> = {},
   method: 'GET' | 'POST' = 'GET',
-  body?: JsonObject
+  body?: JsonObject,
+  attempts?: number
 ) {
   const { appKey, appSecret, apiBase } = config();
   const rawBody = body ? JSON.stringify(body) : '';
@@ -73,14 +74,18 @@ async function requestJson(
     if (value !== undefined) params.set(key, String(value));
   }
   params.set('sign', sign);
-  const response = await marketplaceFetch(`${apiBase}${path}?${params}`, {
-    method,
-    headers: {
-      'x-tts-access-token': credentials.accessToken,
-      ...(body ? { 'Content-Type': 'application/json' } : {}),
+  const response = await marketplaceFetch(
+    `${apiBase}${path}?${params}`,
+    {
+      method,
+      headers: {
+        'x-tts-access-token': credentials.accessToken,
+        ...(body ? { 'Content-Type': 'application/json' } : {}),
+      },
+      body: body ? rawBody : undefined,
     },
-    body: body ? rawBody : undefined,
-  });
+    { attempts }
+  );
   const payload = await expectMarketplaceJson<JsonObject>(response);
   if (payload.code && String(payload.code) !== '0') {
     throw new Error(`TikTok Shop API: ${text(payload.message, String(payload.code))}`);
@@ -303,12 +308,19 @@ export const tiktokShopProvider: MarketplaceProvider = {
   },
 
   async listSettlements({ credentials, cursor, from, to }) {
-    const data = await requestJson('/finance/202309/statements', credentials, {
-      page_size: 50,
-      page_token: cursor,
-      statement_time_ge: Math.floor(from.getTime() / 1000),
-      statement_time_lt: Math.floor(to.getTime() / 1000),
-    });
+    const data = await requestJson(
+      '/finance/202309/statements',
+      credentials,
+      {
+        page_size: 50,
+        page_token: cursor,
+        statement_time_ge: Math.floor(from.getTime() / 1000),
+        statement_time_lt: Math.floor(to.getTime() / 1000),
+      },
+      'GET',
+      undefined,
+      1
+    );
     return {
       items: list(data.statements).map(normalizeSettlement),
       nextCursor: text(data.next_page_token) || undefined,
