@@ -805,14 +805,8 @@ export default function MarketplacePage() {
                   // Mirror Seller Center: Total Pendapatan = after seller discount (not product list price).
                   const totalPendapatan = Math.max(0, order.grossSales - order.sellerDiscount);
                   // Mirror Seller Center / FinKami "Total Biaya": marketplace fees + seller shipping.
-                  // Unsettled Finance fees are already TikTok est_* totals (not a shop % guess).
-                  const financeTotalBiaya = order.marketplaceFee + order.sellerShippingCost;
-                  const fallbackTotalBiaya =
-                    order.estimatedMarketplaceFee != null
-                      ? order.estimatedMarketplaceFee + order.sellerShippingCost
-                      : null;
-                  const totalBiaya =
-                    financeTotalBiaya > 0 ? financeTotalBiaya : fallbackTotalBiaya;
+                  // Unsettled values come from TikTok per-order Finance estimates after sync.
+                  const totalBiaya = order.marketplaceFee + order.sellerShippingCost;
                   return (
                   <tr key={order.id}>
                     <td>
@@ -859,9 +853,7 @@ export default function MarketplacePage() {
                     <td className="currency">{formatCurrency(order.costOfGoods)}</td>
                     <td
                       className={`currency ${
-                        (order.feeIsEstimated
-                          ? (order.estimatedProfitBeforeAds ?? order.profitBeforeAds)
-                          : order.profitBeforeAds) >= 0
+                        order.profitBeforeAds >= 0
                           ? 'marketplace-positive'
                           : 'marketplace-negative'
                       }`}
@@ -869,9 +861,7 @@ export default function MarketplacePage() {
                       {order.feeIsEstimated ? (
                         <>
                           <span className="marketplace-estimate-value">
-                            {formatCurrency(
-                              order.estimatedProfitBeforeAds ?? order.profitBeforeAds
-                            )}
+                            {formatCurrency(order.profitBeforeAds)}
                             <span className="badge marketplace-estimate-badge">Estimasi</span>
                           </span>
                         </>

@@ -299,16 +299,47 @@ function statementTransactionRows(data: JsonObject): JsonObject[] {
       ?? data.order_statements
   ).map(object);
   if (nested.length > 0) return nested;
-  // Some responses put fee totals on the order-level data object itself.
+  // Some responses put fee/settlement totals on the order-level data object itself.
+  // Unfinished orders often have est_revenue + est_settlement before est_fee_tax lands.
   if (
     data.fee_tax_breakdown
     || data.est_fee_tax_amount
     || data.fee_tax_amount
     || data.fee_amount
+    || data.est_settlement_amount
+    || data.settlement_amount
+    || data.est_revenue_amount
+    || data.net_sales_amount
+    || data.est_shipping_cost_amount
   ) {
     return [data];
   }
   return [];
+}
+
+/** True when TikTok exposed a settlement field (including explicit 0). */
+function settlementAmountFromStatement(data: JsonObject): number | null {
+  const rows = statementTransactionRows(data);
+  const keys = ['est_settlement_amount', 'settlement_amount'] as const;
+  let total = 0;
+  let present = false;
+  const read = (row: JsonObject) => {
+    for (const key of keys) {
+      const raw = row[key];
+      if (raw === undefined || raw === null || raw === '') continue;
+      const value = Number(raw);
+      if (!Number.isFinite(value)) continue;
+      present = true;
+      total += Math.abs(value);
+      return;
+    }
+  };
+  if (rows.length > 0) {
+    for (const row of rows) read(row);
+  } else {
+    read(data);
+  }
+  return present ? Math.round(total * 100) / 100 : null;
 }
 
 /** Official TikTok fee-tax total (settled fee_tax, else est_fee_tax). Shipping excluded. */
@@ -497,11 +528,85 @@ export function estimatedShippingFromStatement(data: JsonObject): string | undef
   return total > 0 ? String(total) : undefined;
 }
 
-/** Seller Center / FinKami Total Biaya = fee_tax (or est) + ongkir (or est). */
+/**
+ * Seller Center / FinKami Total Biaya.
+ * Prefer FinKami triangle: pendapatan − settlement (= fees + ongkir ± adjustments).
+ * Fall back to est_fee_tax + est_shipping when settlement is not yet exposed.
+ */
 export function totalBiayaFromTikTokStatement(data: JsonObject): number {
+  const revenue = Number(revenueFromTikTokStatement(data) ?? 0);
+  const settlement = settlementAmountFromStatement(data);
+  if (
+    Number.isFinite(revenue)
+    && revenue > 0
+    && settlement != null
+    && settlement >= 0
+    && revenue >= settlement
+  ) {
+    const triangle = Math.round((revenue - settlement) * 100) / 100;
+    if (triangle > 0) return triangle;
+  }
   const fees = feeTaxTotalFromStatement(data);
   const shipping = Number(estimatedShippingFromStatement(data) ?? 0);
   return Math.round((fees + (Number.isFinite(shipping) ? shipping : 0)) * 100) / 100;
+}
+
+/**
+ * Apply Finance statement_transactions onto a normalized order (FinKami-style).
+ * Only replaces payment fees when Finance yields a positive Total Biaya.
+ */
+export function applyTikTokFinanceStatement(
+  order: NormalizedOrder,
+  statement: JsonObject
+): void {
+  const totalBiaya = totalBiayaFromTikTokStatement(statement);
+  const shipping = estimatedShippingFromStatement(statement);
+  const shippingNum = Number(shipping ?? 0);
+  const feeTax = feeTaxTotalFromStatement(statement);
+
+  if (!(totalBiaya > 0) && !(feeTax > 0)) {
+    // Finance returned empty estimates — keep thin payment fees rather than wiping to 0
+    // (0 triggers a misleading shop-average % in older clients).
+    return;
+  }
+
+  // Marketplace fee column = Total Biaya − ongkir (ongkir stays in sellerShippingCost).
+  const feeTarget = totalBiaya > 0
+    ? Math.max(0, Math.round((totalBiaya - (shippingNum > 0 ? shippingNum : 0)) * 100) / 100)
+    : feeTax;
+
+  let fees = feesFromTikTokStatementTransactions(statement);
+  const feeTotal = fees.reduce((sum, fee) => sum + Number(fee.amount || 0), 0);
+  if (feeTarget > 0) {
+    if (feeTotal <= 0 || Math.abs(feeTotal - feeTarget) > 1) {
+      order.fees = [{
+        externalId: 'order-est-fee',
+        type: 'SETTLEMENT',
+        label: 'Estimasi potongan marketplace',
+        amount: String(feeTarget),
+      }];
+    } else {
+      order.fees = fees;
+    }
+  }
+
+  if (shipping && shippingNum > 0) {
+    order.sellerShippingCost = shipping;
+  } else if (totalBiaya > 0 && feeTarget >= totalBiaya) {
+    // Triangle already includes ongkir but shipping field is not ready yet.
+    order.sellerShippingCost = '0';
+  }
+
+  const revenue = revenueFromTikTokStatement(statement);
+  if (revenue) {
+    const itemGross = orderItemGrossTotal(order);
+    const pendapatan = Number(revenue);
+    if (itemGross > 0 && Number.isFinite(pendapatan) && pendapatan > 0) {
+      order.sellerDiscount = String(
+        Math.max(0, Math.round((itemGross - pendapatan) * 100) / 100)
+      );
+    }
+  }
 }
 
 /**
@@ -554,8 +659,8 @@ async function fetchOrderStatementTransactions(
   for (const path of paths) {
     try {
       return await requestJson(path, credentials, {}, 'GET', undefined, {
-        attempts: 2,
-        timeoutMs: 10_000,
+        attempts: 3,
+        timeoutMs: 12_000,
       });
     } catch {
       // Try older version / keep payment fees if Finance is unavailable.
@@ -693,43 +798,19 @@ export const tiktokShopProvider: MarketplaceProvider = {
       }
     );
     const orders = list(data.orders).map(normalizeTikTokShopOrder);
-    // Enrich with Finance statement transactions — including unfinished orders (Seller Center shows estimates).
+    // Enrich with Finance statement transactions — including unfinished orders
+    // (FinKami / Seller Center show per-order est_* estimates, not a shop %).
     for (const order of orders) {
       const status = order.status.toUpperCase();
       if (status.includes('UNPAID') || status.includes('CANCEL')) {
         continue;
       }
       const statement = await fetchOrderStatementTransactions(credentials, order.externalOrderId);
-      if (!statement) continue;
-      const fees = feesFromTikTokStatementTransactions(statement);
-      const statementFeeTotal = fees.reduce((sum, fee) => sum + Number(fee.amount || 0), 0);
-      // FinKami-style: Finance aggregates beat payment.platform_commission every time.
-      // If Finance returned but fee total is still 0, clear thin payment fees so UI
-      // does not show a misleading "komisi platform saja" as Total biaya.
-      if (statementFeeTotal > 0) {
-        order.fees = fees;
-      } else if (feeTaxTotalFromStatement(statement) === 0) {
-        order.fees = [];
-      }
-      const shipping = estimatedShippingFromStatement(statement);
-      // Always prefer Finance ongkir (Seller Center Total Biaya includes it).
-      if (shipping && Number(shipping) > 0) {
-        order.sellerShippingCost = shipping;
-      } else if (statementFeeTotal > 0) {
-        // Don't keep stale payment shipping when Finance has fee estimates but no ongkir yet.
-        order.sellerShippingCost = '0';
-      }
-      // Align seller discount so (harga produk − diskon) = Total Pendapatan Seller Center.
-      const revenue = revenueFromTikTokStatement(statement);
-      if (revenue) {
-        const itemGross = orderItemGrossTotal(order);
-        const pendapatan = Number(revenue);
-        if (itemGross > 0 && Number.isFinite(pendapatan) && pendapatan > 0) {
-          order.sellerDiscount = String(Math.max(0, Math.round((itemGross - pendapatan) * 100) / 100));
-        }
+      if (statement) {
+        applyTikTokFinanceStatement(order, statement);
       }
       // Soft rate-limit: Finance endpoints are tightly throttled in SEA.
-      await new Promise((resolve) => setTimeout(resolve, 120));
+      await new Promise((resolve) => setTimeout(resolve, 200));
     }
     return {
       items: orders,

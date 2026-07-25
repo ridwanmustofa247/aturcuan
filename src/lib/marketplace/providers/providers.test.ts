@@ -6,6 +6,7 @@ vi.mock('server-only', () => ({}));
 import { normalizeShopeeOrder, normalizeShopeeSettlement } from './shopee';
 import { signShopeeRequest, signShopeeWebhook } from './shopee/signing';
 import {
+  applyTikTokFinanceStatement,
   estimatedShippingFromStatement,
   feesFromTikTokStatementTransactions,
   normalizeTikTokShopOrder,
@@ -477,5 +478,72 @@ describe('TikTok Shop provider contract', () => {
     const feeTotal = fees.reduce((sum, fee) => sum + Number(fee.amount), 0);
     expect(feeTotal).toBe(24159);
     expect(totalBiayaFromTikTokStatement(statement)).toBe(25149);
+  });
+
+  it('Total biaya FinKami unfinished = est_revenue − est_settlement (tanpa est_fee_tax)', () => {
+    // Real FinKami unfinished rows often expose settlement triangle before fee breakdown.
+    expect(
+      totalBiayaFromTikTokStatement({
+        sku_transactions: [
+          {
+            id: 'sku-1',
+            est_revenue_amount: '22559',
+            est_settlement_amount: '15545',
+          },
+        ],
+      })
+    ).toBe(7014);
+    expect(
+      totalBiayaFromTikTokStatement({
+        sku_transactions: [
+          {
+            id: 'sku-1',
+            est_revenue_amount: '65799',
+            est_settlement_amount: '46891',
+          },
+        ],
+      })
+    ).toBe(18908);
+  });
+
+  it('tidak memakai revenue penuh sebagai biaya jika settlement belum ada', () => {
+    expect(
+      totalBiayaFromTikTokStatement({
+        sku_transactions: [{ id: 'sku-1', est_revenue_amount: '22559' }],
+      })
+    ).toBe(0);
+  });
+
+  it('applyTikTokFinanceStatement mengisi fee unfinished dari triangle FinKami', () => {
+    const order = normalizeTikTokShopOrder({
+      id: '585190293718140749',
+      status: 'AWAITING_COLLECTION',
+      create_time: 1700000000,
+      payment: {
+        currency: 'IDR',
+        platform_commission: '1000',
+        seller_discount: '0',
+      },
+      line_items: [{
+        id: 'line-1',
+        seller_sku: '1 Suwir',
+        product_name: 'Suwir',
+        original_price: '22559',
+        sale_price: '22559',
+        quantity: 1,
+      }],
+    });
+    applyTikTokFinanceStatement(order, {
+      sku_transactions: [
+        {
+          id: 'sku-1',
+          est_revenue_amount: '22559',
+          est_settlement_amount: '15545',
+        },
+      ],
+    });
+    const feeTotal = order.fees.reduce((sum, fee) => sum + Number(fee.amount), 0);
+    expect(feeTotal).toBe(7014);
+    expect(Number(order.sellerShippingCost)).toBe(0);
   });
 });

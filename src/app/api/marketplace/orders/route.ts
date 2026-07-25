@@ -1,10 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { Prisma } from '@prisma/client';
 import { requireMarketplacePreviewAccess } from '@/lib/marketplace/access';
-import {
-  averageMarketplaceFeeRate,
-  estimateMarketplaceFee,
-} from '@/lib/marketplace/analytics/calculations';
 import { sanitizeMarketplaceOrderCosts } from '@/lib/marketplace/analytics/recalculate';
 import { prisma } from '@/lib/prisma';
 import { parseMarketplacePlatform } from '@/lib/marketplace/providers';
@@ -41,7 +37,7 @@ export async function GET(request: Request) {
         }
       : {}),
   };
-  const [orders, total, feeSamples] = await Promise.all([
+  const [orders, total] = await Promise.all([
     prisma.marketplaceOrder.findMany({
       where,
       include: {
@@ -54,23 +50,6 @@ export async function GET(request: Request) {
       take: pageSize,
     }),
     prisma.marketplaceOrder.count({ where }),
-    // Recent settled fees for this shop/platform → shop-specific estimate rate.
-    prisma.marketplaceOrder.findMany({
-      where: {
-        companyId: authResult.auth.companyId,
-        marketplaceFee: { gt: 0 },
-        ...(connectionId ? { connectionId } : {}),
-        ...(platform ? { connection: { platform } } : {}),
-      },
-      select: {
-        marketplaceFee: true,
-        grossSales: true,
-        sellerDiscount: true,
-        refundAmount: true,
-      },
-      orderBy: { orderedAt: 'desc' },
-      take: 80,
-    }),
   ]);
 
   // Settlement rows tell whether the payout for a delivered order has cleared.
@@ -93,8 +72,6 @@ export async function GET(request: Request) {
     }
   }
 
-  const feeRate = averageMarketplaceFeeRate(feeSamples);
-
   return NextResponse.json({
     orders: orders.map((order) => {
       const marketplaceFee = Number(order.marketplaceFee);
@@ -106,44 +83,19 @@ export async function GET(request: Request) {
       const costOfGoods = Number(order.costOfGoods);
       const profitBeforeAds = Number(order.profitBeforeAds);
       const isSettled = settledAtByOrder.has(`${order.connectionId}:${order.externalOrderId}`);
-      // Unsettled orders with Finance data are TikTok estimates (same as FinKami), not a
-      // shop-average guess. Only fall back to historical % when Finance fee is still 0.
-      const feeIsEstimated = !isSettled && marketplaceFee > 0;
-      const needsRateFallback = !isSettled && marketplaceFee <= 0 && grossSales > 0;
-      const estimatedMarketplaceFee = needsRateFallback
-        ? Number(
-            estimateMarketplaceFee({
-              grossSales,
-              sellerDiscount,
-              refundAmount,
-              feeRate,
-            }).toFixed(2)
-          )
-        : null;
-      const estimatedProfitBeforeAds =
-        estimatedMarketplaceFee == null
-          ? null
-          : Number(
-              (
-                grossSales -
-                sellerDiscount -
-                refundAmount -
-                estimatedMarketplaceFee -
-                sellerShippingCost +
-                reimbursement -
-                costOfGoods
-              ).toFixed(2)
-            );
+      // Unsettled fees from Finance are TikTok per-order estimates (FinKami), not a shop %.
+      // Do not invent fees from historical averages — that drifts from Seller Center.
+      const feeIsEstimated = !isSettled && marketplaceFee + sellerShippingCost > 0;
 
       return {
         ...order,
         settledAt:
           settledAtByOrder.get(`${order.connectionId}:${order.externalOrderId}`) ?? null,
         isSettled,
-        feeIsEstimated: feeIsEstimated || needsRateFallback,
-        estimatedMarketplaceFee,
-        estimatedProfitBeforeAds,
-        estimatedFeeRate: needsRateFallback ? feeRate : null,
+        feeIsEstimated,
+        estimatedMarketplaceFee: null,
+        estimatedProfitBeforeAds: null,
+        estimatedFeeRate: null,
         grossSales,
         sellerDiscount,
         platformDiscount: Number(order.platformDiscount),
