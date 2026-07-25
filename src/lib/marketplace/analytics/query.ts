@@ -155,7 +155,8 @@ export async function getMarketplaceOverview(input: {
       profit: 0,
       adSpend: 0,
     };
-    current.grossSales += number(order.grossSales);
+    // Chart "Penjualan" mirrors Seller Center Total Pendapatan (after seller discount).
+    current.grossSales += Math.max(0, number(order.grossSales) - number(order.sellerDiscount));
     current.netRevenue += number(order.netRevenue);
     current.profit += number(order.profitBeforeAds);
     trendMap.set(key, current);

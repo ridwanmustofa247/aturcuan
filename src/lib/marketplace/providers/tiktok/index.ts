@@ -403,6 +403,45 @@ export function estimatedShippingFromStatement(data: JsonObject): string | undef
   return total > 0 ? String(total) : undefined;
 }
 
+/**
+ * Seller Center "Total Pendapatan" / subtotal after seller discounts.
+ * Prefer Finance net sales over product original_price.
+ */
+export function revenueFromTikTokStatement(data: JsonObject): string | undefined {
+  const rows = statementTransactionRows(data);
+  let total = 0;
+  const add = (value: unknown) => {
+    const amountValue = Number(value ?? 0);
+    if (Number.isFinite(amountValue) && amountValue !== 0) total += Math.abs(amountValue);
+  };
+  for (const row of rows) {
+    const before = total;
+    add(row.net_sales_amount);
+    if (total !== before) continue;
+    add(row.est_revenue_amount);
+    if (total !== before) continue;
+    add(row.revenue_amount);
+    if (total !== before) continue;
+    add(row.after_seller_discounts_subtotal_amount);
+  }
+  if (total === 0) {
+    add(data.net_sales_amount);
+    add(data.est_revenue_amount);
+    add(data.revenue_amount);
+    add(data.after_seller_discounts_subtotal_amount);
+  }
+  return total > 0 ? String(total) : undefined;
+}
+
+function orderItemGrossTotal(order: NormalizedOrder): number {
+  return order.items.reduce((sum, item) => {
+    const qty = Number(item.quantity || 0);
+    const price = Number(item.unitPrice || 0);
+    if (!Number.isFinite(qty) || !Number.isFinite(price)) return sum;
+    return sum + qty * price;
+  }, 0);
+}
+
 async function fetchOrderStatementTransactions(
   credentials: MarketplaceCredentials,
   orderId: string
@@ -571,6 +610,15 @@ export const tiktokShopProvider: MarketplaceProvider = {
       const shipping = estimatedShippingFromStatement(statement);
       if (shipping && Number(shipping) >= Number(order.sellerShippingCost || 0)) {
         order.sellerShippingCost = shipping;
+      }
+      // Align seller discount so (harga produk − diskon) = Total Pendapatan Seller Center.
+      const revenue = revenueFromTikTokStatement(statement);
+      if (revenue) {
+        const itemGross = orderItemGrossTotal(order);
+        const pendapatan = Number(revenue);
+        if (itemGross > 0 && Number.isFinite(pendapatan) && pendapatan > 0) {
+          order.sellerDiscount = String(Math.max(0, Math.round((itemGross - pendapatan) * 100) / 100));
+        }
       }
       // Soft rate-limit: Finance endpoints are tightly throttled in SEA.
       await new Promise((resolve) => setTimeout(resolve, 120));

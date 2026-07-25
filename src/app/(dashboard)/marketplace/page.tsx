@@ -44,6 +44,7 @@ type Connection = {
 };
 type Totals = {
   grossSales: number;
+  sellerDiscount: number;
   netRevenue: number;
   costOfGoods: number;
   profitBeforeAds: number;
@@ -125,6 +126,7 @@ type MarketplaceProduct = {
 
 const EMPTY_TOTALS: Totals = {
   grossSales: 0,
+  sellerDiscount: 0,
   netRevenue: 0,
   costOfGoods: 0,
   profitBeforeAds: 0,
@@ -760,7 +762,12 @@ export default function MarketplacePage() {
       ) : tab === 'overview' ? (
         <>
           <div className="stats-grid marketplace-kpi-grid">
-            <MetricCard label="Penjualan kotor" value={formatCurrency(totals.grossSales)} tone="blue" meta={`${totals.orderCount} pesanan`} />
+            <MetricCard
+              label="Total pendapatan"
+              value={formatCurrency(Math.max(0, totals.grossSales - totals.sellerDiscount))}
+              tone="blue"
+              meta={`${totals.orderCount} pesanan`}
+            />
             <MetricCard label="Pendapatan bersih" value={formatCurrency(totals.netRevenue)} tone="emerald" meta={`Margin ${totals.marginPercent?.toFixed(1) ?? '—'}%`} />
             <MetricCard label="Laba setelah iklan" value={formatCurrency(totals.profitAfterAds)} tone={totals.profitAfterAds >= 0 ? 'emerald' : 'rose'} meta={`HPP ${formatCurrency(totals.costOfGoods)}`} />
             <MetricCard label="Biaya iklan" value={formatCurrency(totals.adSpend)} tone="purple" meta={`ROAS ${totals.roas?.toFixed(2) ?? '—'}x`} />
@@ -793,8 +800,10 @@ export default function MarketplacePage() {
           {orders.length ? (
             <div className="marketplace-table-wrap">
               <table className="data-table marketplace-orders-table">
-                <thead><tr><th>Pesanan</th><th>SKU</th><th>Status</th><th>Penjualan</th><th>Total biaya</th><th>HPP</th><th>Laba</th></tr></thead>
+                <thead><tr><th>Pesanan</th><th>SKU</th><th>Status</th><th>Total pendapatan</th><th>Total biaya</th><th>HPP</th><th>Laba</th></tr></thead>
                 <tbody>{orders.map((order) => {
+                  // Mirror Seller Center: Total Pendapatan = after seller discount (not product list price).
+                  const totalPendapatan = Math.max(0, order.grossSales - order.sellerDiscount);
                   // Mirror Seller Center / FinKami "Total Biaya": marketplace fees + seller shipping.
                   const settledTotalBiaya = order.marketplaceFee + order.sellerShippingCost;
                   const estimatedTotalBiaya =
@@ -824,7 +833,7 @@ export default function MarketplacePage() {
                         <small>Cair {new Date(order.settledAt).toLocaleDateString('id-ID')}</small>
                       ) : null}
                     </td>
-                    <td className="currency">{formatCurrency(order.grossSales)}</td>
+                    <td className="currency">{formatCurrency(totalPendapatan)}</td>
                     <td className="currency">
                       {order.feeIsEstimated && estimatedTotalBiaya != null ? (
                         <>
@@ -1113,7 +1122,9 @@ export default function MarketplacePage() {
                             {order.isCod ? ' · COD' : ''}
                           </small>
                         </div>
-                        <span className="currency">{formatCurrency(order.grossSales)}</span>
+                        <span className="currency">
+                          {formatCurrency(Math.max(0, order.grossSales - (order.sellerDiscount || 0)))}
+                        </span>
                       </li>
                     ))}
                   </ul>

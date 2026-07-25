@@ -8,6 +8,7 @@ import { signShopeeRequest, signShopeeWebhook } from './shopee/signing';
 import {
   feesFromTikTokStatementTransactions,
   normalizeTikTokShopOrder,
+  revenueFromTikTokStatement,
   tiktokShopProvider,
 } from './tiktok';
 import {
@@ -399,5 +400,20 @@ describe('TikTok Shop provider contract', () => {
     });
     expect(fees).toHaveLength(1);
     expect(Number(fees[0]?.amount)).toBe(24159);
+  });
+
+  it('mengambil Total Pendapatan dari net_sales_amount Finance', () => {
+    expect(
+      revenueFromTikTokStatement({
+        sku_transactions: [
+          {
+            id: 'sku-1',
+            gross_sales_amount: '115499',
+            net_sales_amount: '84302',
+            seller_discount_amount: '31197',
+          },
+        ],
+      })
+    ).toBe('84302');
   });
 });
