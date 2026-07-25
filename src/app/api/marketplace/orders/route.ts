@@ -107,10 +107,16 @@ export async function GET(request: Request) {
       const profitBeforeAds = Number(order.profitBeforeAds);
       const isSettled = settledAtByOrder.has(`${order.connectionId}:${order.externalOrderId}`);
       const financeTotalBiaya = marketplaceFee + sellerShippingCost;
+      // Finished / settled orders show final numbers — never an "Estimasi" badge.
+      const isFinishedOrder =
+        isSettled
+        || /^(COMPLETED|DELIVERED|CANCELLED|IN_CANCEL|RETURNED|TO_RETURN)/i.test(order.status);
       // Finance / unsettled est_* first. Shop-average only when Finance still empty.
-      const feeIsEstimated = !isSettled && financeTotalBiaya > 0;
-      const needsRateFallback = !isSettled && financeTotalBiaya <= 0 && grossSales > 0
-        && !/CANCEL/i.test(order.status);
+      const feeIsEstimated = !isFinishedOrder && financeTotalBiaya > 0;
+      const needsRateFallback =
+        !isFinishedOrder
+        && financeTotalBiaya <= 0
+        && grossSales > 0;
       const estimatedMarketplaceFee = needsRateFallback
         ? Number(
             estimateMarketplaceFee({

@@ -674,6 +674,7 @@ let unsettledCache: {
   key: string;
   until: number;
   map: Map<string, JsonObject>;
+  ok: boolean;
 } | null = null;
 
 /**
@@ -684,10 +685,10 @@ async function fetchUnsettledTransactionsByOrderId(
   credentials: MarketplaceCredentials,
   from: Date,
   to: Date
-): Promise<Map<string, JsonObject>> {
+): Promise<{ map: Map<string, JsonObject>; ok: boolean }> {
   const key = `${credentials.shopId}:${from.getTime()}:${to.getTime()}`;
   if (unsettledCache && unsettledCache.key === key && Date.now() < unsettledCache.until) {
-    return unsettledCache.map;
+    return { map: unsettledCache.map, ok: unsettledCache.ok };
   }
 
   const map = new Map<string, JsonObject>();
@@ -696,12 +697,11 @@ async function fetchUnsettledTransactionsByOrderId(
     '/finance/202501/unsettled_transactions',
     '/finance/202309/unsettled_transactions',
   ];
-  let pathWorked: string | null = null;
+  let ok = false;
 
   for (const path of paths) {
     let pageToken: string | undefined;
     let pages = 0;
-    let gotAny = false;
     try {
       do {
         const data = await requestJson(
@@ -717,8 +717,7 @@ async function fetchUnsettledTransactionsByOrderId(
           undefined,
           { attempts: 2, timeoutMs: 15_000 }
         );
-        gotAny = true;
-        pathWorked = path;
+        ok = true;
         const rows = list(
           data.transactions
             ?? data.unsettled_transactions
@@ -741,15 +740,14 @@ async function fetchUnsettledTransactionsByOrderId(
         pages += 1;
         if (pageToken) await new Promise((resolve) => setTimeout(resolve, 250));
       } while (pageToken && pages < 20);
-      if (gotAny) break;
+      if (ok) break;
     } catch {
       // Try older API version.
     }
   }
 
-  void pathWorked;
-  unsettledCache = { key, until: Date.now() + 120_000, map };
-  return map;
+  unsettledCache = { key, until: Date.now() + 120_000, map, ok };
+  return { map, ok };
 }
 
 function normalizeProduct(value: unknown): NormalizedProduct[] {
@@ -882,7 +880,8 @@ export const tiktokShopProvider: MarketplaceProvider = {
     );
     const orders = list(data.orders).map(normalizeTikTokShopOrder);
     // Prefer bulk Unsettled Transactions (FinKami) — one paginated pull, not N Finance calls.
-    const unsettledByOrder = await fetchUnsettledTransactionsByOrderId(credentials, from, to);
+    const { map: unsettledByOrder, ok: unsettledOk } =
+      await fetchUnsettledTransactionsByOrderId(credentials, from, to);
     for (const order of orders) {
       const status = order.status.toUpperCase();
       if (status.includes('UNPAID') || status.includes('CANCEL')) {
@@ -893,8 +892,14 @@ export const tiktokShopProvider: MarketplaceProvider = {
         applyTikTokFinanceStatement(order, unsettled);
         continue;
       }
-      // Delivered/settled orders may already have left the unsettled list — per-order fallback.
-      // Skip when payment already has fees to avoid burning the shared Finance QPS.
+      // When bulk unsettled worked, skip per-order Finance for unfinished rows (avoids
+      // 250ms × N rate-limit sleeps that make sync feel stuck). Only fall back for
+      // delivered/completed orders that already left the unsettled list.
+      const needsPerOrderFinance =
+        !unsettledOk
+        || status.includes('DELIVER')
+        || status.includes('COMPLETE');
+      if (!needsPerOrderFinance) continue;
       const paymentFeeTotal = order.fees.reduce((sum, fee) => sum + Number(fee.amount || 0), 0);
       if (paymentFeeTotal > 0) continue;
       const statement = await fetchOrderStatementTransactions(credentials, order.externalOrderId);

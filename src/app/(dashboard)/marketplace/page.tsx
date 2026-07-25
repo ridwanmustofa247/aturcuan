@@ -208,6 +208,15 @@ const orderStatusClass = (order: Order) => {
   return statusClass(status);
 };
 
+/** Finished orders never show the Estimasi badge (final / near-final Finance numbers). */
+const orderShowsFeeEstimate = (order: Order) => {
+  if (order.isSettled) return false;
+  if (/^(COMPLETED|DELIVERED|CANCELLED|IN_CANCEL|RETURNED|TO_RETURN)/i.test(order.status)) {
+    return false;
+  }
+  return Boolean(order.feeIsEstimated);
+};
+
 const productBaseName = (name: string) => {
   const separator = name.lastIndexOf(' - ');
   return separator > 0 ? name.slice(0, separator) : name;
@@ -225,6 +234,13 @@ const localDateString = (date: Date) =>
 
 type OrdersPagination = { page: number; pageSize: number; total: number; pages: number };
 type SyncResourceStat = { key: string; label: string; fetched: number; created: number; updated: number };
+type SyncLoadingState = {
+  shopName: string;
+  rangeLabel: string;
+  resources: Array<{ key: string; label: string; status: 'pending' | 'active' | 'done' | 'warn' }>;
+  activeLabel: string;
+  detail: string;
+};
 type SyncSummary = {
   shopName: string;
   rangeLabel: string;
@@ -254,7 +270,7 @@ export default function MarketplacePage() {
   const [collapsedProductGroups, setCollapsedProductGroups] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
-  const [syncProgress, setSyncProgress] = useState<string | null>(null);
+  const [syncLoading, setSyncLoading] = useState<SyncLoadingState | null>(null);
   const [syncSummary, setSyncSummary] = useState<SyncSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -370,13 +386,12 @@ export default function MarketplacePage() {
   const syncConnection = async (connectionId: string, range = syncRange) => {
     setBusy(`sync-${connectionId}`);
     setError(null);
-    setSyncProgress(null);
     setSyncSummary(null);
     const resources = [
-      { key: 'PRODUCTS', label: 'produk' },
-      { key: 'ORDERS', label: 'pesanan' },
-      { key: 'FINANCE', label: 'keuangan' },
-      { key: 'ADS', label: 'iklan' },
+      { key: 'PRODUCTS', label: 'Produk' },
+      { key: 'ORDERS', label: 'Pesanan' },
+      { key: 'FINANCE', label: 'Keuangan' },
+      { key: 'ADS', label: 'Iklan' },
     ] as const;
     const failures: string[] = [];
     const warnings: string[] = [];
@@ -385,10 +400,52 @@ export default function MarketplacePage() {
       to: range.to.toISOString(),
     };
     const startedAt = new Date().toISOString();
+    const shopName =
+      connections.find((connection) => connection.id === connectionId)?.shopName ?? 'Toko';
+    const rangeFormat: Intl.DateTimeFormatOptions = {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    };
+    const rangeLabel = `${range.from.toLocaleDateString('id-ID', rangeFormat)} – ${range.to.toLocaleDateString('id-ID', rangeFormat)}`;
+    const stepStatus: SyncLoadingState['resources'] = resources.map((resource) => ({
+      key: resource.key,
+      label: resource.label,
+      status: 'pending',
+    }));
+    const patchLoading = (
+      activeKey: string,
+      detail: string,
+      options?: { doneKey?: string; warnKey?: string }
+    ) => {
+      for (const step of stepStatus) {
+        if (options?.doneKey && step.key === options.doneKey) {
+          step.status = 'done';
+          continue;
+        }
+        if (options?.warnKey && step.key === options.warnKey) {
+          step.status = 'warn';
+          continue;
+        }
+        if (step.key === activeKey) {
+          step.status = 'active';
+          continue;
+        }
+        // Keep prior done/warn; only demote leftover active → done when moving on.
+        if (step.status === 'active') step.status = 'done';
+      }
+      setSyncLoading({
+        shopName,
+        rangeLabel,
+        activeLabel: resources.find((item) => item.key === activeKey)?.label ?? activeKey,
+        detail,
+        resources: stepStatus.map((step) => ({ ...step })),
+      });
+    };
     const stats: Record<string, SyncResourceStat> = Object.fromEntries(
       resources.map((resource) => [
         resource.key,
-        { key: resource.key, label: resource.label, fetched: 0, created: 0, updated: 0 },
+        { key: resource.key, label: resource.label.toLowerCase(), fetched: 0, created: 0, updated: 0 },
       ])
     );
     const fetchOrderTotal = async () => {
@@ -407,14 +464,20 @@ export default function MarketplacePage() {
       }
     };
     try {
+      patchLoading('PRODUCTS', 'Menyiapkan sinkronisasi…');
       const totalBefore = await fetchOrderTotal();
       for (const resource of resources) {
         let guard = 0;
         let hasMore = true;
         let fromCursor = rangePayload.from;
+        let resourceFailed = false;
+        patchLoading(resource.key, `Mengambil data ${resource.label.toLowerCase()}…`);
         while (hasMore && guard < 60) {
-          setSyncProgress(
-            `Menyinkronkan ${resource.label}${guard > 0 ? ` (lanjutan ${guard + 1})` : ''}…`
+          patchLoading(
+            resource.key,
+            guard > 0
+              ? `Melanjutkan ${resource.label.toLowerCase()} (bagian ${guard + 1})…`
+              : `Mengambil data ${resource.label.toLowerCase()}…`
           );
           const controller = new AbortController();
           const timeoutMs = resource.key === 'FINANCE' ? 20_000 : 90_000;
@@ -447,6 +510,8 @@ export default function MarketplacePage() {
             } else {
               failures.push(`${resource.label}: ${message}`);
             }
+            patchLoading(resource.key, message, { warnKey: resource.key });
+            resourceFailed = true;
             break;
           }
           window.clearTimeout(timer);
@@ -458,6 +523,8 @@ export default function MarketplacePage() {
             } else {
               failures.push(`${resource.label}: ${message}`);
             }
+            patchLoading(resource.key, message, { warnKey: resource.key });
+            resourceFailed = true;
             break;
           }
           const result = Array.isArray(body?.results) ? body.results[0] : null;
@@ -469,6 +536,8 @@ export default function MarketplacePage() {
           }
           if (result?.warning) {
             warnings.push(`${resource.label}: ${result.warning}`);
+            patchLoading(resource.key, result.warning, { warnKey: resource.key });
+            resourceFailed = true;
             break;
           }
           if (typeof result?.nextFrom === 'string' && result.nextFrom) {
@@ -477,7 +546,16 @@ export default function MarketplacePage() {
           hasMore = Boolean(result?.hasMore);
           guard += 1;
         }
+        if (!resourceFailed) {
+          const stat = stats[resource.key];
+          patchLoading(
+            resource.key,
+            `${stat.fetched} diambil · ${stat.created} baru · ${stat.updated} diperbarui`,
+            { doneKey: resource.key }
+          );
+        }
       }
+      patchLoading('ADS', 'Menyusun ringkasan…', { doneKey: 'ADS' });
       const totalAfter = await fetchOrderTotal();
       let newOrders: Order[] = [];
       try {
@@ -498,16 +576,9 @@ export default function MarketplacePage() {
         // The summary modal can render without the detail rows.
       }
       await loadData();
-      const rangeFormat: Intl.DateTimeFormatOptions = {
-        day: 'numeric',
-        month: 'short',
-        year: 'numeric',
-      };
       setSyncSummary({
-        shopName:
-          connections.find((connection) => connection.id === connectionId)?.shopName ??
-          'Toko',
-        rangeLabel: `${range.from.toLocaleDateString('id-ID', rangeFormat)} – ${range.to.toLocaleDateString('id-ID', rangeFormat)}`,
+        shopName,
+        rangeLabel,
         resources: resources.map((resource) => stats[resource.key]),
         totalBefore,
         totalAfter,
@@ -522,7 +593,7 @@ export default function MarketplacePage() {
     } catch (syncError) {
       setError(syncError instanceof Error ? syncError.message : 'Sinkronisasi gagal');
     } finally {
-      setSyncProgress(null);
+      setSyncLoading(null);
       setBusy(null);
     }
   };
@@ -729,12 +800,6 @@ export default function MarketplacePage() {
           <button className="btn btn-secondary btn-sm" onClick={() => void loadData()}>Coba lagi</button>
         </div>
       ) : null}
-      {syncProgress ? (
-        <div className="alert marketplace-alert" role="status">
-          <span>{syncProgress}</span>
-        </div>
-      ) : null}
-
       <div className="tabs marketplace-tabs" role="tablist">
         {([
           ['overview', 'Ringkasan', BarChart3],
@@ -818,7 +883,11 @@ export default function MarketplacePage() {
                     <td>
                       <div className="marketplace-order-id-row">
                         <strong>{order.orderNumber || order.id}</strong>
-                        {order.isCod ? <span className="badge marketplace-cod-badge">COD</span> : null}
+                        {order.isCod ? (
+                          <span className="marketplace-cod-chip" title="Bayar di tempat">
+                            COD
+                          </span>
+                        ) : null}
                       </div>
                       <small>{new Date(order.orderedAt).toLocaleDateString('id-ID')} · {order.items[0]?.name || 'Produk'}</small>
                       <small>{order.connection.shopName}</small>
@@ -839,13 +908,11 @@ export default function MarketplacePage() {
                     <td className="currency">{formatCurrency(totalPendapatan)}</td>
                     <td className="currency">
                       {totalBiaya != null && totalBiaya > 0 ? (
-                        order.feeIsEstimated ? (
-                          <>
-                            <span className="marketplace-estimate-value">
-                              {formatCurrency(totalBiaya)}
-                              <span className="badge marketplace-estimate-badge">Estimasi</span>
-                            </span>
-                          </>
+                        orderShowsFeeEstimate(order) ? (
+                          <span className="marketplace-estimate-value">
+                            {formatCurrency(totalBiaya)}
+                            <span className="badge marketplace-estimate-badge">Estimasi</span>
+                          </span>
                         ) : (
                           formatCurrency(totalBiaya)
                         )
@@ -859,22 +926,20 @@ export default function MarketplacePage() {
                     <td className="currency">{formatCurrency(order.costOfGoods)}</td>
                     <td
                       className={`currency ${
-                        (order.feeIsEstimated
+                        (orderShowsFeeEstimate(order)
                           ? (order.estimatedProfitBeforeAds ?? order.profitBeforeAds)
                           : order.profitBeforeAds) >= 0
                           ? 'marketplace-positive'
                           : 'marketplace-negative'
                       }`}
                     >
-                      {order.feeIsEstimated ? (
-                        <>
-                          <span className="marketplace-estimate-value">
-                            {formatCurrency(
-                              order.estimatedProfitBeforeAds ?? order.profitBeforeAds
-                            )}
-                            <span className="badge marketplace-estimate-badge">Estimasi</span>
-                          </span>
-                        </>
+                      {orderShowsFeeEstimate(order) ? (
+                        <span className="marketplace-estimate-value">
+                          {formatCurrency(
+                            order.estimatedProfitBeforeAds ?? order.profitBeforeAds
+                          )}
+                          <span className="badge marketplace-estimate-badge">Estimasi</span>
+                        </span>
                       ) : (
                         formatCurrency(order.profitBeforeAds)
                       )}
@@ -1046,6 +1111,45 @@ export default function MarketplacePage() {
         </div>
       )}
 
+      {syncLoading ? (
+        <div
+          className="marketplace-sync-summary-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Sedang sinkronisasi"
+          aria-busy="true"
+        >
+          <div className="marketplace-sync-summary marketplace-sync-loading glass-card-static">
+            <header className="marketplace-sync-summary-header">
+              <div>
+                <h2>Menyinkronkan…</h2>
+                <p>
+                  {syncLoading.shopName} · {syncLoading.rangeLabel}
+                </p>
+              </div>
+              <RefreshCw size={22} className="spin marketplace-sync-loading-icon" aria-hidden />
+            </header>
+            <div className="marketplace-sync-summary-body">
+              <ol className="marketplace-sync-loading-steps">
+                {syncLoading.resources.map((step) => (
+                  <li
+                    key={step.key}
+                    className={`marketplace-sync-loading-step is-${step.status}`}
+                  >
+                    <span className="marketplace-sync-loading-dot" aria-hidden />
+                    <span>{step.label}</span>
+                  </li>
+                ))}
+              </ol>
+              <p className="marketplace-sync-loading-detail" role="status">
+                <strong>{syncLoading.activeLabel}</strong>
+                <span>{syncLoading.detail}</span>
+              </p>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       {syncSummary ? (
         <div
           className="marketplace-sync-summary-overlay"
@@ -1122,10 +1226,12 @@ export default function MarketplacePage() {
                       <li key={order.id}>
                         <div>
                           <strong>{order.orderNumber || order.id}</strong>
-                          <small>
+                          <small className="marketplace-sync-summary-order-meta">
                             {new Date(order.orderedAt).toLocaleDateString('id-ID')} ·{' '}
                             {orderStatusLabel(order)}
-                            {order.isCod ? ' · COD' : ''}
+                            {order.isCod ? (
+                              <span className="marketplace-cod-chip marketplace-cod-chip--sm">COD</span>
+                            ) : null}
                           </small>
                         </div>
                         <span className="currency">
