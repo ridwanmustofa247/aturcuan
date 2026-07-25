@@ -9881,12 +9881,13 @@ select option:checked {
   position: absolute;
   top: calc(100% + 8px);
   right: 0;
-  z-index: 40;
-  width: min(760px, calc(100vw - 24px));
+  z-index: 80;
+  width: min(720px, calc(100vw - 24px));
   border: 1px solid var(--border);
   border-radius: 14px;
-  background: var(--surface);
-  box-shadow: 0 18px 48px rgba(15, 23, 42, 0.16);
+  /* Opaque surface so calendar text never bleeds into the page behind it. */
+  background: var(--bg-secondary);
+  box-shadow: 0 24px 60px rgba(2, 6, 23, 0.45);
   overflow: hidden;
 }
 
@@ -9901,7 +9902,7 @@ select option:checked {
   gap: 2px;
   padding: 12px;
   border-right: 1px solid var(--border);
-  background: color-mix(in srgb, var(--surface-hover) 55%, transparent);
+  background: color-mix(in srgb, var(--text-primary) 5%, var(--bg-secondary));
 }
 
 .marketplace-sync-range-presets button {
@@ -9996,7 +9997,7 @@ select option:checked {
   gap: 12px;
   padding: 12px 14px;
   border-top: 1px solid var(--border);
-  background: color-mix(in srgb, var(--surface-hover) 40%, transparent);
+  background: color-mix(in srgb, var(--text-primary) 4%, var(--bg-secondary));
 }
 
 .marketplace-sync-range-footer-actions {
@@ -10052,6 +10053,10 @@ select option:checked {
   display: flex;
   align-items: center;
   gap: 10px;
+}
+
+.marketplace-connection-hint {
+  color: var(--text-secondary);
 }
 
 .marketplace-tabs {
@@ -10260,6 +10265,178 @@ select option:checked {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+.marketplace-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+}
+
+.marketplace-sync-summary-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(8, 12, 20, 0.55);
+  backdrop-filter: blur(4px);
+}
+
+.marketplace-sync-summary {
+  width: min(560px, 100%);
+  max-height: min(86vh, 780px);
+  overflow: auto;
+  display: grid;
+  gap: 16px;
+  padding: 22px;
+}
+
+.marketplace-sync-summary-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.marketplace-sync-summary-header h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.marketplace-sync-summary-header p {
+  margin: 4px 0 0;
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+}
+
+.marketplace-sync-summary-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.marketplace-sync-summary-kpi {
+  display: grid;
+  gap: 2px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  text-align: center;
+}
+
+.marketplace-sync-summary-kpi strong {
+  font-size: 1.3rem;
+}
+
+.marketplace-sync-summary-kpi span {
+  color: var(--text-secondary);
+  font-size: 0.72rem;
+}
+
+.marketplace-sync-summary-kpi.is-new {
+  border-color: color-mix(in srgb, var(--emerald) 40%, var(--border));
+  background: color-mix(in srgb, var(--emerald) 8%, transparent);
+}
+
+.marketplace-sync-summary-kpi.is-new strong {
+  color: var(--emerald);
+}
+
+.marketplace-sync-summary-kpi.is-total strong {
+  color: var(--blue, #3b82f6);
+}
+
+.marketplace-sync-summary-resources {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface-hover) 45%, transparent);
+  font-size: 0.85rem;
+}
+
+.marketplace-sync-summary-resources > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.marketplace-sync-summary-resource-label {
+  text-transform: capitalize;
+  color: var(--text-secondary);
+}
+
+.marketplace-sync-summary-orders h3 {
+  margin: 0 0 8px;
+  font-size: 0.95rem;
+}
+
+.marketplace-sync-summary-orders ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.marketplace-sync-summary-orders li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+}
+
+.marketplace-sync-summary-orders li + li {
+  border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+}
+
+.marketplace-sync-summary-orders li small {
+  display: block;
+  color: var(--text-secondary);
+}
+
+.marketplace-sync-summary-orders > small {
+  display: block;
+  margin-top: 8px;
+  color: var(--text-secondary);
+}
+
+.marketplace-sync-summary-notes {
+  display: grid;
+  gap: 4px;
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--amber) 40%, var(--border));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--amber) 8%, transparent);
+  font-size: 0.83rem;
+}
+
+.marketplace-sync-summary-notes p {
+  margin: 0;
+}
+
+.marketplace-sync-summary-footer {
+  display: flex;
+  justify-content: flex-end;
+}
+
+@media (max-width: 600px) {
+  .marketplace-sync-summary-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .marketplace-cod-badge {

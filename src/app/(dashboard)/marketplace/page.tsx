@@ -14,6 +14,7 @@ import {
   Store,
   TrendingUp,
   Unlink,
+  X,
 } from 'lucide-react';
 import {
   CartesianGrid,
@@ -89,6 +90,7 @@ type Order = {
   orderNumber: string | null;
   status: string;
   orderedAt: string;
+  createdAt: string;
   isCod: boolean;
   isSettled: boolean;
   settledAt: string | null;
@@ -212,32 +214,52 @@ const productVariantLabel = (product: MarketplaceProduct, baseName: string) => {
   return product.externalSku;
 };
 
+const localDateString = (date: Date) =>
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+
+type OrdersPagination = { page: number; pageSize: number; total: number; pages: number };
+type SyncResourceStat = { key: string; label: string; fetched: number; created: number; updated: number };
+type SyncSummary = {
+  shopName: string;
+  rangeLabel: string;
+  resources: SyncResourceStat[];
+  totalBefore: number | null;
+  totalAfter: number | null;
+  newOrders: Order[];
+  newOrderCount: number;
+  warnings: string[];
+  failures: string[];
+};
+
 export default function MarketplacePage() {
   const { data: session, status: sessionStatus } = useSession();
   const user = session?.user as { isSuperAdmin?: boolean } | undefined;
   const enabled = Boolean(user?.isSuperAdmin);
   const [tab, setTab] = useState<Tab>('overview');
   const [selectedPlatform, setSelectedPlatform] = useState<Platform>('TIKTOK_SHOP');
-  const [period, setPeriod] = useState(new Date().toISOString().slice(0, 7));
   const [syncRange, setSyncRange] = useState<SyncDateRange>(() => defaultSyncDateRange());
   const [connections, setConnections] = useState<Connection[]>([]);
   const [overview, setOverview] = useState<Overview | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
+  const [ordersPage, setOrdersPage] = useState(1);
+  const [ordersPagination, setOrdersPagination] = useState<OrdersPagination | null>(null);
   const [products, setProducts] = useState<MarketplaceProduct[]>([]);
   const [costDrafts, setCostDrafts] = useState<Record<string, string>>({});
   const [collapsedProductGroups, setCollapsedProductGroups] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [syncProgress, setSyncProgress] = useState<string | null>(null);
+  const [syncSummary, setSyncSummary] = useState<SyncSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const range = useMemo(() => {
-    const [year, month] = period.split('-').map(Number);
-    return {
-      from: new Date(Date.UTC(year, month - 1, 1)).toISOString(),
-      to: new Date(Date.UTC(year, month, 0, 23, 59, 59, 999)).toISOString(),
-    };
-  }, [period]);
+  // One date range drives both what is displayed and what gets synced.
+  const range = useMemo(
+    () => ({
+      from: syncRange.from.toISOString(),
+      to: syncRange.to.toISOString(),
+    }),
+    [syncRange]
+  );
 
   const loadData = useCallback(async () => {
     if (!enabled) {
@@ -252,7 +274,7 @@ export default function MarketplacePage() {
       const [connectionsRes, overviewRes, ordersRes, productsRes] = await Promise.all([
         fetch('/api/marketplace/connections'),
         fetch(`/api/marketplace/overview?${query}`),
-        fetch(`/api/marketplace/orders?${query}&pageSize=100`),
+        fetch(`/api/marketplace/orders?${query}&pageSize=50&page=${ordersPage}`),
         fetch(`/api/marketplace/products?platform=${selectedPlatform}`),
       ]);
       const failed = [connectionsRes, overviewRes, ordersRes, productsRes].find((res) => !res.ok);
@@ -269,6 +291,7 @@ export default function MarketplacePage() {
       setConnections(connectionData.connections);
       setOverview(overviewData);
       setOrders(orderData.orders);
+      setOrdersPagination(orderData.pagination ?? null);
       setProducts(productData.products);
       setCostDrafts(
         Object.fromEntries(
@@ -283,7 +306,7 @@ export default function MarketplacePage() {
     } finally {
       setLoading(false);
     }
-  }, [enabled, range, selectedPlatform]);
+  }, [enabled, range, selectedPlatform, ordersPage]);
 
   const productGroups = useMemo(() => {
     const groups = new Map<string, {
@@ -342,6 +365,7 @@ export default function MarketplacePage() {
     setBusy(`sync-${connectionId}`);
     setError(null);
     setSyncProgress(null);
+    setSyncSummary(null);
     const resources = [
       { key: 'PRODUCTS', label: 'produk' },
       { key: 'ORDERS', label: 'pesanan' },
@@ -354,7 +378,30 @@ export default function MarketplacePage() {
       from: range.from.toISOString(),
       to: range.to.toISOString(),
     };
+    const startedAt = new Date().toISOString();
+    const stats: Record<string, SyncResourceStat> = Object.fromEntries(
+      resources.map((resource) => [
+        resource.key,
+        { key: resource.key, label: resource.label, fetched: 0, created: 0, updated: 0 },
+      ])
+    );
+    const fetchOrderTotal = async () => {
+      try {
+        const params = new URLSearchParams({
+          from: rangePayload.from,
+          to: rangePayload.to,
+          connectionId,
+          pageSize: '1',
+        });
+        const response = await fetch(`/api/marketplace/orders?${params}`);
+        const body = await response.json().catch(() => null);
+        return typeof body?.pagination?.total === 'number' ? body.pagination.total : null;
+      } catch {
+        return null;
+      }
+    };
     try {
+      const totalBefore = await fetchOrderTotal();
       for (const resource of resources) {
         let guard = 0;
         let hasMore = true;
@@ -408,6 +455,12 @@ export default function MarketplacePage() {
             break;
           }
           const result = Array.isArray(body?.results) ? body.results[0] : null;
+          if (result) {
+            const stat = stats[resource.key];
+            stat.fetched += Number(result.fetched) || 0;
+            stat.created += Number(result.created) || 0;
+            stat.updated += Number(result.updated) || 0;
+          }
           if (result?.warning) {
             warnings.push(`${resource.label}: ${result.warning}`);
             break;
@@ -419,11 +472,46 @@ export default function MarketplacePage() {
           guard += 1;
         }
       }
+      const totalAfter = await fetchOrderTotal();
+      let newOrders: Order[] = [];
+      try {
+        const params = new URLSearchParams({
+          from: rangePayload.from,
+          to: rangePayload.to,
+          connectionId,
+          pageSize: '100',
+        });
+        const response = await fetch(`/api/marketplace/orders?${params}`);
+        const body = await response.json().catch(() => null);
+        if (Array.isArray(body?.orders)) {
+          newOrders = (body.orders as Order[]).filter(
+            (order) => order.createdAt >= startedAt
+          );
+        }
+      } catch {
+        // The summary modal can render without the detail rows.
+      }
       await loadData();
+      const rangeFormat: Intl.DateTimeFormatOptions = {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+      };
+      setSyncSummary({
+        shopName:
+          connections.find((connection) => connection.id === connectionId)?.shopName ??
+          'Toko',
+        rangeLabel: `${range.from.toLocaleDateString('id-ID', rangeFormat)} – ${range.to.toLocaleDateString('id-ID', rangeFormat)}`,
+        resources: resources.map((resource) => stats[resource.key]),
+        totalBefore,
+        totalAfter,
+        newOrders: newOrders.slice(0, 8),
+        newOrderCount: newOrders.length,
+        warnings,
+        failures,
+      });
       if (failures.length > 0) {
         setError(`Sebagian gagal — ${failures.join('; ')}`);
-      } else if (warnings.length > 0) {
-        setError(`Sinkron utama berhasil. Catatan: ${warnings.join('; ')}`);
       }
     } catch (syncError) {
       setError(syncError instanceof Error ? syncError.message : 'Sinkronisasi gagal');
@@ -479,7 +567,7 @@ export default function MarketplacePage() {
         body: JSON.stringify({
           marketplaceProductId: product.id,
           unitCost,
-          effectiveFrom: `${period}-01`,
+          effectiveFrom: localDateString(syncRange.from),
         }),
       });
       const body = await response.json().catch(() => null);
@@ -489,7 +577,7 @@ export default function MarketplacePage() {
       setProducts((current) =>
         current.map((entry) =>
           entry.id === product.id
-            ? { ...entry, currentCost: unitCost, costEffectiveFrom: `${period}-01` }
+            ? { ...entry, currentCost: unitCost, costEffectiveFrom: localDateString(syncRange.from) }
             : entry
         )
       );
@@ -527,7 +615,7 @@ export default function MarketplacePage() {
     setBusy('export');
     const { exportMarketplaceExcel } = await import('@/lib/marketplace/export');
     await exportMarketplaceExcel({
-      period,
+      period: `${localDateString(syncRange.from)}_${localDateString(syncRange.to)}`,
       orders: orders.map((order) => ({
         ...order,
         status: orderStatusLabel(order),
@@ -594,7 +682,10 @@ export default function MarketplacePage() {
                 key={platform}
                 type="button"
                 className={`btn btn-sm ${selectedPlatform === platform ? 'btn-primary' : 'btn-secondary'}`}
-                onClick={() => setSelectedPlatform(platform)}
+                onClick={() => {
+                  setSelectedPlatform(platform);
+                  setOrdersPage(1);
+                }}
                 aria-pressed={selectedPlatform === platform}
               >
                 <Store size={15} />
@@ -605,7 +696,10 @@ export default function MarketplacePage() {
           <div className="marketplace-sync-controls">
             <SyncDateRangePicker
               value={syncRange}
-              onChange={setSyncRange}
+              onChange={(next) => {
+                setSyncRange(next);
+                setOrdersPage(1);
+              }}
               disabled={Boolean(busy?.startsWith('sync-'))}
             />
             <button
@@ -617,13 +711,6 @@ export default function MarketplacePage() {
               {busy?.startsWith('sync-') ? 'Menyinkronkan…' : 'Sinkronisasi Data'}
             </button>
           </div>
-          <input
-            type="month"
-            className="form-input"
-            value={period}
-            onChange={(event) => setPeriod(event.target.value)}
-            aria-label="Periode marketplace"
-          />
           <button className="btn btn-secondary" onClick={exportData} disabled={!overview || busy === 'export'}>
             <Download size={17} /> {busy === 'export' ? 'Menyiapkan…' : 'Export'}
           </button>
@@ -751,6 +838,27 @@ export default function MarketplacePage() {
               </table>
             </div>
           ) : <EmptyState title="Belum ada pesanan" copy="Pesanan akan muncul setelah toko berhasil disinkronkan." />}
+          {ordersPagination && ordersPagination.pages > 1 ? (
+            <div className="marketplace-pagination">
+              <button
+                className="btn btn-secondary btn-sm"
+                onClick={() => setOrdersPage((current) => Math.max(1, current - 1))}
+                disabled={ordersPage <= 1 || loading}
+              >
+                Sebelumnya
+              </button>
+              <span>
+                Halaman {ordersPagination.page} dari {ordersPagination.pages} · {ordersPagination.total} pesanan
+              </span>
+              <button
+                className="btn btn-secondary btn-sm"
+                onClick={() => setOrdersPage((current) => Math.min(ordersPagination.pages, current + 1))}
+                disabled={ordersPage >= ordersPagination.pages || loading}
+              >
+                Berikutnya
+              </button>
+            </div>
+          ) : null}
         </div>
       ) : tab === 'products' ? (
         <div className="glass-card-static marketplace-table-card">
@@ -877,11 +985,11 @@ export default function MarketplacePage() {
               <div className="marketplace-connection-copy">
                 <span>{platformLabel(connection.platform)}</span><h3>{connection.shopName}</h3>
                 <p>{connection.lastOrderSyncAt ? `Sinkron terakhir ${new Date(connection.lastOrderSyncAt).toLocaleString('id-ID')}` : 'Belum pernah disinkronkan'}</p>
+                <small className="marketplace-connection-hint">Gunakan tombol “Sinkronisasi Data” di atas untuk menarik pesanan sesuai rentang tanggal.</small>
                 {connection.lastSyncError ? <small className="marketplace-negative">{connection.lastSyncError}</small> : null}
               </div>
               <span className={`badge ${statusClass(connection.status)}`}>{statusLabel(connection.status)}</span>
               <div className="marketplace-connection-actions">
-                <button className="btn btn-primary btn-sm" onClick={() => void syncConnection(connection.id)} disabled={Boolean(busy?.startsWith('sync-'))}><RefreshCw size={15} className={busy === `sync-${connection.id}` ? 'spin' : ''} /> {busy === `sync-${connection.id}` ? (syncProgress?.replace('Menyinkronkan ', 'Sinkron ') ?? 'Sinkron…') : 'Sinkronkan'}</button>
                 <button className="btn btn-ghost btn-sm" onClick={() => disconnect(connection)} disabled={busy === `disconnect-${connection.id}`}><Unlink size={15} /> Putuskan</button>
               </div>
             </div>
@@ -890,6 +998,121 @@ export default function MarketplacePage() {
           <ConnectCard platform="tiktok_shop" title="TikTok Shop" copy="Pesanan, finance/settlement, produk, dan Shop Ads. Aktifkan scope Product, Order, dan Finance di Partner Center." />
         </div>
       )}
+
+      {syncSummary ? (
+        <div
+          className="marketplace-sync-summary-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Hasil sinkronisasi"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setSyncSummary(null);
+          }}
+        >
+          <div className="marketplace-sync-summary glass-card-static">
+            <header className="marketplace-sync-summary-header">
+              <div>
+                <h2>Hasil Sinkronisasi</h2>
+                <p>
+                  {syncSummary.shopName} · {syncSummary.rangeLabel}
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setSyncSummary(null)}
+                aria-label="Tutup"
+              >
+                <X size={18} />
+              </button>
+            </header>
+
+            <div className="marketplace-sync-summary-kpis">
+              <div className="marketplace-sync-summary-kpi is-new">
+                <strong>{syncSummary.newOrderCount}</strong>
+                <span>Pesanan baru</span>
+              </div>
+              <div className="marketplace-sync-summary-kpi">
+                <strong>
+                  {syncSummary.resources.reduce((sum, item) => sum + item.updated, 0)}
+                </strong>
+                <span>Pembaruan</span>
+              </div>
+              <div className="marketplace-sync-summary-kpi">
+                <strong>{syncSummary.totalBefore ?? '—'}</strong>
+                <span>Total sebelum</span>
+              </div>
+              <div className="marketplace-sync-summary-kpi is-total">
+                <strong>{syncSummary.totalAfter ?? '—'}</strong>
+                <span>Total sesudah</span>
+              </div>
+            </div>
+
+            <div className="marketplace-sync-summary-resources">
+              {syncSummary.resources.map((resource) => (
+                <div key={resource.key}>
+                  <span className="marketplace-sync-summary-resource-label">
+                    {resource.label}
+                  </span>
+                  <span>
+                    {resource.created} baru · {resource.updated} diperbarui
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            {syncSummary.newOrders.length > 0 ? (
+              <div className="marketplace-sync-summary-orders">
+                <h3>Pesanan baru masuk</h3>
+                <ul>
+                  {syncSummary.newOrders.map((order) => (
+                    <li key={order.id}>
+                      <div>
+                        <strong>{order.orderNumber || order.id}</strong>
+                        <small>
+                          {new Date(order.orderedAt).toLocaleDateString('id-ID')} ·{' '}
+                          {orderStatusLabel(order)}
+                          {order.isCod ? ' · COD' : ''}
+                        </small>
+                      </div>
+                      <span className="currency">{formatCurrency(order.grossSales)}</span>
+                    </li>
+                  ))}
+                </ul>
+                {syncSummary.newOrderCount > syncSummary.newOrders.length ? (
+                  <small>
+                    … dan {syncSummary.newOrderCount - syncSummary.newOrders.length} pesanan
+                    baru lainnya
+                  </small>
+                ) : null}
+              </div>
+            ) : null}
+
+            {syncSummary.warnings.length > 0 || syncSummary.failures.length > 0 ? (
+              <div className="marketplace-sync-summary-notes">
+                {syncSummary.failures.map((failure) => (
+                  <p key={failure} className="marketplace-negative">
+                    {failure}
+                  </p>
+                ))}
+                {syncSummary.warnings.map((warning) => (
+                  <p key={warning}>{warning}</p>
+                ))}
+              </div>
+            ) : null}
+
+            <footer className="marketplace-sync-summary-footer">
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => setSyncSummary(null)}
+              >
+                Selesai
+              </button>
+            </footer>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
