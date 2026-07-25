@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { requireMarketplacePreviewAccess } from '@/lib/marketplace/access';
+import { requireMarketplaceAccess } from '@/lib/marketplace/access';
 import { syncMarketplaceConnection } from '@/lib/marketplace/sync';
 import type { MarketplaceSyncResource } from '@/lib/marketplace/types';
 import { checkRateLimit, rateLimitResponse } from '@/lib/rate-limit';
@@ -10,7 +10,7 @@ export const dynamic = 'force-dynamic';
 const RESOURCES = new Set<MarketplaceSyncResource>(['ORDERS', 'PRODUCTS', 'FINANCE', 'ADS']);
 
 export async function POST(request: Request) {
-  const authResult = await requireMarketplacePreviewAccess({ write: true });
+  const authResult = await requireMarketplaceAccess({ write: true });
   if (!authResult.ok) return authResult.response;
   const limited = checkRateLimit(authResult.auth.userId, {
     name: 'marketplace-sync',

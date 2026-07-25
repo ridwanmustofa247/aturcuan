@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { Prisma } from '@prisma/client';
-import { requireMarketplacePreviewAccess } from '@/lib/marketplace/access';
+import { requireMarketplaceAccess } from '@/lib/marketplace/access';
 import {
   averageMarketplaceFeeRate,
   estimateMarketplaceFee,
@@ -9,8 +9,10 @@ import { sanitizeMarketplaceOrderCosts } from '@/lib/marketplace/analytics/recal
 import { prisma } from '@/lib/prisma';
 import { parseMarketplacePlatform } from '@/lib/marketplace/providers';
 
+const CANCELLED_ORDER_STATUSES = ['CANCELLED', 'IN_CANCEL', 'RETURNED', 'TO_RETURN'];
+
 export async function GET(request: Request) {
-  const authResult = await requireMarketplacePreviewAccess();
+  const authResult = await requireMarketplaceAccess();
   if (!authResult.ok) return authResult.response;
   const query = new URL(request.url).searchParams;
   const page = Math.max(1, Number(query.get('page') || 1));
@@ -20,6 +22,10 @@ export async function GET(request: Request) {
   const from = query.get('from') ? new Date(query.get('from')!) : undefined;
   const to = query.get('to') ? new Date(query.get('to')!) : undefined;
   const connectionId = query.get('connectionId') || undefined;
+  const search = query.get('search')?.trim().slice(0, 120) || undefined;
+  const status = query.get('status')?.trim().toUpperCase() || undefined;
+  const profit = query.get('profit');
+  const payment = query.get('payment');
 
   // Drop phantom HPP left by older wrong SKU matching before rendering.
   await sanitizeMarketplaceOrderCosts({
@@ -27,9 +33,8 @@ export async function GET(request: Request) {
     connectionId,
   });
 
-  const where: Prisma.MarketplaceOrderWhereInput = {
+  const baseWhere: Prisma.MarketplaceOrderWhereInput = {
     companyId: authResult.auth.companyId,
-    ...(query.get('status') ? { status: query.get('status')! } : {}),
     ...(connectionId ? { connectionId } : {}),
     ...(platform ? { connection: { platform } } : {}),
     ...(from || to
@@ -40,8 +45,42 @@ export async function GET(request: Request) {
           },
         }
       : {}),
+    ...(search
+      ? {
+          OR: [
+            { externalOrderId: { contains: search } },
+            { orderNumber: { contains: search } },
+            { buyerAlias: { contains: search } },
+            {
+              items: {
+                some: {
+                  OR: [
+                    { name: { contains: search } },
+                    { externalSku: { contains: search } },
+                  ],
+                },
+              },
+            },
+          ],
+        }
+      : {}),
   };
-  const [orders, total, feeSamples] = await Promise.all([
+  const where: Prisma.MarketplaceOrderWhereInput = { ...baseWhere };
+  if (status) where.status = status;
+  if (profit === 'profit') {
+    where.profitBeforeAds = { gt: 0 };
+    where.NOT = { status: { in: CANCELLED_ORDER_STATUSES } };
+  } else if (profit === 'loss') {
+    where.profitBeforeAds = { lt: 0 };
+    where.NOT = { status: { in: CANCELLED_ORDER_STATUSES } };
+  } else if (profit === 'break_even') {
+    where.profitBeforeAds = { equals: 0 };
+    where.NOT = { status: { in: CANCELLED_ORDER_STATUSES } };
+  }
+  if (payment === 'cod') where.isCod = true;
+  if (payment === 'non_cod') where.isCod = false;
+
+  const [orders, total, feeSamples, statusGroups] = await Promise.all([
     prisma.marketplaceOrder.findMany({
       where,
       include: {
@@ -70,6 +109,11 @@ export async function GET(request: Request) {
       },
       orderBy: { orderedAt: 'desc' },
       take: 80,
+    }),
+    prisma.marketplaceOrder.groupBy({
+      by: ['status'],
+      where: baseWhere,
+      _count: { _all: true },
     }),
   ]);
 
@@ -170,5 +214,10 @@ export async function GET(request: Request) {
       };
     }),
     pagination: { page, pageSize, total, pages: Math.ceil(total / pageSize) },
+    filters: {
+      statuses: statusGroups
+        .map((group) => ({ value: group.status, count: group._count._all }))
+        .sort((left, right) => left.value.localeCompare(right.value)),
+    },
   });
 }

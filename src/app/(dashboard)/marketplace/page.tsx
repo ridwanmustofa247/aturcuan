@@ -1,7 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useSession } from 'next-auth/react';
+import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import {
   BarChart3,
   CheckCircle2,
@@ -12,6 +11,7 @@ import {
   Loader2,
   Package,
   RefreshCw,
+  Search,
   ShoppingBag,
   TrendingUp,
   Unlink,
@@ -206,6 +206,9 @@ const orderStatusLabel = (order: Order) => {
   return base ?? order.status.replace(/_/g, ' ').toLowerCase();
 };
 
+const orderStatusFilterLabel = (status: string) =>
+  ORDER_STATUS_LABELS[status.toUpperCase()] ?? status.replace(/_/g, ' ').toLowerCase();
+
 const orderStatusClass = (order: Order) => {
   const status = order.status.toUpperCase();
   if (status === 'DELIVERED') return order.isSettled ? 'emerald' : 'amber';
@@ -237,6 +240,7 @@ const localDateString = (date: Date) =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 
 type OrdersPagination = { page: number; pageSize: number; total: number; pages: number };
+type OrderStatusOption = { value: string; count: number };
 type SyncResourceStat = { key: string; label: string; fetched: number; created: number; updated: number };
 type SyncLoadingState = {
   shopName: string;
@@ -259,9 +263,6 @@ type SyncSummary = {
 };
 
 export default function MarketplacePage() {
-  const { data: session, status: sessionStatus } = useSession();
-  const user = session?.user as { isSuperAdmin?: boolean } | undefined;
-  const enabled = Boolean(user?.isSuperAdmin);
   const [tab, setTab] = useState<Tab>('overview');
   const [selectedPlatform, setSelectedPlatform] = useState<Platform>('TIKTOK_SHOP');
   const [syncRange, setSyncRange] = useState<SyncDateRange>(() => defaultSyncDateRange());
@@ -270,6 +271,13 @@ export default function MarketplacePage() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [ordersPage, setOrdersPage] = useState(1);
   const [ordersPagination, setOrdersPagination] = useState<OrdersPagination | null>(null);
+  const [ordersLoading, setOrdersLoading] = useState(true);
+  const [orderSearchInput, setOrderSearchInput] = useState('');
+  const [orderSearch, setOrderSearch] = useState('');
+  const [orderStatus, setOrderStatus] = useState('');
+  const [orderProfit, setOrderProfit] = useState('');
+  const [orderPayment, setOrderPayment] = useState('');
+  const [orderStatusOptions, setOrderStatusOptions] = useState<OrderStatusOption[]>([]);
   const [products, setProducts] = useState<MarketplaceProduct[]>([]);
   const [costDrafts, setCostDrafts] = useState<Record<string, string>>({});
   const [collapsedProductGroups, setCollapsedProductGroups] = useState<Record<string, boolean>>({});
@@ -293,36 +301,28 @@ export default function MarketplacePage() {
   );
 
   const loadData = useCallback(async () => {
-    if (!enabled) {
-      setLoading(false);
-      return;
-    }
     setLoading(true);
     setError(null);
     try {
       const query = new URLSearchParams(range);
       query.set('platform', selectedPlatform);
-      const [connectionsRes, overviewRes, ordersRes, productsRes] = await Promise.all([
+      const [connectionsRes, overviewRes, productsRes] = await Promise.all([
         fetch('/api/marketplace/connections'),
         fetch(`/api/marketplace/overview?${query}`),
-        fetch(`/api/marketplace/orders?${query}&pageSize=50&page=${ordersPage}`),
         fetch(`/api/marketplace/products?platform=${selectedPlatform}`),
       ]);
-      const failed = [connectionsRes, overviewRes, ordersRes, productsRes].find((res) => !res.ok);
+      const failed = [connectionsRes, overviewRes, productsRes].find((res) => !res.ok);
       if (failed) {
         const body = await failed.json().catch(() => ({}));
         throw new Error(body.error || 'Gagal memuat data marketplace');
       }
-      const [connectionData, overviewData, orderData, productData] = await Promise.all([
+      const [connectionData, overviewData, productData] = await Promise.all([
         connectionsRes.json(),
         overviewRes.json(),
-        ordersRes.json(),
         productsRes.json(),
       ]);
       setConnections(connectionData.connections);
       setOverview(overviewData);
-      setOrders(orderData.orders);
-      setOrdersPagination(orderData.pagination ?? null);
       setProducts(productData.products);
       setCostDrafts(
         Object.fromEntries(
@@ -339,7 +339,39 @@ export default function MarketplacePage() {
     } finally {
       setLoading(false);
     }
-  }, [enabled, range, selectedPlatform, ordersPage]);
+  }, [range, selectedPlatform]);
+
+  const loadOrders = useCallback(async () => {
+    setOrdersLoading(true);
+    setError(null);
+    try {
+      const query = new URLSearchParams(range);
+      query.set('platform', selectedPlatform);
+      query.set('pageSize', '50');
+      query.set('page', String(ordersPage));
+      if (orderSearch) query.set('search', orderSearch);
+      if (orderStatus) query.set('status', orderStatus);
+      if (orderProfit) query.set('profit', orderProfit);
+      if (orderPayment) query.set('payment', orderPayment);
+      const response = await fetch(`/api/marketplace/orders?${query}`);
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.error || 'Gagal memuat pesanan marketplace');
+      }
+      const data = await response.json();
+      setOrders(data.orders);
+      setOrdersPagination(data.pagination ?? null);
+      setOrderStatusOptions(data.filters?.statuses ?? []);
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : 'Gagal memuat pesanan marketplace');
+    } finally {
+      setOrdersLoading(false);
+    }
+  }, [range, selectedPlatform, ordersPage, orderSearch, orderStatus, orderProfit, orderPayment]);
+
+  const refreshMarketplaceData = useCallback(async () => {
+    await Promise.all([loadData(), loadOrders()]);
+  }, [loadData, loadOrders]);
 
   const productGroups = useMemo(() => {
     const groups = new Map<string, {
@@ -384,11 +416,36 @@ export default function MarketplacePage() {
     };
   }, [products]);
 
+  const visibleOrderStatusOptions = useMemo(() => {
+    if (!orderStatus || orderStatusOptions.some((option) => option.value === orderStatus)) {
+      return orderStatusOptions;
+    }
+    return [{ value: orderStatus, count: 0 }, ...orderStatusOptions];
+  }, [orderStatus, orderStatusOptions]);
+
+  const hasOrderFilters = Boolean(
+    orderSearchInput || orderSearch || orderStatus || orderProfit || orderPayment
+  );
+
   useEffect(() => {
     // Data loading is intentionally tied to the selected accounting period.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    void loadOrders();
+  }, [loadOrders]);
+
+  useEffect(() => {
+    const nextSearch = orderSearchInput.trim();
+    if (nextSearch === orderSearch) return;
+    const timer = window.setTimeout(() => {
+      setOrderSearch(nextSearch);
+      setOrdersPage(1);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [orderSearchInput, orderSearch]);
 
   useEffect(() => {
     if (
@@ -621,7 +678,7 @@ export default function MarketplacePage() {
       } catch {
         // The summary modal can render without the detail rows.
       }
-      await loadData();
+      await refreshMarketplaceData();
       setSyncSummary({
         shopName,
         rangeLabel,
@@ -698,7 +755,7 @@ export default function MarketplacePage() {
       const body = await response.json().catch(() => ({}));
       setError(body.error || 'Gagal memutus koneksi');
     }
-    await loadData();
+    await refreshMarketplaceData();
     setBusy(null);
   };
 
@@ -797,47 +854,13 @@ export default function MarketplacePage() {
     setBusy(null);
   };
 
-  if (sessionStatus === 'loading') {
-    return (
-      <div className="stats-grid">
-        {[1, 2, 3, 4].map((item) => (
-          <div key={item} className="glass-card stat-card skeleton marketplace-skeleton" />
-        ))}
-      </div>
-    );
-  }
-
-  if (!enabled) {
-    return (
-      <div>
-        <div className="page-header">
-          <div>
-            <h1 className="page-title">Marketplace</h1>
-            <p className="page-subtitle">Kelola penjualan lintas marketplace dalam satu tempat.</p>
-          </div>
-        </div>
-        <div className="glass-card-static marketplace-upgrade">
-          <span className="badge amber">COMING SOON</span>
-          <ShoppingBag size={42} />
-          <h2>Marketplace segera hadir</h2>
-          <p>
-            Integrasi Shopee dan TikTok Shop sedang dalam tahap uji coba terbatas.
-            Nantikan analisis pesanan, laba, settlement, dan performa iklan langsung di AturCuan.
-          </p>
-        </div>
-      </div>
-    );
-  }
-
   const totals = overview?.totals ?? EMPTY_TOTALS;
 
   return (
     <div className="marketplace-page">
       <div className="page-header marketplace-header">
         <div>
-          <h1 className="page-title">
-            Marketplace <span className="badge amber">SUPER ADMIN PREVIEW</span>
-          </h1>
+          <h1 className="page-title">Marketplace</h1>
           <p className="page-subtitle">
             Laba pesanan dan performa {platformLabel(selectedPlatform)}.
           </p>
@@ -870,7 +893,7 @@ export default function MarketplacePage() {
       {error ? (
         <div className="alert alert-danger marketplace-alert">
           <span>{error}</span>
-          <button className="btn btn-secondary btn-sm" onClick={() => void loadData()}>Coba lagi</button>
+          <button className="btn btn-secondary btn-sm" onClick={() => void refreshMarketplaceData()}>Coba lagi</button>
         </div>
       ) : null}
       <div className="marketplace-navigation">
@@ -957,8 +980,88 @@ export default function MarketplacePage() {
       ) : tab === 'orders' ? (
         <div className="glass-card-static marketplace-table-card">
           <div className="marketplace-section-heading"><div><h2>Pesanan</h2><p>Rincian omzet, biaya, HPP, dan laba per pesanan.</p></div></div>
+          <div className="marketplace-orders-toolbar" aria-label="Filter pesanan">
+            <label className="form-input-with-icon marketplace-order-search">
+              <Search size={16} className="form-input-icon" aria-hidden />
+              <input
+                className="form-input"
+                type="search"
+                value={orderSearchInput}
+                onChange={(event) => setOrderSearchInput(event.target.value)}
+                placeholder="Cari nomor pesanan, produk, atau SKU"
+                aria-label="Cari pesanan, produk, atau SKU"
+              />
+            </label>
+            <div className="marketplace-order-filters">
+              <label className="marketplace-order-filter">
+                <span>Status pesanan</span>
+                <select
+                  className="form-input"
+                  value={orderStatus}
+                  onChange={(event) => {
+                    setOrderStatus(event.target.value);
+                    setOrdersPage(1);
+                  }}
+                >
+                  <option value="">Semua status</option>
+                  {visibleOrderStatusOptions.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {orderStatusFilterLabel(option.value)} ({option.count})
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="marketplace-order-filter">
+                <span>Laba/rugi</span>
+                <select
+                  className="form-input"
+                  value={orderProfit}
+                  onChange={(event) => {
+                    setOrderProfit(event.target.value);
+                    setOrdersPage(1);
+                  }}
+                >
+                  <option value="">Semua hasil</option>
+                  <option value="profit">Untung</option>
+                  <option value="loss">Rugi</option>
+                  <option value="break_even">Impas / belum ada laba</option>
+                </select>
+              </label>
+              <label className="marketplace-order-filter">
+                <span>Pembayaran</span>
+                <select
+                  className="form-input"
+                  value={orderPayment}
+                  onChange={(event) => {
+                    setOrderPayment(event.target.value);
+                    setOrdersPage(1);
+                  }}
+                >
+                  <option value="">Semua pembayaran</option>
+                  <option value="cod">COD</option>
+                  <option value="non_cod">Non-COD</option>
+                </select>
+              </label>
+            </div>
+            {hasOrderFilters ? (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm marketplace-order-filter-reset"
+                onClick={() => {
+                  setOrderSearchInput('');
+                  setOrderSearch('');
+                  setOrderStatus('');
+                  setOrderProfit('');
+                  setOrderPayment('');
+                  setOrdersPage(1);
+                }}
+              >
+                <X size={15} /> Reset
+              </button>
+            ) : null}
+          </div>
           {orders.length ? (
-            <div className="marketplace-table-wrap">
+            <div className="marketplace-table-wrap" aria-busy={ordersLoading}>
               <table className="data-table marketplace-orders-table">
                 <thead><tr><th>Pesanan</th><th>SKU</th><th>Status</th><th>Total pendapatan</th><th>Total biaya</th><th>HPP</th><th>Laba</th></tr></thead>
                 <tbody>{orders.map((order) => {
@@ -1019,14 +1122,14 @@ export default function MarketplacePage() {
                     <td className="currency marketplace-order-money">
                       {totalBiaya != null && totalBiaya > 0 ? (
                         <span className="marketplace-fee-value">
+                          {usesEstimatedFee ? (
+                            <span className="badge marketplace-estimate-badge">Estimasi</span>
+                          ) : null}
                           <span>{formatCurrency(totalBiaya)}</span>
                           {totalBiayaPercentage != null ? (
                             <small className="marketplace-fee-percent">
                               {formatPercentage(totalBiayaPercentage)} potongan
                             </small>
-                          ) : null}
-                          {usesEstimatedFee ? (
-                            <span className="badge marketplace-estimate-badge">Estimasi</span>
                           ) : null}
                         </span>
                       ) : isCancelledOrder ? (
@@ -1054,8 +1157,8 @@ export default function MarketplacePage() {
                         <span className="marketplace-empty-value">—</span>
                       ) : usesEstimatedFee ? (
                         <span className="marketplace-estimate-value">
-                          {formatCurrency(displayedProfit)}
                           <span className="badge marketplace-estimate-badge">Estimasi</span>
+                          {formatCurrency(displayedProfit)}
                         </span>
                       ) : (
                         formatCurrency(displayedProfit)
@@ -1066,13 +1169,22 @@ export default function MarketplacePage() {
                 })}</tbody>
               </table>
             </div>
-          ) : <EmptyState title="Belum ada pesanan" copy="Pesanan akan muncul setelah toko berhasil disinkronkan." />}
+          ) : (
+            <EmptyState
+              title={hasOrderFilters ? 'Pesanan tidak ditemukan' : 'Belum ada pesanan'}
+              copy={
+                hasOrderFilters
+                  ? 'Coba ubah kata kunci atau filter pesanan.'
+                  : 'Pesanan akan muncul setelah toko berhasil disinkronkan.'
+              }
+            />
+          )}
           {ordersPagination && ordersPagination.pages > 1 ? (
             <div className="marketplace-pagination">
               <button
                 className="btn btn-secondary btn-sm"
                 onClick={() => setOrdersPage((current) => Math.max(1, current - 1))}
-                disabled={ordersPage <= 1 || loading}
+                disabled={ordersPage <= 1 || ordersLoading}
               >
                 Sebelumnya
               </button>
@@ -1082,7 +1194,7 @@ export default function MarketplacePage() {
               <button
                 className="btn btn-secondary btn-sm"
                 onClick={() => setOrdersPage((current) => Math.min(ordersPagination.pages, current + 1))}
-                disabled={ordersPage >= ordersPagination.pages || loading}
+                disabled={ordersPage >= ordersPagination.pages || ordersLoading}
               >
                 Berikutnya
               </button>
@@ -1302,23 +1414,23 @@ export default function MarketplacePage() {
                   Math.round(((finished + (hasActive ? 0.45 : 0)) / total) * 100)
                 );
                 return (
-                  <div className="marketplace-sync-progress">
+                  <div className="marketplace-sync-loading-overview">
                     <div
-                      className="marketplace-sync-progress-track"
+                      className="marketplace-sync-progress-ring"
                       role="progressbar"
                       aria-valuemin={0}
                       aria-valuemax={100}
                       aria-valuenow={progress}
                       aria-label="Progres sinkronisasi"
+                      style={{ '--sync-progress': `${progress * 3.6}deg` } as CSSProperties}
                     >
-                      <div
-                        className="marketplace-sync-progress-bar"
-                        style={{ width: `${progress}%` }}
-                      />
+                      <strong>{progress}%</strong>
+                      <span>selesai</span>
                     </div>
-                    <div className="marketplace-sync-progress-meta">
-                      <span>{progress}%</span>
-                      <span>{syncElapsed}s</span>
+                    <div className="marketplace-sync-loading-overview-copy">
+                      <span className="marketplace-sync-loading-eyebrow">Sedang diproses</span>
+                      <strong>{syncLoading.activeLabel}</strong>
+                      <span>{finished} dari {total} tahapan selesai · {syncElapsed} detik</span>
                     </div>
                   </div>
                 );
@@ -1329,23 +1441,34 @@ export default function MarketplacePage() {
                     key={step.key}
                     className={`marketplace-sync-loading-chip is-${step.status}`}
                   >
-                    {step.status === 'done' ? (
-                      <CheckCircle2 size={14} aria-hidden />
-                    ) : step.status === 'active' ? (
-                      <Loader2 size={14} className="spin" aria-hidden />
-                    ) : step.status === 'warn' ? (
-                      <span className="marketplace-sync-loading-chip-warn" aria-hidden>
-                        !
-                      </span>
-                    ) : (
-                      <span className="marketplace-sync-loading-chip-pending" aria-hidden />
-                    )}
-                    <span>{step.label}</span>
+                    <span className="marketplace-sync-loading-step-icon" aria-hidden>
+                      {step.status === 'done' ? (
+                        <CheckCircle2 size={15} />
+                      ) : step.status === 'active' ? (
+                        <Loader2 size={15} className="spin" />
+                      ) : step.status === 'warn' ? (
+                        <span className="marketplace-sync-loading-chip-warn">!</span>
+                      ) : (
+                        <span className="marketplace-sync-loading-chip-pending" />
+                      )}
+                    </span>
+                    <span className="marketplace-sync-loading-step-copy">
+                      <strong>{step.label}</strong>
+                      <small>
+                        {step.status === 'done'
+                          ? 'Selesai'
+                          : step.status === 'active'
+                            ? 'Sedang diproses'
+                            : step.status === 'warn'
+                              ? 'Perlu perhatian'
+                              : 'Menunggu giliran'}
+                      </small>
+                    </span>
                   </li>
                 ))}
               </ul>
               <p className="marketplace-sync-loading-detail" role="status">
-                <strong>{syncLoading.activeLabel}</strong>
+                <strong>Info proses</strong>
                 <span>{syncLoading.detail}</span>
               </p>
             </div>

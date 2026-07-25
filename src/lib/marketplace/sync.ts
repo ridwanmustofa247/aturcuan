@@ -34,6 +34,19 @@ type SyncResult = Counters & {
   nextCursor?: string;
 };
 
+const catalogVariantKey = (product: Pick<NormalizedProduct, 'externalProductId' | 'externalSku'>) =>
+  `${product.externalProductId}\u0000${product.externalSku}`;
+
+type CatalogProduct = {
+  id: string;
+  externalSku: string;
+  name: string;
+  thumbnailUrl: string | null;
+  status: string;
+  productId: string | null;
+  costs: Array<{ unitCost: Prisma.Decimal; effectiveFrom: Date }>;
+};
+
 function emptyCounters(): Counters {
   return { fetched: 0, created: 0, updated: 0 };
 }
@@ -89,7 +102,11 @@ async function usableCredentials(connection: MarketplaceConnection) {
   return refreshed.credentials;
 }
 
-async function upsertProduct(connection: MarketplaceConnection, product: NormalizedProduct) {
+async function upsertProduct(
+  connection: MarketplaceConnection,
+  product: NormalizedProduct,
+  createdVariants?: Set<string>
+) {
   const thumbnailUrl = compactMarketplaceThumbnailUrl(product.thumbnailUrl) ?? null;
   const key = {
     connectionId: connection.id,
@@ -142,7 +159,106 @@ async function upsertProduct(connection: MarketplaceConnection, product: Normali
       status: product.status,
     },
   });
+  if (!existingExact) createdVariants?.add(catalogVariantKey(product));
   return existingExact ? 'updated' : 'created';
+}
+
+/**
+ * A marketplace SKU can be edited without changing its parent product ID. The catalog key
+ * includes the SKU, so reconcile variants received in the same product page and retire any
+ * old SKU that is no longer returned by the marketplace.
+ */
+async function reconcileProductVariants(
+  connection: MarketplaceConnection,
+  products: NormalizedProduct[],
+  createdVariants: Set<string>
+) {
+  const byExternalProductId = new Map<string, NormalizedProduct[]>();
+  for (const product of products) {
+    const group = byExternalProductId.get(product.externalProductId) ?? [];
+    group.push(product);
+    byExternalProductId.set(product.externalProductId, group);
+  }
+
+  for (const [externalProductId, incoming] of byExternalProductId) {
+    const current = (await prisma.marketplaceProduct.findMany({
+      where: { connectionId: connection.id, externalProductId },
+      select: {
+        id: true,
+        externalSku: true,
+        name: true,
+        thumbnailUrl: true,
+        status: true,
+        productId: true,
+        costs: { select: { unitCost: true, effectiveFrom: true } },
+      },
+    })) as CatalogProduct[];
+    const incomingSkus = new Set(incoming.map((product) => product.externalSku));
+    const stale = current.filter((product) => !incomingSkus.has(product.externalSku));
+    const fresh = current.filter((product) => createdVariants.has(catalogVariantKey({
+      externalProductId,
+      externalSku: product.externalSku,
+    })));
+    const mergedStaleIds = new Set<string>();
+    const consumedFreshIds = new Set<string>();
+
+    for (const oldProduct of stale) {
+      const sameName = fresh.filter(
+        (product) => !consumedFreshIds.has(product.id) && product.name === oldProduct.name
+      );
+      // A one-variant product can have a SKU-only name, so its name changes together with the SKU.
+      const replacement =
+        sameName.length === 1
+          ? sameName[0]
+          : stale.length === 1 && fresh.length === 1
+            ? fresh[0]
+            : null;
+      if (!replacement) continue;
+
+      await prisma.$transaction(async (tx) => {
+        for (const cost of replacement.costs) {
+          await tx.marketplaceProductCost.upsert({
+            where: {
+              marketplaceProductId_effectiveFrom: {
+                marketplaceProductId: oldProduct.id,
+                effectiveFrom: cost.effectiveFrom,
+              },
+            },
+            create: {
+              companyId: connection.companyId,
+              marketplaceProductId: oldProduct.id,
+              unitCost: cost.unitCost,
+              effectiveFrom: cost.effectiveFrom,
+            },
+            update: {},
+          });
+        }
+        await tx.marketplaceProduct.delete({ where: { id: replacement.id } });
+        await tx.marketplaceProduct.update({
+          where: { id: oldProduct.id },
+          data: {
+            externalSku: replacement.externalSku,
+            name: replacement.name,
+            thumbnailUrl: replacement.thumbnailUrl,
+            status: replacement.status,
+            ...(oldProduct.productId ? {} : { productId: replacement.productId }),
+          },
+        });
+      });
+      mergedStaleIds.add(oldProduct.id);
+      consumedFreshIds.add(replacement.id);
+    }
+
+    const staleIds = stale
+      .filter((product) => !mergedStaleIds.has(product.id) && product.status !== 'ARCHIVED')
+      .map((product) => product.id);
+    if (staleIds.length) {
+      await prisma.marketplaceProduct.updateMany({
+        where: { id: { in: staleIds } },
+        data: { status: 'ARCHIVED' },
+      });
+    }
+  }
 }
 
 async function productAndCost(
@@ -574,7 +690,8 @@ async function syncPages<T>(
   apply: (item: T) => Promise<'created' | 'updated'>,
   maxPages = MAX_PAGES_PER_RUN,
   initialCursor?: string,
-  applyConcurrency = 1
+  applyConcurrency = 1,
+  afterPage?: (items: T[]) => Promise<void>
 ): Promise<SyncResult> {
   const counters = emptyCounters();
   let cursor = initialCursor;
@@ -589,6 +706,7 @@ async function syncPages<T>(
         counters[outcome] += 1;
       }
     }
+    await afterPage?.(result.items);
     if (!result.nextCursor || result.nextCursor === cursor) {
       return { ...counters, hasMore: false };
     }
@@ -706,12 +824,14 @@ export async function syncMarketplaceConnection(input: {
         }
       }
     } else if (input.resource === 'PRODUCTS') {
+      const createdVariants = new Set<string>();
       result = await syncPages(
         (cursor) => provider.listProducts({ credentials, cursor }),
-        (item) => upsertProduct(connection, item),
+        (item) => upsertProduct(connection, item, createdVariants),
         MAX_PAGES_PER_RUN,
         input.cursor,
-        SYNC_WRITE_CONCURRENCY
+        SYNC_WRITE_CONCURRENCY,
+        (items) => reconcileProductVariants(connection, items, createdVariants)
       );
       // Relink existing order lines to refreshed SKU catalog for correct HPP.
       const catalog = await prisma.marketplaceProduct.findMany({

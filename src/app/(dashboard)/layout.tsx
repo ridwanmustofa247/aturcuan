@@ -96,7 +96,6 @@ function DashboardSidebar({
   const canUsePayroll = canUseDebts;
   const canUseInvoicing = canUseDebts;
   const canUseWhatsApp = canUseDebts;
-  const canPreviewMarketplace = Boolean(user?.isSuperAdmin);
 
   const navItems = [
     {
@@ -134,7 +133,6 @@ function DashboardSidebar({
           name: 'Marketplace',
           path: '/marketplace',
           icon: ShoppingBag,
-          badge: canPreviewMarketplace ? 'Preview' : 'Coming Soon',
         },
       ],
     },

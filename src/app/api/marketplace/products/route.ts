@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { Prisma } from '@prisma/client';
-import { requireMarketplacePreviewAccess } from '@/lib/marketplace/access';
+import { requireMarketplaceAccess } from '@/lib/marketplace/access';
 import { prisma } from '@/lib/prisma';
 import { recalculateMarketplaceProductCosts } from '@/lib/marketplace/analytics/recalculate';
 import { parseMarketplacePlatform } from '@/lib/marketplace/providers';
@@ -9,7 +9,7 @@ import { compactMarketplaceThumbnailUrl } from '@/lib/marketplace/thumbnail';
 export const maxDuration = 120;
 
 export async function GET(request: Request) {
-  const authResult = await requireMarketplacePreviewAccess();
+  const authResult = await requireMarketplaceAccess();
   if (!authResult.ok) return authResult.response;
   const query = new URL(request.url).searchParams;
   const platformValue = query.get('platform');
@@ -20,6 +20,7 @@ export async function GET(request: Request) {
   const products = await prisma.marketplaceProduct.findMany({
     where: {
       companyId: authResult.auth.companyId,
+      status: { not: 'ARCHIVED' },
       ...(query.get('connectionId') ? { connectionId: query.get('connectionId')! } : {}),
       ...(platform ? { connection: { platform } } : {}),
     },
@@ -42,7 +43,7 @@ export async function GET(request: Request) {
 }
 
 export async function PATCH(request: Request) {
-  const authResult = await requireMarketplacePreviewAccess({ write: true });
+  const authResult = await requireMarketplaceAccess({ write: true });
   if (!authResult.ok) return authResult.response;
   const body = (await request.json().catch(() => null)) as {
     marketplaceProductId?: string;
