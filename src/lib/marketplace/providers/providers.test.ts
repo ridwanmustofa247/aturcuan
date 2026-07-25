@@ -365,4 +365,39 @@ describe('TikTok Shop provider contract', () => {
     expect(total).toBe(25149);
     expect(fees.some((fee) => fee.label === 'Biaya marketplace lainnya')).toBe(true);
   });
+
+  it('membaca semua key di dalam fee_tax_breakdown.fee termasuk field baru', () => {
+    const fees = feesFromTikTokStatementTransactions({
+      sku_transactions: [
+        {
+          id: 'sku-1',
+          fee_tax_amount: '24159',
+          fee_tax_breakdown: {
+            fee: {
+              platform_commission_amount: '5648',
+              dynamic_commission_amount: '5480',
+              affiliate_commission_amount: '147',
+              voucher_xtra_service_fee_amount: '5817',
+              xtra_plan_service_fee_amount: '5817',
+              fee_per_item_sold_amount: '1250',
+            },
+          },
+        },
+      ],
+    });
+    const total = fees.reduce((sum, fee) => sum + Number(fee.amount), 0);
+    expect(total).toBe(24159);
+    expect(fees.some((fee) => fee.label === 'Komisi dinamis')).toBe(true);
+    expect(fees.filter((fee) => fee.label.includes('Growth Xtra')).length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('memakai fee_tax_amount order-level jika sku_transactions kosong', () => {
+    const fees = feesFromTikTokStatementTransactions({
+      order_id: '585024125537059928',
+      fee_tax_amount: '24159',
+      est_shipping_cost_amount: '990',
+    });
+    expect(fees).toHaveLength(1);
+    expect(Number(fees[0]?.amount)).toBe(24159);
+  });
 });

@@ -379,17 +379,25 @@ async function upsertSettlement(connection: MarketplaceConnection, settlement: N
       const feeAmount = new Prisma.Decimal(settlement.feeAmount).abs();
       const refundAmount = new Prisma.Decimal(settlement.refundAmount).abs();
       const netRevenue = new Prisma.Decimal(settlement.netAmount);
-      await prisma.$transaction([
-        prisma.marketplaceOrder.update({
-          where: { id: order.id },
-          data: {
-            marketplaceFee: feeAmount,
-            refundAmount,
-            netRevenue,
-            profitBeforeAds: netRevenue.minus(order.costOfGoods),
-          },
-        }),
-        prisma.marketplaceFee.upsert({
+      // Statement-list fee_amount is often thinner than order statement_transactions.
+      // Never overwrite a richer marketplaceFee captured from per-order Finance sync.
+      const existingOrder = await prisma.marketplaceOrder.findUnique({
+        where: { id: order.id },
+        select: { marketplaceFee: true },
+      });
+      const existingFee = existingOrder?.marketplaceFee ?? new Prisma.Decimal(0);
+      const marketplaceFee = existingFee.greaterThan(feeAmount) ? existingFee : feeAmount;
+      await prisma.marketplaceOrder.update({
+        where: { id: order.id },
+        data: {
+          marketplaceFee,
+          refundAmount,
+          netRevenue,
+          profitBeforeAds: netRevenue.minus(order.costOfGoods),
+        },
+      });
+      if (existingFee.lessThanOrEqualTo(0) && feeAmount.greaterThan(0)) {
+        await prisma.marketplaceFee.upsert({
           where: {
             orderId_type_externalId: {
               orderId: order.id,
@@ -406,8 +414,8 @@ async function upsertSettlement(connection: MarketplaceConnection, settlement: N
             amount: feeAmount,
           },
           update: { amount: feeAmount },
-        }),
-      ]);
+        });
+      }
     }
   }
   return existing ? 'updated' : 'created';
