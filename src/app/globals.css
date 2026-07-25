@@ -10523,78 +10523,124 @@ select option:checked {
   gap: 2px;
 }
 
+.marketplace-sync-loading {
+  width: min(420px, 100%);
+}
+
 .marketplace-sync-loading-icon {
   color: var(--accent, #16a34a);
   flex-shrink: 0;
 }
 
-.marketplace-sync-loading-steps {
-  list-style: none;
-  margin: 0;
-  padding: 0;
+.marketplace-sync-progress {
   display: grid;
   gap: 8px;
 }
 
-.marketplace-sync-loading-step {
+.marketplace-sync-progress-track {
+  height: 8px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--border) 70%, transparent);
+}
+
+.marketplace-sync-progress-bar {
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--accent, #16a34a) 75%, #0f766e),
+    var(--accent, #16a34a)
+  );
+  transition: width 0.35s ease;
+}
+
+.marketplace-sync-progress-meta {
+  display: flex;
+  justify-content: space-between;
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.marketplace-sync-loading-chips {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.marketplace-sync-loading-chip {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
+  gap: 8px;
+  min-height: 40px;
+  padding: 8px 10px;
   border-radius: 10px;
   border: 1px solid var(--border);
   color: var(--text-secondary);
-  font-size: 0.92rem;
+  font-size: 0.84rem;
   font-weight: 600;
-  background: color-mix(in srgb, var(--card, #fff) 88%, transparent);
+  background: color-mix(in srgb, var(--text-primary) 3%, var(--bg-secondary));
 }
 
-.marketplace-sync-loading-dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--text-secondary) 45%, transparent);
-  flex-shrink: 0;
+.marketplace-sync-loading-chip.is-pending {
+  opacity: 0.58;
 }
 
-.marketplace-sync-loading-step.is-pending {
-  opacity: 0.62;
-}
-
-.marketplace-sync-loading-step.is-active {
-  color: var(--text);
+.marketplace-sync-loading-chip.is-active {
+  color: var(--text-primary);
   border-color: color-mix(in srgb, var(--accent, #16a34a) 45%, var(--border));
-  background: color-mix(in srgb, var(--accent, #16a34a) 10%, transparent);
+  background: color-mix(in srgb, var(--accent, #16a34a) 12%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent, #16a34a) 12%, transparent);
 }
 
-.marketplace-sync-loading-step.is-active .marketplace-sync-loading-dot {
-  background: var(--accent, #16a34a);
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent, #16a34a) 22%, transparent);
-  animation: marketplace-sync-pulse 1.1s ease-in-out infinite;
+.marketplace-sync-loading-chip.is-done {
+  color: var(--text-primary);
+  border-color: color-mix(in srgb, var(--emerald, #10b981) 35%, var(--border));
 }
 
-.marketplace-sync-loading-step.is-done {
-  color: var(--text);
+.marketplace-sync-loading-chip.is-done svg {
+  color: var(--emerald, #10b981);
 }
 
-.marketplace-sync-loading-step.is-done .marketplace-sync-loading-dot {
-  background: var(--emerald, #10b981);
+.marketplace-sync-loading-chip.is-active svg {
+  color: var(--accent, #16a34a);
 }
 
-.marketplace-sync-loading-step.is-warn {
+.marketplace-sync-loading-chip.is-warn {
   color: #92400e;
   border-color: color-mix(in srgb, #f59e0b 40%, var(--border));
   background: color-mix(in srgb, #f59e0b 12%, transparent);
 }
 
-.marketplace-sync-loading-step.is-warn .marketplace-sync-loading-dot {
+.marketplace-sync-loading-chip-pending {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  border: 1.5px solid color-mix(in srgb, var(--text-secondary) 55%, transparent);
+  flex-shrink: 0;
+}
+
+.marketplace-sync-loading-chip-warn {
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  font-size: 0.65rem;
+  font-weight: 800;
+  color: #fff;
   background: #d97706;
+  flex-shrink: 0;
 }
 
 .marketplace-sync-loading-detail {
   display: grid;
   gap: 4px;
-  margin: 4px 0 0;
+  margin: 0;
   padding: 12px 14px;
   border-radius: 10px;
   background: color-mix(in srgb, var(--border) 35%, transparent);
@@ -10603,20 +10649,14 @@ select option:checked {
 }
 
 .marketplace-sync-loading-detail strong {
-  color: var(--text);
+  color: var(--text-primary);
   font-size: 0.95rem;
 }
 
-@keyframes marketplace-sync-pulse {
-  0%,
-  100% {
-    transform: scale(1);
-    opacity: 1;
-  }
-  50% {
-    transform: scale(1.15);
-    opacity: 0.75;
-  }
+.marketplace-product-variant-cost .marketplace-cost-input:disabled,
+.marketplace-product-variant-row .btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .marketplace-estimate-value {

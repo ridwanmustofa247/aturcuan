@@ -4,10 +4,12 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import {
   BarChart3,
+  CheckCircle2,
   ChevronDown,
   ChevronRight,
   Download,
   Link2,
+  Loader2,
   Package,
   RefreshCw,
   ShoppingBag,
@@ -30,7 +32,8 @@ import SyncDateRangePicker, {
   defaultSyncDateRange,
   type SyncDateRange,
 } from '@/components/marketplace/SyncDateRangePicker';
-import { formatCurrency } from '@/lib/utils';
+import CurrencyInput from '@/components/CurrencyInput';
+import { formatCurrency, parseInputCurrency } from '@/lib/utils';
 
 type Tab = 'overview' | 'orders' | 'products' | 'ads' | 'integrations';
 type Platform = 'SHOPEE' | 'TIKTOK_SHOP';
@@ -237,6 +240,7 @@ type SyncResourceStat = { key: string; label: string; fetched: number; created: 
 type SyncLoadingState = {
   shopName: string;
   rangeLabel: string;
+  startedAt: number;
   resources: Array<{ key: string; label: string; status: 'pending' | 'active' | 'done' | 'warn' }>;
   activeLabel: string;
   detail: string;
@@ -268,9 +272,13 @@ export default function MarketplacePage() {
   const [products, setProducts] = useState<MarketplaceProduct[]>([]);
   const [costDrafts, setCostDrafts] = useState<Record<string, string>>({});
   const [collapsedProductGroups, setCollapsedProductGroups] = useState<Record<string, boolean>>({});
+  const [costToast, setCostToast] = useState<{ type: 'success' | 'error'; message: string } | null>(
+    null
+  );
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [syncLoading, setSyncLoading] = useState<SyncLoadingState | null>(null);
+  const [syncElapsed, setSyncElapsed] = useState(0);
   const [syncSummary, setSyncSummary] = useState<SyncSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -319,7 +327,9 @@ export default function MarketplacePage() {
         Object.fromEntries(
           productData.products.map((product: MarketplaceProduct) => [
             product.id,
-            product.currentCost == null ? '' : String(product.currentCost),
+            product.currentCost == null
+              ? ''
+              : parseInputCurrency(String(Math.round(Number(product.currentCost)))),
           ])
         )
       );
@@ -408,6 +418,7 @@ export default function MarketplacePage() {
       year: 'numeric',
     };
     const rangeLabel = `${range.from.toLocaleDateString('id-ID', rangeFormat)} – ${range.to.toLocaleDateString('id-ID', rangeFormat)}`;
+    const startedAt = Date.now();
     const stepStatus: SyncLoadingState['resources'] = resources.map((resource) => ({
       key: resource.key,
       label: resource.label,
@@ -437,6 +448,7 @@ export default function MarketplacePage() {
       setSyncLoading({
         shopName,
         rangeLabel,
+        startedAt,
         activeLabel: resources.find((item) => item.key === activeKey)?.label ?? activeKey,
         detail,
         resources: stepStatus.map((step) => ({ ...step })),
@@ -609,6 +621,33 @@ export default function MarketplacePage() {
     }
   };
 
+  useEffect(() => {
+    if (!syncLoading) {
+      setSyncElapsed(0);
+      return;
+    }
+    const tick = () =>
+      setSyncElapsed(Math.max(0, Math.floor((Date.now() - syncLoading.startedAt) / 1000)));
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [syncLoading]);
+
+  useEffect(() => {
+    if (!costToast) return;
+    const timer = window.setTimeout(() => setCostToast(null), 3200);
+    return () => window.clearTimeout(timer);
+  }, [costToast]);
+
+  const isCostDirty = (product: MarketplaceProduct) => {
+    const draft = costDrafts[product.id];
+    if (draft === undefined) return false;
+    const next = Number(parseInputCurrency(draft));
+    if (!Number.isFinite(next) || next < 0) return false;
+    const saved = product.currentCost == null ? 0 : Number(product.currentCost);
+    return next !== saved;
+  };
+
   const disconnect = async (connection: Connection) => {
     if (
       !window.confirm(
@@ -630,9 +669,10 @@ export default function MarketplacePage() {
   };
 
   const saveCost = async (product: MarketplaceProduct) => {
-    const unitCost = Number(costDrafts[product.id]);
+    if (!isCostDirty(product) || busy === `cost-${product.id}`) return;
+    const unitCost = Number(parseInputCurrency(costDrafts[product.id] ?? ''));
     if (!Number.isFinite(unitCost) || unitCost < 0) {
-      setError('HPP harus berupa angka positif');
+      setCostToast({ type: 'error', message: 'HPP harus berupa angka positif' });
       return;
     }
     setBusy(`cost-${product.id}`);
@@ -658,6 +698,10 @@ export default function MarketplacePage() {
             : entry
         )
       );
+      setCostDrafts((current) => ({
+        ...current,
+        [product.id]: parseInputCurrency(String(unitCost)),
+      }));
       const updatedOrders = Array.isArray(body?.recalculated?.orders)
         ? (body.recalculated.orders as Array<{
             id: string;
@@ -680,8 +724,20 @@ export default function MarketplacePage() {
           })
         );
       }
+      const recalculated =
+        Number(body?.recalculated?.ordersUpdated) || updatedOrders.length;
+      setCostToast({
+        type: 'success',
+        message:
+          recalculated > 0
+            ? `HPP tersimpan · ${recalculated} pesanan diperbarui`
+            : 'HPP berhasil disimpan',
+      });
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : 'Gagal menyimpan HPP');
+      setCostToast({
+        type: 'error',
+        message: saveError instanceof Error ? saveError.message : 'Gagal menyimpan HPP',
+      });
     } finally {
       setBusy(null);
     }
@@ -1038,23 +1094,30 @@ export default function MarketplacePage() {
                             </div>
                             <label className="marketplace-product-variant-cost">
                               <span>HPP per unit</span>
-                              <input
+                              <CurrencyInput
                                 className="form-input marketplace-cost-input"
-                                inputMode="numeric"
                                 value={costDrafts[product.id] ?? ''}
-                                onChange={(event) =>
+                                onValueChange={(raw) =>
                                   setCostDrafts((current) => ({
                                     ...current,
-                                    [product.id]: event.target.value,
+                                    [product.id]: raw,
                                   }))
                                 }
                                 placeholder="0"
+                                aria-label={`HPP ${product.externalSku}`}
                               />
                             </label>
                             <button
                               className="btn btn-secondary btn-sm"
-                              onClick={() => saveCost(product)}
-                              disabled={busy === `cost-${product.id}`}
+                              onClick={() => void saveCost(product)}
+                              disabled={
+                                busy === `cost-${product.id}` || !isCostDirty(product)
+                              }
+                              title={
+                                isCostDirty(product)
+                                  ? 'Simpan perubahan HPP'
+                                  : 'Ubah HPP dulu untuk menyimpan'
+                              }
                             >
                               {busy === `cost-${product.id}` ? 'Menyimpan…' : 'Simpan'}
                             </button>
@@ -1130,22 +1193,76 @@ export default function MarketplacePage() {
               <RefreshCw size={22} className="spin marketplace-sync-loading-icon" aria-hidden />
             </header>
             <div className="marketplace-sync-summary-body">
-              <ol className="marketplace-sync-loading-steps">
+              {(() => {
+                const total = syncLoading.resources.length || 1;
+                const finished = syncLoading.resources.filter(
+                  (step) => step.status === 'done' || step.status === 'warn'
+                ).length;
+                const hasActive = syncLoading.resources.some((step) => step.status === 'active');
+                const progress = Math.min(
+                  99,
+                  Math.round(((finished + (hasActive ? 0.45 : 0)) / total) * 100)
+                );
+                return (
+                  <div className="marketplace-sync-progress">
+                    <div
+                      className="marketplace-sync-progress-track"
+                      role="progressbar"
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={progress}
+                      aria-label="Progres sinkronisasi"
+                    >
+                      <div
+                        className="marketplace-sync-progress-bar"
+                        style={{ width: `${progress}%` }}
+                      />
+                    </div>
+                    <div className="marketplace-sync-progress-meta">
+                      <span>{progress}%</span>
+                      <span>{syncElapsed}s</span>
+                    </div>
+                  </div>
+                );
+              })()}
+              <ul className="marketplace-sync-loading-chips">
                 {syncLoading.resources.map((step) => (
                   <li
                     key={step.key}
-                    className={`marketplace-sync-loading-step is-${step.status}`}
+                    className={`marketplace-sync-loading-chip is-${step.status}`}
                   >
-                    <span className="marketplace-sync-loading-dot" aria-hidden />
+                    {step.status === 'done' ? (
+                      <CheckCircle2 size={14} aria-hidden />
+                    ) : step.status === 'active' ? (
+                      <Loader2 size={14} className="spin" aria-hidden />
+                    ) : step.status === 'warn' ? (
+                      <span className="marketplace-sync-loading-chip-warn" aria-hidden>
+                        !
+                      </span>
+                    ) : (
+                      <span className="marketplace-sync-loading-chip-pending" aria-hidden />
+                    )}
                     <span>{step.label}</span>
                   </li>
                 ))}
-              </ol>
+              </ul>
               <p className="marketplace-sync-loading-detail" role="status">
                 <strong>{syncLoading.activeLabel}</strong>
                 <span>{syncLoading.detail}</span>
               </p>
             </div>
+          </div>
+        </div>
+      ) : null}
+
+      {costToast ? (
+        <div className="toast-container">
+          <div
+            className={`toast ${costToast.type === 'success' ? 'toast-success' : 'toast-error'}`}
+            role="status"
+          >
+            {costToast.type === 'success' ? <CheckCircle2 size={16} /> : null}
+            <span>{costToast.message}</span>
           </div>
         </div>
       ) : null}
