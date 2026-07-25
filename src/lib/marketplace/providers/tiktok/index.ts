@@ -669,6 +669,89 @@ async function fetchOrderStatementTransactions(
   return null;
 }
 
+/** Short-lived cache so multi-page order sync does not re-pull unsettled every page. */
+let unsettledCache: {
+  key: string;
+  until: number;
+  map: Map<string, JsonObject>;
+} | null = null;
+
+/**
+ * FinKami-style source for unfinished fees: Get Unsettled Transactions (bulk).
+ * Avoids N× per-order statement calls that hit TikTok Finance's tiny shared QPS.
+ */
+async function fetchUnsettledTransactionsByOrderId(
+  credentials: MarketplaceCredentials,
+  from: Date,
+  to: Date
+): Promise<Map<string, JsonObject>> {
+  const key = `${credentials.shopId}:${from.getTime()}:${to.getTime()}`;
+  if (unsettledCache && unsettledCache.key === key && Date.now() < unsettledCache.until) {
+    return unsettledCache.map;
+  }
+
+  const map = new Map<string, JsonObject>();
+  const paths = [
+    '/finance/202507/unsettled_transactions',
+    '/finance/202501/unsettled_transactions',
+    '/finance/202309/unsettled_transactions',
+  ];
+  let pathWorked: string | null = null;
+
+  for (const path of paths) {
+    let pageToken: string | undefined;
+    let pages = 0;
+    let gotAny = false;
+    try {
+      do {
+        const data = await requestJson(
+          path,
+          credentials,
+          {
+            page_size: 100,
+            page_token: pageToken,
+            search_time_ge: Math.floor(from.getTime() / 1000),
+            search_time_lt: Math.floor(to.getTime() / 1000),
+          },
+          'GET',
+          undefined,
+          { attempts: 2, timeoutMs: 15_000 }
+        );
+        gotAny = true;
+        pathWorked = path;
+        const rows = list(
+          data.transactions
+            ?? data.unsettled_transactions
+            ?? data.statement_transactions
+            ?? data.sku_transactions
+        );
+        for (const entry of rows) {
+          const row = object(entry);
+          const orderId = text(row.order_id ?? row.orderId);
+          if (!orderId) continue;
+          // Keep the richest row when an order appears more than once.
+          const prev = map.get(orderId);
+          const prevBiaya = prev ? totalBiayaFromTikTokStatement(prev) : 0;
+          const nextBiaya = totalBiayaFromTikTokStatement(row);
+          if (!prev || nextBiaya >= prevBiaya) {
+            map.set(orderId, row);
+          }
+        }
+        pageToken = text(data.next_page_token) || undefined;
+        pages += 1;
+        if (pageToken) await new Promise((resolve) => setTimeout(resolve, 250));
+      } while (pageToken && pages < 20);
+      if (gotAny) break;
+    } catch {
+      // Try older API version.
+    }
+  }
+
+  void pathWorked;
+  unsettledCache = { key, until: Date.now() + 120_000, map };
+  return map;
+}
+
 function normalizeProduct(value: unknown): NormalizedProduct[] {
   const row = object(value);
   const skus = list(row.skus);
@@ -798,19 +881,27 @@ export const tiktokShopProvider: MarketplaceProvider = {
       }
     );
     const orders = list(data.orders).map(normalizeTikTokShopOrder);
-    // Enrich with Finance statement transactions — including unfinished orders
-    // (FinKami / Seller Center show per-order est_* estimates, not a shop %).
+    // Prefer bulk Unsettled Transactions (FinKami) — one paginated pull, not N Finance calls.
+    const unsettledByOrder = await fetchUnsettledTransactionsByOrderId(credentials, from, to);
     for (const order of orders) {
       const status = order.status.toUpperCase();
       if (status.includes('UNPAID') || status.includes('CANCEL')) {
         continue;
       }
+      const unsettled = unsettledByOrder.get(order.externalOrderId);
+      if (unsettled) {
+        applyTikTokFinanceStatement(order, unsettled);
+        continue;
+      }
+      // Delivered/settled orders may already have left the unsettled list — per-order fallback.
+      // Skip when payment already has fees to avoid burning the shared Finance QPS.
+      const paymentFeeTotal = order.fees.reduce((sum, fee) => sum + Number(fee.amount || 0), 0);
+      if (paymentFeeTotal > 0) continue;
       const statement = await fetchOrderStatementTransactions(credentials, order.externalOrderId);
       if (statement) {
         applyTikTokFinanceStatement(order, statement);
       }
-      // Soft rate-limit: Finance endpoints are tightly throttled in SEA.
-      await new Promise((resolve) => setTimeout(resolve, 200));
+      await new Promise((resolve) => setTimeout(resolve, 250));
     }
     return {
       items: orders,

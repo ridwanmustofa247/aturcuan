@@ -546,4 +546,33 @@ describe('TikTok Shop provider contract', () => {
     expect(feeTotal).toBe(7014);
     expect(Number(order.sellerShippingCost)).toBe(0);
   });
+
+  it('membaca baris Unsettled Transactions (order_id + est_*) seperti FinKami', () => {
+    // Bulk unsettled API returns one row per order (not nested sku_transactions).
+    const unsettledRow = {
+      order_id: '585190293718140749',
+      status: 'UNSETTLED',
+      type: 'ORDER',
+      est_revenue_amount: '22559',
+      est_settlement_amount: '15545',
+      est_fee_tax_amount: '7014',
+    };
+    expect(totalBiayaFromTikTokStatement(unsettledRow)).toBe(7014);
+    const order = normalizeTikTokShopOrder({
+      id: '585190293718140749',
+      status: 'AWAITING_COLLECTION',
+      create_time: 1700000000,
+      payment: { currency: 'IDR' },
+      line_items: [{
+        id: 'line-1',
+        seller_sku: '1 Suwir',
+        product_name: 'Suwir',
+        original_price: '22559',
+        sale_price: '22559',
+        quantity: 1,
+      }],
+    });
+    applyTikTokFinanceStatement(order, unsettledRow);
+    expect(order.fees.reduce((sum, fee) => sum + Number(fee.amount), 0)).toBe(7014);
+  });
 });

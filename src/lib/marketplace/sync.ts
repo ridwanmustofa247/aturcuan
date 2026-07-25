@@ -197,7 +197,12 @@ async function upsertOrder(connection: MarketplaceConnection, order: NormalizedO
         externalOrderId: order.externalOrderId,
       },
     },
-    select: { id: true },
+    select: {
+      id: true,
+      marketplaceFee: true,
+      sellerShippingCost: true,
+      sellerDiscount: true,
+    },
   });
 
   await prisma.$transaction(async (tx) => {
@@ -236,9 +241,25 @@ async function upsertOrder(connection: MarketplaceConnection, order: NormalizedO
       },
     });
 
+    // Never blank out richer Finance fees when a re-sync gets an empty Finance response
+    // (common under TikTok Finance rate limits). Same idea as settlement upsert.
+    const incomingFeeTotal = order.fees.reduce(
+      (sum, fee) => sum.plus(new Prisma.Decimal(fee.amount).abs()),
+      new Prisma.Decimal(0)
+    );
+    const existingFee = existing?.marketplaceFee ?? new Prisma.Decimal(0);
+    const keepExistingFees = incomingFeeTotal.lessThanOrEqualTo(0) && existingFee.greaterThan(0);
+    const incomingShipping = new Prisma.Decimal(order.sellerShippingCost || 0).abs();
+    const existingShipping = existing?.sellerShippingCost ?? new Prisma.Decimal(0);
+    const sellerShippingCost = incomingShipping.greaterThan(0)
+      ? incomingShipping
+      : existingShipping;
+
     await Promise.all([
       tx.marketplaceOrderItem.deleteMany({ where: { orderId: saved.id } }),
-      tx.marketplaceFee.deleteMany({ where: { orderId: saved.id } }),
+      ...(keepExistingFees
+        ? []
+        : [tx.marketplaceFee.deleteMany({ where: { orderId: saved.id } })]),
       tx.marketplaceRefund.deleteMany({ where: { orderId: saved.id } }),
     ]);
 
@@ -271,7 +292,7 @@ async function upsertOrder(connection: MarketplaceConnection, order: NormalizedO
       });
     }
 
-    if (order.fees.length > 0) {
+    if (!keepExistingFees && order.fees.length > 0) {
       await tx.marketplaceFee.createMany({
         data: order.fees.map((fee) => ({
           companyId: connection.companyId,
@@ -297,13 +318,16 @@ async function upsertOrder(connection: MarketplaceConnection, order: NormalizedO
       });
     }
 
+    const feeAmounts = keepExistingFees
+      ? [existingFee]
+      : order.fees.map((fee) => fee.amount);
     const totals = calculateProfit({
       itemGrossSales,
       sellerDiscount: order.sellerDiscount,
       platformDiscount: order.platformDiscount,
       refunds: order.refunds.map((refund) => refund.amount),
-      fees: order.fees.map((fee) => fee.amount),
-      sellerShippingCost: order.sellerShippingCost,
+      fees: feeAmounts,
+      sellerShippingCost,
       reimbursement: order.reimbursement,
       costOfGoods,
     });
