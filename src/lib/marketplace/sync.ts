@@ -21,6 +21,8 @@ const BACKFILL_DAYS = 90;
 const DATE_CHUNK_DAYS = 7;
 const MAX_DATE_CHUNKS_PER_RUN = 3;
 const MAX_FINANCE_CHUNKS_PER_RUN = 1;
+/** Keep database writes concurrent enough to reduce latency without exhausting the pool. */
+const SYNC_WRITE_CONCURRENCY = 4;
 
 type Counters = { fetched: number; created: number; updated: number };
 type SyncResult = Counters & {
@@ -213,6 +215,22 @@ async function productAndCost(
     marketplaceProductId: product?.id,
     unitCost: product?.costs[0]?.unitCost ?? null,
   };
+}
+
+async function orderIdsWithSavedFinance(
+  connection: MarketplaceConnection,
+  from: Date,
+  to: Date
+) {
+  const orders = await prisma.marketplaceOrder.findMany({
+    where: {
+      connectionId: connection.id,
+      orderedAt: { gte: from, lt: to },
+      marketplaceFee: { gt: 0 },
+    },
+    select: { externalOrderId: true },
+  });
+  return orders.map((order) => order.externalOrderId);
 }
 
 async function upsertOrder(connection: MarketplaceConnection, order: NormalizedOrder) {
@@ -555,15 +573,21 @@ async function syncPages<T>(
   fetchPage: (cursor?: string) => Promise<{ items: T[]; nextCursor?: string }>,
   apply: (item: T) => Promise<'created' | 'updated'>,
   maxPages = MAX_PAGES_PER_RUN,
-  initialCursor?: string
+  initialCursor?: string,
+  applyConcurrency = 1
 ): Promise<SyncResult> {
   const counters = emptyCounters();
   let cursor = initialCursor;
   for (let page = 0; page < maxPages; page += 1) {
     const result = await fetchPage(cursor);
     counters.fetched += result.items.length;
-    for (const item of result.items) {
-      counters[await apply(item)] += 1;
+    for (let start = 0; start < result.items.length; start += applyConcurrency) {
+      const outcomes = await Promise.all(
+        result.items.slice(start, start + applyConcurrency).map((item) => apply(item))
+      );
+      for (const outcome of outcomes) {
+        counters[outcome] += 1;
+      }
     }
     if (!result.nextCursor || result.nextCursor === cursor) {
       return { ...counters, hasMore: false };
@@ -616,6 +640,7 @@ export async function syncMarketplaceConnection(input: {
 
     if (input.resource === 'ORDERS') {
       if (input.orderIds?.length) {
+        const knownFinanceOrderIds = await orderIdsWithSavedFinance(connection, orderFrom, to);
         result = await syncPages(
           (cursor) =>
             provider.listOrders({
@@ -624,10 +649,12 @@ export async function syncMarketplaceConnection(input: {
               from: orderFrom,
               to,
               orderIds: input.orderIds,
+              skipPerOrderFinanceOrderIds: knownFinanceOrderIds,
             }),
           (item) => upsertOrder(connection, item),
           MAX_PAGES_PER_RUN,
-          input.cursor
+          input.cursor,
+          SYNC_WRITE_CONCURRENCY
         );
       } else {
         result = { ...emptyCounters(), hasMore: false };
@@ -638,6 +665,11 @@ export async function syncMarketplaceConnection(input: {
           const chunkEnd = new Date(
             Math.min(to.getTime(), addDays(chunkStart, DATE_CHUNK_DAYS).getTime())
           );
+          const knownFinanceOrderIds = await orderIdsWithSavedFinance(
+            connection,
+            chunkStart,
+            chunkEnd
+          );
           const chunk = await syncPages(
             (cursor) =>
               provider.listOrders({
@@ -645,10 +677,12 @@ export async function syncMarketplaceConnection(input: {
                 cursor,
                 from: chunkStart,
                 to: chunkEnd,
-            }),
+                skipPerOrderFinanceOrderIds: knownFinanceOrderIds,
+              }),
             (item) => upsertOrder(connection, item),
             MAX_PAGES_PER_RUN,
-            cursor
+            cursor,
+            SYNC_WRITE_CONCURRENCY
           );
           mergeCounters(result, chunk);
           if (chunk.hasMore) {
@@ -676,28 +710,33 @@ export async function syncMarketplaceConnection(input: {
         (cursor) => provider.listProducts({ credentials, cursor }),
         (item) => upsertProduct(connection, item),
         MAX_PAGES_PER_RUN,
-        input.cursor
+        input.cursor,
+        SYNC_WRITE_CONCURRENCY
       );
       // Relink existing order lines to refreshed SKU catalog for correct HPP.
       const catalog = await prisma.marketplaceProduct.findMany({
         where: { connectionId: connection.id },
         select: { id: true, externalSku: true, externalProductId: true },
       });
-      for (const product of catalog) {
-        await prisma.marketplaceOrderItem.updateMany({
-          where: {
-            companyId: connection.companyId,
-            order: { connectionId: connection.id },
-            OR: [
-              { externalSku: product.externalSku },
-              {
-                externalProductId: product.externalProductId,
-                externalSku: product.externalSku,
+      for (let start = 0; start < catalog.length; start += SYNC_WRITE_CONCURRENCY) {
+        await Promise.all(
+          catalog.slice(start, start + SYNC_WRITE_CONCURRENCY).map((product) =>
+            prisma.marketplaceOrderItem.updateMany({
+              where: {
+                companyId: connection.companyId,
+                order: { connectionId: connection.id },
+                OR: [
+                  { externalSku: product.externalSku },
+                  {
+                    externalProductId: product.externalProductId,
+                    externalSku: product.externalSku,
+                  },
+                ],
               },
-            ],
-          },
-          data: { marketplaceProductId: product.id },
-        });
+              data: { marketplaceProductId: product.id },
+            })
+          )
+        );
       }
     } else if (input.resource === 'FINANCE') {
       try {
@@ -769,7 +808,8 @@ export async function syncMarketplaceConnection(input: {
         (cursor) => provider.listAds({ credentials, cursor, from: adsFrom, to }),
         (item) => upsertAds(connection, item),
         MAX_PAGES_PER_RUN,
-        input.cursor
+        input.cursor,
+        SYNC_WRITE_CONCURRENCY
       );
       if (!result.hasMore) {
         await prisma.marketplaceConnection.update({

@@ -258,6 +258,43 @@ describe('TikTok Shop provider contract', () => {
     expect(unsettledUrl.searchParams.get('sort_order')).toBe('ASC');
   });
 
+  it('melewati Finance per pesanan yang sudah memiliki data biaya tersimpan', async () => {
+    vi.stubEnv('TIKTOK_SHOP_APP_KEY', 'app-key');
+    vi.stubEnv('TIKTOK_SHOP_APP_SECRET', 'app-secret');
+    vi.stubEnv('TIKTOK_SHOP_API_BASE_URL', 'https://open-api.tiktokglobalshop.com');
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({
+        code: 0,
+        data: {
+          orders: [{
+            id: 'order-completed',
+            status: 'COMPLETED',
+            create_time: 1700000000,
+            payment: { currency: 'IDR' },
+            line_items: [],
+          }],
+        },
+      }))
+      .mockResolvedValueOnce(Response.json({ code: 0, data: { transactions: [] } }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await tiktokShopProvider.listOrders({
+      credentials: {
+        accessToken: 'access-token',
+        shopId: 'shop-1',
+        merchantId: 'cipher-1',
+      },
+      from: new Date('2026-02-01T00:00:00Z'),
+      to: new Date('2026-02-02T00:00:00Z'),
+      skipPerOrderFinanceOrderIds: ['order-completed'],
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(new URL(fetchMock.mock.calls[1][0]).pathname).toBe(
+      '/finance/202507/orders/unsettled'
+    );
+  });
+
   it('menormalisasi order dan item TikTok Shop', () => {
     const order = normalizeTikTokShopOrder({
       id: 'TTS-1',

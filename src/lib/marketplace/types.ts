@@ -127,6 +127,8 @@ export type MarketplaceProvider = {
     from: Date;
     to: Date;
     orderIds?: string[];
+    /** Existing orders with saved Finance data do not need an expensive re-enrichment. */
+    skipPerOrderFinanceOrderIds?: string[];
   }): Promise<PageResult<NormalizedOrder>>;
   listProducts(input: {
     credentials: MarketplaceCredentials;

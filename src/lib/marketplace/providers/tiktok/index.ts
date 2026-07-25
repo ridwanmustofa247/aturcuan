@@ -866,7 +866,14 @@ export const tiktokShopProvider: MarketplaceProvider = {
     ]);
   },
 
-  async listOrders({ credentials, cursor, from, to, orderIds }) {
+  async listOrders({
+    credentials,
+    cursor,
+    from,
+    to,
+    orderIds,
+    skipPerOrderFinanceOrderIds = [],
+  }) {
     const data = await requestJson(
       '/order/202309/orders/search',
       credentials,
@@ -882,6 +889,7 @@ export const tiktokShopProvider: MarketplaceProvider = {
       }
     );
     const orders = list(data.orders).map(normalizeTikTokShopOrder);
+    const ordersWithSavedFinance = new Set(skipPerOrderFinanceOrderIds);
     // Prefer bulk Unsettled Transactions (FinKami) — one paginated pull, not N Finance calls.
     const { map: unsettledByOrder, ok: unsettledOk } =
       await fetchUnsettledTransactionsByOrderId(credentials, from, to);
@@ -895,13 +903,11 @@ export const tiktokShopProvider: MarketplaceProvider = {
         applyTikTokFinanceStatement(order, unsettled);
         continue;
       }
-      // When bulk unsettled worked, skip per-order Finance for unfinished rows (avoids
-      // 250ms × N rate-limit sleeps that make sync feel stuck). Only fall back for
-      // delivered/completed orders that already left the unsettled list.
+      // Do not re-fetch a statement already captured in a previous sync. This keeps
+      // full Finance accuracy for new orders while avoiding N× duplicate API calls.
       const needsPerOrderFinance =
-        !unsettledOk
-        || status.includes('DELIVER')
-        || status.includes('COMPLETE');
+        !ordersWithSavedFinance.has(order.externalOrderId)
+        && (!unsettledOk || status.includes('DELIVER') || status.includes('COMPLETE'));
       if (!needsPerOrderFinance) continue;
       const paymentFeeTotal = order.fees.reduce((sum, fee) => sum + Number(fee.amount || 0), 0);
       if (paymentFeeTotal > 0) continue;
@@ -930,26 +936,33 @@ export const tiktokShopProvider: MarketplaceProvider = {
     );
     const summaries = list(data.products);
     const detailed = [];
-    for (const entry of summaries) {
-      const summary = object(entry);
-      const productId = text(summary.id ?? summary.product_id);
-      if (!productId) {
-        detailed.push(entry);
-        continue;
-      }
-      try {
-        const detail = await requestJson(
-          `/product/202309/products/${productId}`,
-          credentials,
-          {},
-          'GET',
-          undefined,
-          { attempts: 1, timeoutMs: 8_000 }
-        );
-        detailed.push({ ...summary, ...detail, skus: list(detail.skus).length ? detail.skus : summary.skus });
-      } catch {
-        detailed.push(entry);
-      }
+    const detailConcurrency = 4;
+    for (let start = 0; start < summaries.length; start += detailConcurrency) {
+      const batch = await Promise.all(
+        summaries.slice(start, start + detailConcurrency).map(async (entry) => {
+          const summary = object(entry);
+          const productId = text(summary.id ?? summary.product_id);
+          if (!productId) return entry;
+          try {
+            const detail = await requestJson(
+              `/product/202309/products/${productId}`,
+              credentials,
+              {},
+              'GET',
+              undefined,
+              { attempts: 1, timeoutMs: 8_000 }
+            );
+            return {
+              ...summary,
+              ...detail,
+              skus: list(detail.skus).length ? detail.skus : summary.skus,
+            };
+          } catch {
+            return entry;
+          }
+        })
+      );
+      detailed.push(...batch);
     }
     return {
       items: detailed.flatMap(normalizeProduct),

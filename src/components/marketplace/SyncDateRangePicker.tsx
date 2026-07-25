@@ -80,7 +80,9 @@ function resolvePreset(id: PresetId, now = new Date()): SyncDateRange {
 }
 
 export function defaultSyncDateRange(now = new Date()): SyncDateRange {
-  return resolvePreset('last30', now);
+  // The normal sync only needs recent changes; older history remains available
+  // through the explicit range picker when a backfill is needed.
+  return resolvePreset('last7', now);
 }
 
 function formatRangeLabel(range: SyncDateRange) {

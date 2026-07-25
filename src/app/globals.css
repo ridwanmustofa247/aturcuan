@@ -10243,7 +10243,7 @@ select option:checked {
 
 .marketplace-product-groups {
   display: grid;
-  gap: 12px;
+  gap: 8px;
 }
 
 .marketplace-product-group {
@@ -10255,11 +10255,11 @@ select option:checked {
 
 .marketplace-product-group-header {
   display: grid;
-  grid-template-columns: 20px auto minmax(0, 1fr) auto;
+  grid-template-columns: 18px 30px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 12px;
+  gap: 9px;
   width: 100%;
-  padding: 14px 16px;
+  padding: 10px 12px;
   border: 0;
   background: transparent;
   color: inherit;
@@ -10285,18 +10285,22 @@ select option:checked {
 .marketplace-product-group-toggle {
   display: grid;
   place-items: center;
-  width: 20px;
+  width: 18px;
   color: var(--text-secondary);
 }
 
 .marketplace-product-group-copy {
   min-width: 0;
   display: grid;
-  gap: 4px;
+  gap: 2px;
 }
 
 .marketplace-product-group-copy strong {
-  font-size: 0.95rem;
+  font-size: 0.9rem;
+}
+
+.marketplace-product-group-copy small {
+  font-size: 0.72rem;
 }
 
 .marketplace-product-group-copy small,
@@ -10327,10 +10331,10 @@ select option:checked {
 
 .marketplace-product-variant-row {
   display: grid;
-  grid-template-columns: minmax(220px, 1fr) minmax(150px, 170px) auto;
+  grid-template-columns: minmax(0, 1fr) 132px auto;
   align-items: center;
-  gap: 16px;
-  padding: 12px 16px 12px 48px;
+  gap: 10px;
+  padding: 8px 12px 8px 39px;
   border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
   background: color-mix(in srgb, var(--surface) 52%, transparent);
 }
@@ -10340,32 +10344,58 @@ select option:checked {
 }
 
 .marketplace-product-variant-meta {
-  display: grid;
-  gap: 3px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
+  row-gap: 1px;
   min-width: 0;
 }
 
 .marketplace-product-variant-meta strong {
+  min-width: 0;
   overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.marketplace-product-variant-meta small:first-of-type {
+  flex: 0 0 auto;
+  font-size: 0.68rem;
+  white-space: nowrap;
+}
+
+.marketplace-product-variant-meta small:last-child {
+  flex-basis: 100%;
+  overflow: hidden;
+  font-size: 0.67rem;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .marketplace-product-variant-cost {
   display: grid;
-  gap: 5px;
-  font-size: 0.75rem;
+  gap: 3px;
   color: var(--text-secondary);
 }
 
+.marketplace-product-variant-cost > span {
+  display: none;
+}
+
+.marketplace-product-variant-cost .marketplace-cost-input {
+  width: 132px;
+}
+
 .marketplace-product-variant-cost small {
-  min-height: 1em;
-  font-size: 0.68rem;
+  min-height: 0;
+  font-size: 0.65rem;
+  white-space: nowrap;
 }
 
 .marketplace-product-variant-row > .btn {
   justify-self: end;
-  min-width: 78px;
+  min-width: 64px;
 }
 
 @media (max-width: 800px) {
@@ -10379,7 +10409,7 @@ select option:checked {
   }
 
   .marketplace-product-group-header {
-    grid-template-columns: 20px auto minmax(0, 1fr);
+    grid-template-columns: 18px 30px minmax(0, 1fr);
   }
 
   .marketplace-product-group-progress {
@@ -10390,7 +10420,8 @@ select option:checked {
 
   .marketplace-product-variant-row {
     grid-template-columns: 1fr;
-    padding-left: 16px;
+    gap: 8px;
+    padding: 10px 12px;
   }
 
   .marketplace-product-variant-row > .btn {
@@ -10400,8 +10431,8 @@ select option:checked {
 
 .marketplace-product-thumbnail {
   flex: 0 0 auto;
-  width: 36px;
-  height: 36px;
+  width: 30px;
+  height: 30px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--surface-hover);
