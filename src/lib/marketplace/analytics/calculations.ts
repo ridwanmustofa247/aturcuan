@@ -56,6 +56,57 @@ export function calculateProfit(input: ProfitInput) {
   };
 }
 
+/** Fallback when a shop has no settled fee history yet (≈ ID marketplace default). */
+export const DEFAULT_MARKETPLACE_FEE_RATE = 0.07;
+
+export function feeBaseAmount(input: {
+  grossSales: DecimalValue;
+  sellerDiscount: DecimalValue;
+  refundAmount?: DecimalValue;
+}) {
+  const base = decimal(input.grossSales)
+    .minus(decimal(input.sellerDiscount))
+    .minus(decimal(input.refundAmount ?? 0));
+  return base.lessThan(0) ? new Prisma.Decimal(0) : base;
+}
+
+/** Average fee rate from settled orders: fee / (gross - sellerDiscount - refund). */
+export function averageMarketplaceFeeRate(
+  samples: Array<{
+    marketplaceFee: DecimalValue;
+    grossSales: DecimalValue;
+    sellerDiscount: DecimalValue;
+    refundAmount?: DecimalValue;
+  }>,
+  fallback = DEFAULT_MARKETPLACE_FEE_RATE
+) {
+  let feeTotal = new Prisma.Decimal(0);
+  let baseTotal = new Prisma.Decimal(0);
+  for (const sample of samples) {
+    const fee = decimal(sample.marketplaceFee);
+    if (fee.lessThanOrEqualTo(0)) continue;
+    const base = feeBaseAmount(sample);
+    if (base.lessThanOrEqualTo(0)) continue;
+    feeTotal = feeTotal.plus(fee);
+    baseTotal = baseTotal.plus(base);
+  }
+  if (baseTotal.lessThanOrEqualTo(0)) return fallback;
+  const rate = feeTotal.dividedBy(baseTotal).toNumber();
+  if (!Number.isFinite(rate) || rate <= 0 || rate >= 0.5) return fallback;
+  return rate;
+}
+
+export function estimateMarketplaceFee(input: {
+  grossSales: DecimalValue;
+  sellerDiscount: DecimalValue;
+  refundAmount?: DecimalValue;
+  feeRate: number;
+}) {
+  const base = feeBaseAmount(input);
+  const rate = Number.isFinite(input.feeRate) ? Math.max(0, input.feeRate) : DEFAULT_MARKETPLACE_FEE_RATE;
+  return base.times(rate);
+}
+
 export function calculateAdRatios(input: {
   spend: DecimalValue;
   attributedSales: DecimalValue;

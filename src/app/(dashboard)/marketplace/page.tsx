@@ -102,6 +102,10 @@ type Order = {
   sellerDiscount: number;
   platformDiscount: number;
   sellerShippingCost: number;
+  feeIsEstimated?: boolean;
+  estimatedMarketplaceFee?: number | null;
+  estimatedProfitBeforeAds?: number | null;
+  estimatedFeeRate?: number | null;
   connection: { platform: string; shopName: string };
   items: Array<{ name: string; externalSku: string | null; quantity: number }>;
   fees: Array<{ type: string; label: string; amount: number }>;
@@ -505,7 +509,7 @@ export default function MarketplacePage() {
         resources: resources.map((resource) => stats[resource.key]),
         totalBefore,
         totalAfter,
-        newOrders: newOrders.slice(0, 8),
+        newOrders: newOrders.slice(0, 4),
         newOrderCount: newOrders.length,
         warnings,
         failures,
@@ -815,24 +819,59 @@ export default function MarketplacePage() {
                     </td>
                     <td className="currency">{formatCurrency(order.grossSales)}</td>
                     <td className="currency">
-                      {formatCurrency(order.marketplaceFee)}
-                      {order.marketplaceFee > 0 ? (
-                        <small>
-                          {order.fees.length
-                            ? order.fees.map((fee) => `${fee.label}: ${formatCurrency(fee.amount)}`).join(' · ')
-                            : 'Biaya settlement'}
-                        </small>
+                      {order.feeIsEstimated && order.estimatedMarketplaceFee != null ? (
+                        <>
+                          <span className="marketplace-estimate-value">
+                            {formatCurrency(order.estimatedMarketplaceFee)}
+                            <span className="badge marketplace-estimate-badge">Estimasi</span>
+                          </span>
+                          <small>
+                            ≈ {((order.estimatedFeeRate ?? 0) * 100).toFixed(1)}% dari penjualan
+                            bersih diskon · diganti fee final setelah cair
+                          </small>
+                        </>
                       ) : (
-                        <small>
-                          Menunggu settlement Finance API (aktifkan scope Finance di Partner Center)
-                        </small>
+                        <>
+                          {formatCurrency(order.marketplaceFee)}
+                          {order.marketplaceFee > 0 ? (
+                            <small>
+                              {order.fees.length
+                                ? order.fees
+                                    .map((fee) => `${fee.label}: ${formatCurrency(fee.amount)}`)
+                                    .join(' · ')
+                                : 'Biaya settlement'}
+                            </small>
+                          ) : (
+                            <small>Belum ada potongan</small>
+                          )}
+                        </>
                       )}
                       {order.sellerDiscount > 0 ? <small>Diskon penjual: {formatCurrency(order.sellerDiscount)}</small> : null}
                       {order.sellerShippingCost > 0 ? <small>Ongkir penjual: {formatCurrency(order.sellerShippingCost)}</small> : null}
                       {order.platformDiscount > 0 ? <small>Diskon platform: {formatCurrency(order.platformDiscount)} (ditanggung platform)</small> : null}
                     </td>
                     <td className="currency">{formatCurrency(order.costOfGoods)}</td>
-                    <td className={`currency ${order.profitBeforeAds >= 0 ? 'marketplace-positive' : 'marketplace-negative'}`}>{formatCurrency(order.profitBeforeAds)}</td>
+                    <td
+                      className={`currency ${
+                        (order.feeIsEstimated
+                          ? (order.estimatedProfitBeforeAds ?? order.profitBeforeAds)
+                          : order.profitBeforeAds) >= 0
+                          ? 'marketplace-positive'
+                          : 'marketplace-negative'
+                      }`}
+                    >
+                      {order.feeIsEstimated && order.estimatedProfitBeforeAds != null ? (
+                        <>
+                          <span className="marketplace-estimate-value">
+                            {formatCurrency(order.estimatedProfitBeforeAds)}
+                            <span className="badge marketplace-estimate-badge">Estimasi</span>
+                          </span>
+                          <small>Laba setelah estimasi potongan</small>
+                        </>
+                      ) : (
+                        formatCurrency(order.profitBeforeAds)
+                      )}
+                    </td>
                   </tr>
                 ))}</tbody>
               </table>
@@ -1027,79 +1066,86 @@ export default function MarketplacePage() {
               </button>
             </header>
 
-            <div className="marketplace-sync-summary-kpis">
-              <div className="marketplace-sync-summary-kpi is-new">
-                <strong>{syncSummary.newOrderCount}</strong>
-                <span>Pesanan baru</span>
-              </div>
-              <div className="marketplace-sync-summary-kpi">
-                <strong>
-                  {syncSummary.resources.reduce((sum, item) => sum + item.updated, 0)}
-                </strong>
-                <span>Pembaruan</span>
-              </div>
-              <div className="marketplace-sync-summary-kpi">
-                <strong>{syncSummary.totalBefore ?? '—'}</strong>
-                <span>Total sebelum</span>
-              </div>
-              <div className="marketplace-sync-summary-kpi is-total">
-                <strong>{syncSummary.totalAfter ?? '—'}</strong>
-                <span>Total sesudah</span>
-              </div>
-            </div>
-
-            <div className="marketplace-sync-summary-resources">
-              {syncSummary.resources.map((resource) => (
-                <div key={resource.key}>
-                  <span className="marketplace-sync-summary-resource-label">
-                    {resource.label}
-                  </span>
-                  <span>
-                    {resource.created} baru · {resource.updated} diperbarui
-                  </span>
+            <div className="marketplace-sync-summary-body">
+              <div className="marketplace-sync-summary-kpis">
+                <div className="marketplace-sync-summary-kpi is-new">
+                  <strong>{syncSummary.newOrderCount}</strong>
+                  <span>Pesanan baru</span>
                 </div>
-              ))}
-            </div>
+                <div className="marketplace-sync-summary-kpi">
+                  <strong>
+                    {syncSummary.resources.reduce((sum, item) => sum + item.updated, 0)}
+                  </strong>
+                  <span>Pembaruan</span>
+                </div>
+                <div className="marketplace-sync-summary-kpi">
+                  <strong>{syncSummary.totalBefore ?? '—'}</strong>
+                  <span>Total sebelum</span>
+                </div>
+                <div className="marketplace-sync-summary-kpi is-total">
+                  <strong>{syncSummary.totalAfter ?? '—'}</strong>
+                  <span>Total sesudah</span>
+                </div>
+              </div>
 
-            {syncSummary.newOrders.length > 0 ? (
-              <div className="marketplace-sync-summary-orders">
-                <h3>Pesanan baru masuk</h3>
-                <ul>
-                  {syncSummary.newOrders.map((order) => (
-                    <li key={order.id}>
-                      <div>
-                        <strong>{order.orderNumber || order.id}</strong>
-                        <small>
-                          {new Date(order.orderedAt).toLocaleDateString('id-ID')} ·{' '}
-                          {orderStatusLabel(order)}
-                          {order.isCod ? ' · COD' : ''}
-                        </small>
-                      </div>
-                      <span className="currency">{formatCurrency(order.grossSales)}</span>
-                    </li>
+              <div className="marketplace-sync-summary-resources">
+                {syncSummary.resources.map((resource) => (
+                  <div key={resource.key}>
+                    <span className="marketplace-sync-summary-resource-label">
+                      {resource.label}
+                    </span>
+                    <span>
+                      {resource.created} baru · {resource.updated} diperbarui
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              {syncSummary.newOrders.length > 0 ? (
+                <div className="marketplace-sync-summary-orders">
+                  <div className="marketplace-sync-summary-orders-heading">
+                    <h3>Pesanan baru masuk</h3>
+                    <small>
+                      Menampilkan {syncSummary.newOrders.length} dari {syncSummary.newOrderCount}
+                    </small>
+                  </div>
+                  <ul>
+                    {syncSummary.newOrders.map((order) => (
+                      <li key={order.id}>
+                        <div>
+                          <strong>{order.orderNumber || order.id}</strong>
+                          <small>
+                            {new Date(order.orderedAt).toLocaleDateString('id-ID')} ·{' '}
+                            {orderStatusLabel(order)}
+                            {order.isCod ? ' · COD' : ''}
+                          </small>
+                        </div>
+                        <span className="currency">{formatCurrency(order.grossSales)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  {syncSummary.newOrderCount > syncSummary.newOrders.length ? (
+                    <small className="marketplace-sync-summary-orders-more">
+                      … dan {syncSummary.newOrderCount - syncSummary.newOrders.length} pesanan
+                      baru lainnya di tab Pesanan
+                    </small>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {syncSummary.warnings.length > 0 || syncSummary.failures.length > 0 ? (
+                <div className="marketplace-sync-summary-notes">
+                  {syncSummary.failures.map((failure) => (
+                    <p key={failure} className="marketplace-negative">
+                      {failure}
+                    </p>
                   ))}
-                </ul>
-                {syncSummary.newOrderCount > syncSummary.newOrders.length ? (
-                  <small>
-                    … dan {syncSummary.newOrderCount - syncSummary.newOrders.length} pesanan
-                    baru lainnya
-                  </small>
-                ) : null}
-              </div>
-            ) : null}
-
-            {syncSummary.warnings.length > 0 || syncSummary.failures.length > 0 ? (
-              <div className="marketplace-sync-summary-notes">
-                {syncSummary.failures.map((failure) => (
-                  <p key={failure} className="marketplace-negative">
-                    {failure}
-                  </p>
-                ))}
-                {syncSummary.warnings.map((warning) => (
-                  <p key={warning}>{warning}</p>
-                ))}
-              </div>
-            ) : null}
+                  {syncSummary.warnings.map((warning) => (
+                    <p key={warning}>{warning}</p>
+                  ))}
+                </div>
+              ) : null}
+            </div>
 
             <footer className="marketplace-sync-summary-footer">
               <button
