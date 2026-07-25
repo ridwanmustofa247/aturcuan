@@ -151,6 +151,8 @@ const compactCurrency = (value: number) => {
     ? `${prefix}${(absolute / 1_000_000).toFixed(1)}jt`
     : `${prefix}${Math.round(absolute / 1_000)}rb`;
 };
+const formatPercentage = (value: number) =>
+  `${value.toLocaleString('id-ID', { maximumFractionDigits: 1 })}%`;
 const statusClass = (status: string) =>
   ['ACTIVE', 'SUCCESS', 'COMPLETED', 'PAID'].includes(status.toUpperCase())
     ? 'emerald'
@@ -950,6 +952,7 @@ export default function MarketplacePage() {
                 <tbody>{orders.map((order) => {
                   // Mirror Seller Center: Total Pendapatan = after seller discount (not product list price).
                   const totalPendapatan = Math.max(0, order.grossSales - order.sellerDiscount);
+                  const isCancelledOrder = order.status.trim().toUpperCase() === 'CANCELLED';
                   // Mirror Seller Center / FinKami "Total Biaya": marketplace fees + seller shipping.
                   // Prefer Finance/unsettled est_*; shop-average only as last-resort display.
                   const financeTotalBiaya = order.marketplaceFee + order.sellerShippingCost;
@@ -959,6 +962,10 @@ export default function MarketplacePage() {
                       : null;
                   const totalBiaya =
                     financeTotalBiaya > 0 ? financeTotalBiaya : fallbackTotalBiaya;
+                  const totalBiayaPercentage =
+                    !isCancelledOrder && totalBiaya != null && totalBiaya > 0 && totalPendapatan > 0
+                      ? (totalBiaya / totalPendapatan) * 100
+                      : null;
                   return (
                   <tr key={order.id}>
                     <td>
@@ -986,17 +993,20 @@ export default function MarketplacePage() {
                         <small>Cair {new Date(order.settledAt).toLocaleDateString('id-ID')}</small>
                       ) : null}
                     </td>
-                    <td className="currency">{formatCurrency(totalPendapatan)}</td>
+                    <td className="currency">{isCancelledOrder ? '—' : formatCurrency(totalPendapatan)}</td>
                     <td className="currency">
                       {totalBiaya != null && totalBiaya > 0 ? (
-                        orderShowsFeeEstimate(order) ? (
-                          <span className="marketplace-estimate-value">
-                            {formatCurrency(totalBiaya)}
+                        <span className="marketplace-fee-value">
+                          <span>{formatCurrency(totalBiaya)}</span>
+                          {totalBiayaPercentage != null ? (
+                            <small className="marketplace-fee-percent">
+                              {formatPercentage(totalBiayaPercentage)} potongan
+                            </small>
+                          ) : null}
+                          {orderShowsFeeEstimate(order) ? (
                             <span className="badge marketplace-estimate-badge">Estimasi</span>
-                          </span>
-                        ) : (
-                          formatCurrency(totalBiaya)
-                        )
+                          ) : null}
+                        </span>
                       ) : (
                         <>
                           {formatCurrency(0)}
