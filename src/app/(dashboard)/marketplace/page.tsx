@@ -947,43 +947,55 @@ export default function MarketplacePage() {
       </div>
 
       {loading ? (
-        <div className="stats-grid">
-          {[1, 2, 3, 4, 5].map((item) => <div key={item} className="glass-card stat-card skeleton marketplace-skeleton" />)}
-        </div>
+        <div className="glass-card-static marketplace-profit-flow marketplace-profit-flow-loading skeleton" />
       ) : tab === 'overview' ? (
         <>
-          <div className="stats-grid marketplace-kpi-grid">
-            <MetricCard
-              label="Pendapatan bersih"
-              value={formatCurrency(totals.netRevenue)}
-              tone="blue"
-              meta={`Dari penjualan ${formatCurrency(totalSales)} · ${totals.orderCount} pesanan`}
-            />
-            <MetricCard
-              label="Biaya marketplace"
-              value={formatCurrency(marketplaceCosts)}
-              tone="amber"
-              meta={marketplaceCostRate == null ? 'Belum ada biaya marketplace' : `${formatPercentage(marketplaceCostRate)} potongan`}
-            />
-            <MetricCard
-              label="HPP"
-              value={formatCurrency(totals.costOfGoods)}
-              tone="purple"
-              meta={hppRate == null ? 'Belum ada HPP tercatat' : `${formatPercentage(hppRate)} dari pendapatan bersih`}
-            />
-            <MetricCard
-              label="Biaya iklan"
-              value={formatCurrency(totals.adSpend)}
-              tone="purple"
-              meta={totals.adSpend > 0 ? `ROAS ${totals.roas?.toFixed(2) ?? '—'}x` : 'Belum ada data iklan'}
-            />
-            <MetricCard
-              label="Laba bersih"
-              value={formatCurrency(totals.profitAfterAds)}
-              tone={totals.profitAfterAds >= 0 ? 'emerald' : 'rose'}
-              meta={`Margin ${totals.marginPercent?.toFixed(1) ?? '—'}% setelah iklan`}
-            />
-          </div>
+          <section className="glass-card-static marketplace-profit-flow" aria-labelledby="marketplace-profit-flow-title">
+            <div className="marketplace-section-heading">
+              <div>
+                <h2 id="marketplace-profit-flow-title">Alur laba</h2>
+                <p>Penjualan dikurangi biaya marketplace, HPP, dan iklan.</p>
+              </div>
+            </div>
+            <div className="marketplace-profit-flow-steps">
+              <ProfitFlowStep
+                label="Penjualan"
+                value={formatCurrency(totalSales)}
+                meta={`${totals.orderCount} pesanan`}
+                tone="sales"
+              />
+              <ProfitFlowStep
+                label="− Biaya marketplace"
+                value={`−${formatCurrency(marketplaceCosts)}`}
+                meta={marketplaceCostRate == null ? 'Belum ada biaya' : `${formatPercentage(marketplaceCostRate)} dari penjualan`}
+                tone="cost"
+              />
+              <ProfitFlowStep
+                label="= Pendapatan diterima"
+                value={formatCurrency(totals.netRevenue)}
+                meta="Setelah biaya marketplace"
+                tone="subtotal"
+              />
+              <ProfitFlowStep
+                label="− HPP"
+                value={`−${formatCurrency(totals.costOfGoods)}`}
+                meta={hppRate == null ? 'Belum ada HPP tercatat' : `${formatPercentage(hppRate)} dari pendapatan diterima`}
+                tone="cost"
+              />
+              <ProfitFlowStep
+                label="− Biaya iklan"
+                value={`−${formatCurrency(totals.adSpend)}`}
+                meta={totals.adSpend > 0 ? `ROAS ${totals.roas?.toFixed(2) ?? '—'}x` : 'Belum ada data iklan'}
+                tone="ads"
+              />
+              <ProfitFlowStep
+                label="= Laba bersih"
+                value={formatCurrency(totals.profitAfterAds)}
+                meta={`Margin ${totals.marginPercent?.toFixed(1) ?? '—'}%`}
+                tone={totals.profitAfterAds >= 0 ? 'profit' : 'loss'}
+              />
+            </div>
+          </section>
           <div className="glass-card-static marketplace-chart-card">
             <div className="marketplace-section-heading">
               <div><h2>Tren penjualan dan laba</h2><p>Nilai harian setelah seluruh potongan dan biaya iklan.</p></div>
@@ -1648,8 +1660,24 @@ export default function MarketplacePage() {
   );
 }
 
-function MetricCard({ label, value, tone, meta }: { label: string; value: string; tone: string; meta: string }) {
-  return <div className={`glass-card stat-card ${tone}`}><span className="stat-label">{label}</span><strong className="stat-value currency">{value}</strong><span className="marketplace-stat-meta">{meta}</span></div>;
+function ProfitFlowStep({
+  label,
+  value,
+  meta,
+  tone,
+}: {
+  label: string;
+  value: string;
+  meta: string;
+  tone: 'sales' | 'cost' | 'subtotal' | 'ads' | 'profit' | 'loss';
+}) {
+  return (
+    <div className={`marketplace-profit-flow-step is-${tone}`}>
+      <span className="marketplace-profit-flow-label">{label}</span>
+      <strong className="marketplace-profit-flow-value currency">{value}</strong>
+      <span className="marketplace-profit-flow-meta">{meta}</span>
+    </div>
+  );
 }
 
 function EmptyState({ title, copy }: { title: string; copy: string }) {
