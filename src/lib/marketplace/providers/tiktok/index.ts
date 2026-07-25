@@ -386,20 +386,82 @@ export function feesFromTikTokStatementTransactions(data: JsonObject): Normalize
   return fees;
 }
 
-/** Shipping cost from Finance estimate only (Seller Center "Ongkir" in Total Biaya). */
+/**
+ * Net seller shipping ("Ongkir") in Seller Center Total Biaya.
+ * Prefer official aggregates; otherwise derive from shipping_cost_breakdown.
+ */
 export function estimatedShippingFromStatement(data: JsonObject): string | undefined {
   const rows = statementTransactionRows(data);
-  let total = 0;
-  const add = (value: unknown) => {
-    const amountValue = Number(value ?? 0);
-    if (Number.isFinite(amountValue) && amountValue !== 0) total += Math.abs(amountValue);
+
+  const readAggregate = (row: JsonObject): number => {
+    for (const key of ['est_shipping_cost_amount', 'shipping_cost_amount'] as const) {
+      const value = Number(row[key] ?? Number.NaN);
+      if (Number.isFinite(value) && value !== 0) return Math.abs(value);
+    }
+    return 0;
   };
-  add(data.est_shipping_cost_amount);
-  add(data.shipping_cost_amount);
-  for (const row of rows) {
-    add(row.est_shipping_cost_amount);
-    add(row.shipping_cost_amount);
+
+  const readBreakdownNet = (row: JsonObject): number => {
+    const breakdown = object(row.shipping_cost_breakdown);
+    const supplementary = object(breakdown.supplementary_component);
+    // Flattened alternate keys on the SKU row.
+    const pick = (...keys: string[]) => {
+      for (const key of keys) {
+        const value = Number(
+          breakdown[key]
+            ?? supplementary[key]
+            ?? row[`shipping_cost_breakdown_${key}`]
+            ?? row[`shipping_cost_breakdown_supplementary_component_${key}`]
+            ?? Number.NaN
+        );
+        if (Number.isFinite(value) && value !== 0) return value;
+      }
+      return 0;
+    };
+
+    // Net seller-borne shipping ≈ actual/logistik − customer paid − discounts/incentives + return/exchange.
+    const charges =
+      Math.abs(pick('actual_shipping_fee_amount'))
+      + Math.abs(pick('return_shipping_fee_amount'))
+      + Math.abs(pick('exchange_shipping_fee_amount'))
+      + Math.abs(pick('replacement_shipping_fee_amount'))
+      + Math.abs(pick('return_shipping_label_fee_amount'))
+      + Math.abs(pick('shipping_insurance_fee_amount'))
+      + Math.abs(pick('signature_confirmation_fee_amount'))
+      + Math.abs(pick('seller_self_shipping_service_fee_amount'))
+      + Math.abs(pick('fbm_shipping_cost_amount'))
+      + Math.abs(pick('fbt_shipping_cost_amount'))
+      + Math.abs(pick('fbt_fulfillment_fee_amount'));
+
+    const credits =
+      Math.abs(pick('customer_paid_shipping_fee_amount'))
+      + Math.abs(pick('shipping_fee_discount_amount'))
+      + Math.abs(pick('platform_shipping_fee_discount_amount'))
+      + Math.abs(pick('promo_shipping_incentive_amount'))
+      + Math.abs(pick('customer_shipping_fee_offset_amount'))
+      + Math.abs(pick('fbt_fulfillment_fee_reimbursement_amount'));
+
+    if (charges === 0 && credits === 0) return 0;
+    return Math.max(0, Math.round((charges - credits) * 100) / 100);
+  };
+
+  let total = 0;
+  if (rows.length > 0) {
+    for (const row of rows) {
+      const aggregate = readAggregate(row);
+      total += aggregate > 0 ? aggregate : readBreakdownNet(row);
+    }
+  } else {
+    const aggregate = readAggregate(data);
+    total = aggregate > 0 ? aggregate : readBreakdownNet(data);
   }
+
+  // Order-level aggregate only when SKU rows had no shipping fields.
+  if (total === 0) {
+    const aggregate = readAggregate(data);
+    total = aggregate > 0 ? aggregate : readBreakdownNet(data);
+  }
+
   return total > 0 ? String(total) : undefined;
 }
 
@@ -608,7 +670,8 @@ export const tiktokShopProvider: MarketplaceProvider = {
         order.fees = fees;
       }
       const shipping = estimatedShippingFromStatement(statement);
-      if (shipping && Number(shipping) >= Number(order.sellerShippingCost || 0)) {
+      // Always prefer Finance ongkir (Seller Center Total Biaya includes it).
+      if (shipping && Number(shipping) > 0) {
         order.sellerShippingCost = shipping;
       }
       // Align seller discount so (harga produk − diskon) = Total Pendapatan Seller Center.

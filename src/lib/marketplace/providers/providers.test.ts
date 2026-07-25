@@ -6,6 +6,7 @@ vi.mock('server-only', () => ({}));
 import { normalizeShopeeOrder, normalizeShopeeSettlement } from './shopee';
 import { signShopeeRequest, signShopeeWebhook } from './shopee/signing';
 import {
+  estimatedShippingFromStatement,
   feesFromTikTokStatementTransactions,
   normalizeTikTokShopOrder,
   revenueFromTikTokStatement,
@@ -415,5 +416,42 @@ describe('TikTok Shop provider contract', () => {
         ],
       })
     ).toBe('84302');
+  });
+
+  it('mengambil ongkir dari est_shipping_cost_amount', () => {
+    expect(
+      estimatedShippingFromStatement({
+        sku_transactions: [
+          {
+            id: 'sku-1',
+            est_shipping_cost_amount: '990',
+            shipping_cost_breakdown: {
+              actual_shipping_fee_amount: '5000',
+              shipping_fee_discount_amount: '4010',
+            },
+          },
+        ],
+      })
+    ).toBe('990');
+  });
+
+  it('menghitung ongkir dari shipping_cost_breakdown jika agregat kosong', () => {
+    expect(
+      estimatedShippingFromStatement({
+        sku_transactions: [
+          {
+            id: 'sku-1',
+            shipping_cost_breakdown: {
+              actual_shipping_fee_amount: '5000',
+              customer_paid_shipping_fee_amount: '0',
+              shipping_fee_discount_amount: '4010',
+              supplementary_component: {
+                platform_shipping_fee_discount_amount: '0',
+              },
+            },
+          },
+        ],
+      })
+    ).toBe('990');
   });
 });
