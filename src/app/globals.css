@@ -9846,6 +9846,11 @@ select option:checked {
   width: auto;
 }
 
+.marketplace-header-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
 .marketplace-sync-controls {
   display: inline-flex;
   align-items: center;
@@ -10049,6 +10054,22 @@ select option:checked {
   background: var(--surface);
 }
 
+.marketplace-platform-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  flex-shrink: 0;
+}
+
+.marketplace-platform-label {
+  color: var(--text-secondary);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
 .marketplace-header .page-title {
   display: flex;
   align-items: center;
@@ -10061,6 +10082,13 @@ select option:checked {
 
 .marketplace-tabs {
   overflow-x: auto;
+}
+
+.marketplace-navigation {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
 }
 
 .marketplace-tabs .tab {
@@ -10109,6 +10137,53 @@ select option:checked {
   font-size: 0.85rem;
 }
 
+.marketplace-products-heading {
+  align-items: flex-start;
+}
+
+.marketplace-product-summary {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.marketplace-product-summary > span,
+.marketplace-product-group-progress {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 6px 9px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+
+.marketplace-product-summary .is-ready,
+.marketplace-product-group-progress.is-ready,
+.marketplace-product-variant-cost .is-ready {
+  color: var(--emerald);
+}
+
+.marketplace-product-summary .is-ready,
+.marketplace-product-group-progress.is-ready {
+  border-color: color-mix(in srgb, var(--emerald) 24%, transparent);
+  background: color-mix(in srgb, var(--emerald) 9%, transparent);
+}
+
+.marketplace-product-summary .is-pending,
+.marketplace-product-group-progress.is-pending,
+.marketplace-product-variant-cost .is-pending {
+  color: var(--amber);
+}
+
+.marketplace-product-summary .is-pending,
+.marketplace-product-group-progress.is-pending {
+  border-color: color-mix(in srgb, var(--amber) 24%, transparent);
+  background: color-mix(in srgb, var(--amber) 9%, transparent);
+}
+
 .marketplace-chart {
   height: 330px;
 }
@@ -10122,7 +10197,31 @@ select option:checked {
 }
 
 .marketplace-table-wrap .marketplace-orders-table {
-  min-width: 1050px;
+  min-width: 1080px;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.marketplace-orders-table th {
+  padding: 12px 14px;
+  background: color-mix(in srgb, var(--surface-hover) 72%, transparent);
+  color: var(--text-secondary);
+  font-size: 0.7rem;
+  letter-spacing: 0.045em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.marketplace-orders-table td {
+  padding: 14px;
+}
+
+.marketplace-orders-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.marketplace-orders-table tbody tr.is-cancelled {
+  background: color-mix(in srgb, var(--rose) 4%, transparent);
 }
 
 .marketplace-table-wrap td small {
@@ -10155,7 +10254,8 @@ select option:checked {
 }
 
 .marketplace-product-group-header {
-  display: flex;
+  display: grid;
+  grid-template-columns: 20px auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
   width: 100%;
@@ -10165,6 +10265,16 @@ select option:checked {
   color: inherit;
   text-align: left;
   cursor: pointer;
+  transition: background 150ms ease;
+}
+
+.marketplace-product-group-header[aria-expanded="true"]:hover {
+  background: color-mix(in srgb, var(--surface-hover) 65%, transparent);
+}
+
+.marketplace-product-group-header:focus-visible {
+  outline: 2px solid var(--emerald);
+  outline-offset: -2px;
 }
 
 .marketplace-product-group-header:disabled,
@@ -10194,6 +10304,21 @@ select option:checked {
   color: var(--text-secondary);
 }
 
+.marketplace-product-group-progress {
+  display: grid;
+  justify-items: end;
+  gap: 1px;
+}
+
+.marketplace-product-group-progress strong {
+  font-size: 0.78rem;
+}
+
+.marketplace-product-group-progress small {
+  color: currentColor;
+  font-size: 0.64rem;
+}
+
 .marketplace-product-variants {
   display: grid;
   gap: 0;
@@ -10202,11 +10327,12 @@ select option:checked {
 
 .marketplace-product-variant-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(220px, 1fr) minmax(150px, 170px) auto;
   align-items: center;
-  gap: 14px;
+  gap: 16px;
   padding: 12px 16px 12px 48px;
   border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  background: color-mix(in srgb, var(--surface) 52%, transparent);
 }
 
 .marketplace-product-variant-row:first-child {
@@ -10219,17 +10345,56 @@ select option:checked {
   min-width: 0;
 }
 
+.marketplace-product-variant-meta strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .marketplace-product-variant-cost {
   display: grid;
-  gap: 6px;
+  gap: 5px;
   font-size: 0.75rem;
   color: var(--text-secondary);
 }
 
+.marketplace-product-variant-cost small {
+  min-height: 1em;
+  font-size: 0.68rem;
+}
+
+.marketplace-product-variant-row > .btn {
+  justify-self: end;
+  min-width: 78px;
+}
+
 @media (max-width: 800px) {
+  .marketplace-products-heading {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .marketplace-product-summary {
+    justify-content: flex-start;
+  }
+
+  .marketplace-product-group-header {
+    grid-template-columns: 20px auto minmax(0, 1fr);
+  }
+
+  .marketplace-product-group-progress {
+    grid-column: 3;
+    justify-self: start;
+    margin-top: -6px;
+  }
+
   .marketplace-product-variant-row {
     grid-template-columns: 1fr;
     padding-left: 16px;
+  }
+
+  .marketplace-product-variant-row > .btn {
+    justify-self: start;
   }
 }
 
@@ -10250,14 +10415,51 @@ select option:checked {
 }
 
 .marketplace-order-sku {
-  display: block;
+  display: inline-flex;
+  align-items: center;
   max-width: 190px;
-  font-size: 0.8rem;
+  padding: 3px 7px;
+  border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--surface-hover) 58%, transparent);
+  color: var(--text-secondary);
+  font-size: 0.74rem;
   overflow-wrap: anywhere;
 }
 
-.marketplace-order-sku + .marketplace-order-sku {
-  margin-top: 5px;
+.marketplace-order-sku-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  max-width: 200px;
+}
+
+.marketplace-order-details {
+  min-width: 235px;
+}
+
+.marketplace-order-details small {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.marketplace-order-meta {
+  color: var(--text-secondary);
+}
+
+.marketplace-order-shop {
+  font-size: 0.72rem;
+}
+
+.marketplace-order-status {
+  min-width: 145px;
+}
+
+.marketplace-order-money {
+  text-align: right;
+  white-space: nowrap;
 }
 
 .marketplace-order-id-row {
@@ -10265,6 +10467,10 @@ select option:checked {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+}
+
+.marketplace-empty-value {
+  color: var(--text-muted);
 }
 
 .marketplace-pagination {
@@ -10716,6 +10922,16 @@ select option:checked {
   .marketplace-platform-filter .btn {
     flex: 1;
   }
+
+  .marketplace-navigation,
+  .marketplace-platform-control {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .marketplace-platform-control {
+    gap: 6px;
+  }
 }
 
 .marketplace-integrations-grid {
@@ -10731,37 +10947,112 @@ select option:checked {
   grid-template-columns: auto 1fr auto;
   align-items: start;
   gap: 14px;
+  min-height: 190px;
   padding: 22px;
+  overflow: hidden;
+}
+
+.marketplace-connection-card::before,
+.marketplace-connect-card::before {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 3px;
+  content: '';
+  background: color-mix(in srgb, var(--blue) 60%, transparent);
+}
+
+.marketplace-connection-card.shopee::before,
+.marketplace-connect-card.shopee::before {
+  background: #EE4D2D;
+}
+
+.marketplace-connection-card.tiktok::before,
+.marketplace-connect-card.tiktok::before {
+  background: linear-gradient(90deg, #25F4EE, #111827 48%, #FE2C55);
 }
 
 .marketplace-connection-card .marketplace-connection-actions {
   grid-column: 1 / -1;
   justify-content: flex-start;
+  margin-top: auto;
+  padding-top: 14px;
+  border-top: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
 }
 
 .marketplace-connect-card .btn {
   grid-column: 1 / -1;
   justify-self: start;
+  margin-top: auto;
+}
+
+.marketplace-connect-card {
+  border-style: dashed;
+  background: color-mix(in srgb, var(--surface) 84%, transparent);
+}
+
+.marketplace-connection-copy > span,
+.marketplace-connect-card > div > span {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--text-secondary);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.marketplace-connection-copy .marketplace-connection-hint {
+  display: block;
+  margin-top: 9px;
+  color: var(--text-secondary);
+  font-size: 0.74rem;
+  line-height: 1.45;
 }
 
 .marketplace-platform-logo {
   display: grid;
   place-items: center;
-  width: 46px;
-  height: 46px;
+  width: 50px;
+  height: 50px;
   border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
   background: color-mix(in srgb, var(--blue) 14%, transparent);
-  color: var(--blue);
+}
+
+.marketplace-platform-logo svg {
+  display: block;
+  width: 30px;
+  height: 30px;
 }
 
 .marketplace-platform-logo.shopee {
-  background: color-mix(in srgb, var(--amber) 17%, transparent);
-  color: var(--amber);
+  background: color-mix(in srgb, #EE4D2D 14%, transparent);
+  border-color: color-mix(in srgb, #EE4D2D 28%, var(--border));
 }
 
 .marketplace-platform-logo.tiktok {
-  background: color-mix(in srgb, var(--purple) 16%, transparent);
-  color: var(--purple);
+  background: #f8fafc;
+  border-color: color-mix(in srgb, #f8fafc 65%, var(--border));
+}
+
+.marketplace-platform-logo.tiktok svg {
+  width: 29px;
+  height: 29px;
+}
+
+.marketplace-platform-logo.is-compact {
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: 5px;
+}
+
+.marketplace-platform-logo.is-compact svg,
+.marketplace-platform-logo.is-compact.tiktok svg {
+  width: 15px;
+  height: 15px;
 }
 
 .marketplace-empty,

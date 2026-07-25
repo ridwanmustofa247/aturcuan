@@ -13,7 +13,6 @@ import {
   Package,
   RefreshCw,
   ShoppingBag,
-  Store,
   TrendingUp,
   Unlink,
   X,
@@ -375,6 +374,14 @@ export default function MarketplacePage() {
         left.externalSku.localeCompare(right.externalSku, 'id')
       ),
     }));
+  }, [products]);
+
+  const productHppSummary = useMemo(() => {
+    const configured = products.filter((product) => product.currentCost !== null).length;
+    return {
+      configured,
+      missing: products.length - configured,
+    };
   }, [products]);
 
   useEffect(() => {
@@ -836,23 +843,6 @@ export default function MarketplacePage() {
           </p>
         </div>
         <div className="marketplace-header-actions">
-          <div className="marketplace-platform-filter" role="group" aria-label="Pilih marketplace">
-            {(['TIKTOK_SHOP', 'SHOPEE'] as const).map((platform) => (
-              <button
-                key={platform}
-                type="button"
-                className={`btn btn-sm ${selectedPlatform === platform ? 'btn-primary' : 'btn-secondary'}`}
-                onClick={() => {
-                  setSelectedPlatform(platform);
-                  setOrdersPage(1);
-                }}
-                aria-pressed={selectedPlatform === platform}
-              >
-                <Store size={15} />
-                {platformLabel(platform)}
-              </button>
-            ))}
-          </div>
           <div className="marketplace-sync-controls">
             <SyncDateRangePicker
               value={syncRange}
@@ -883,24 +873,46 @@ export default function MarketplacePage() {
           <button className="btn btn-secondary btn-sm" onClick={() => void loadData()}>Coba lagi</button>
         </div>
       ) : null}
-      <div className="tabs marketplace-tabs" role="tablist">
-        {([
-          ['overview', 'Ringkasan', BarChart3],
-          ['orders', 'Pesanan', ShoppingBag],
-          ['products', 'Produk & HPP', Package],
-          ['ads', 'Iklan', TrendingUp],
-          ['integrations', 'Integrasi', Link2],
-        ] as const).map(([value, label, Icon]) => (
-          <button
-            key={value}
-            className={`tab ${tab === value ? 'active' : ''}`}
-            onClick={() => setTab(value)}
-            role="tab"
-            aria-selected={tab === value}
-          >
-            <Icon size={16} /> {label}
-          </button>
-        ))}
+      <div className="marketplace-navigation">
+        <div className="tabs marketplace-tabs" role="tablist" aria-label="Navigasi marketplace">
+          {([
+            ['overview', 'Ringkasan', BarChart3],
+            ['orders', 'Pesanan', ShoppingBag],
+            ['products', 'Produk & HPP', Package],
+            ['ads', 'Iklan', TrendingUp],
+            ['integrations', 'Integrasi', Link2],
+          ] as const).map(([value, label, Icon]) => (
+            <button
+              key={value}
+              className={`tab ${tab === value ? 'active' : ''}`}
+              onClick={() => setTab(value)}
+              role="tab"
+              aria-selected={tab === value}
+            >
+              <Icon size={16} /> {label}
+            </button>
+          ))}
+        </div>
+        <div className="marketplace-platform-control">
+          <span className="marketplace-platform-label">Data dari</span>
+          <div className="marketplace-platform-filter" role="group" aria-label="Pilih sumber data marketplace">
+            {(['TIKTOK_SHOP', 'SHOPEE'] as const).map((platform) => (
+              <button
+                key={platform}
+                type="button"
+                className={`btn btn-sm ${selectedPlatform === platform ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={() => {
+                  setSelectedPlatform(platform);
+                  setOrdersPage(1);
+                }}
+                aria-pressed={selectedPlatform === platform}
+              >
+                <MarketplacePlatformLogo platform={platform} compact />
+                {platformLabel(platform)}
+              </button>
+            ))}
+          </div>
+        </div>
       </div>
 
       {loading ? (
@@ -966,9 +978,13 @@ export default function MarketplacePage() {
                     !isCancelledOrder && totalBiaya != null && totalBiaya > 0 && totalPendapatan > 0
                       ? (totalBiaya / totalPendapatan) * 100
                       : null;
+                  const usesEstimatedFee = orderShowsFeeEstimate(order);
+                  const displayedProfit = usesEstimatedFee
+                    ? (order.estimatedProfitBeforeAds ?? order.profitBeforeAds)
+                    : order.profitBeforeAds;
                   return (
-                  <tr key={order.id}>
-                    <td>
+                  <tr key={order.id} className={isCancelledOrder ? 'is-cancelled' : undefined}>
+                    <td className="marketplace-order-details">
                       <div className="marketplace-order-id-row">
                         <strong>{order.orderNumber || order.id}</strong>
                         {order.isCod ? (
@@ -977,24 +993,30 @@ export default function MarketplacePage() {
                           </span>
                         ) : null}
                       </div>
-                      <small>{new Date(order.orderedAt).toLocaleDateString('id-ID')} · {order.items[0]?.name || 'Produk'}</small>
-                      <small>{order.connection.shopName}</small>
+                      <small className="marketplace-order-meta">
+                        {new Date(order.orderedAt).toLocaleDateString('id-ID')} · {order.items[0]?.name || 'Produk'}
+                      </small>
+                      <small className="marketplace-order-shop">{order.connection.shopName}</small>
                     </td>
                     <td>
-                      {order.items.map((item, index) => (
-                        <span className="marketplace-order-sku" key={`${item.externalSku ?? item.name}-${index}`}>
-                          {item.externalSku || 'Tanpa SKU'} × {item.quantity}
-                        </span>
-                      ))}
+                      <div className="marketplace-order-sku-list">
+                        {order.items.map((item, index) => (
+                          <span className="marketplace-order-sku" key={`${item.externalSku ?? item.name}-${index}`}>
+                            {item.externalSku || 'Tanpa SKU'} × {item.quantity}
+                          </span>
+                        ))}
+                      </div>
                     </td>
-                    <td>
+                    <td className="marketplace-order-status">
                       <span className={`badge ${orderStatusClass(order)}`}>{orderStatusLabel(order)}</span>
                       {order.settledAt ? (
                         <small>Cair {new Date(order.settledAt).toLocaleDateString('id-ID')}</small>
                       ) : null}
                     </td>
-                    <td className="currency">{isCancelledOrder ? '—' : formatCurrency(totalPendapatan)}</td>
-                    <td className="currency">
+                    <td className="currency marketplace-order-money">
+                      {isCancelledOrder ? <span className="marketplace-empty-value">—</span> : formatCurrency(totalPendapatan)}
+                    </td>
+                    <td className="currency marketplace-order-money">
                       {totalBiaya != null && totalBiaya > 0 ? (
                         <span className="marketplace-fee-value">
                           <span>{formatCurrency(totalBiaya)}</span>
@@ -1003,10 +1025,12 @@ export default function MarketplacePage() {
                               {formatPercentage(totalBiayaPercentage)} potongan
                             </small>
                           ) : null}
-                          {orderShowsFeeEstimate(order) ? (
+                          {usesEstimatedFee ? (
                             <span className="badge marketplace-estimate-badge">Estimasi</span>
                           ) : null}
                         </span>
+                      ) : isCancelledOrder ? (
+                        <span className="marketplace-empty-value">—</span>
                       ) : (
                         <>
                           {formatCurrency(0)}
@@ -1014,25 +1038,27 @@ export default function MarketplacePage() {
                         </>
                       )}
                     </td>
-                    <td className="currency">{formatCurrency(order.costOfGoods)}</td>
+                    <td className="currency marketplace-order-money">
+                      {isCancelledOrder ? <span className="marketplace-empty-value">—</span> : formatCurrency(order.costOfGoods)}
+                    </td>
                     <td
-                      className={`currency ${
-                        (orderShowsFeeEstimate(order)
-                          ? (order.estimatedProfitBeforeAds ?? order.profitBeforeAds)
-                          : order.profitBeforeAds) >= 0
+                      className={`currency marketplace-order-money ${
+                        !isCancelledOrder && displayedProfit >= 0
                           ? 'marketplace-positive'
-                          : 'marketplace-negative'
+                          : !isCancelledOrder
+                            ? 'marketplace-negative'
+                            : ''
                       }`}
                     >
-                      {orderShowsFeeEstimate(order) ? (
+                      {isCancelledOrder ? (
+                        <span className="marketplace-empty-value">—</span>
+                      ) : usesEstimatedFee ? (
                         <span className="marketplace-estimate-value">
-                          {formatCurrency(
-                            order.estimatedProfitBeforeAds ?? order.profitBeforeAds
-                          )}
+                          {formatCurrency(displayedProfit)}
                           <span className="badge marketplace-estimate-badge">Estimasi</span>
                         </span>
                       ) : (
-                        formatCurrency(order.profitBeforeAds)
+                        formatCurrency(displayedProfit)
                       )}
                     </td>
                   </tr>
@@ -1065,12 +1091,28 @@ export default function MarketplacePage() {
         </div>
       ) : tab === 'products' ? (
         <div className="glass-card-static marketplace-table-card">
-          <div className="marketplace-section-heading"><div><h2>Produk & HPP</h2><p>HPP diatur per varian/SKU dan langsung dipakai di pesanan terkait.</p></div></div>
+          <div className="marketplace-section-heading marketplace-products-heading">
+            <div>
+              <h2>Produk & HPP</h2>
+              <p>Atur HPP per varian/SKU agar laba pesanan dihitung akurat.</p>
+            </div>
+            {products.length ? (
+              <div className="marketplace-product-summary" aria-label="Status pengaturan HPP">
+                <span className="is-ready"><strong>{productHppSummary.configured}</strong> HPP siap</span>
+                {productHppSummary.missing ? (
+                  <span className="is-pending"><strong>{productHppSummary.missing}</strong> perlu diatur</span>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
           {productGroups.length ? (
             <div className="marketplace-product-groups">
               {productGroups.map((group) => {
                 const collapsed = Boolean(collapsedProductGroups[group.key]);
                 const multi = group.variants.length > 1;
+                const configuredVariants = group.variants.filter(
+                  (product) => product.currentCost !== null
+                ).length;
                 return (
                   <section key={group.key} className="marketplace-product-group">
                     <button
@@ -1113,6 +1155,14 @@ export default function MarketplacePage() {
                           {multi ? ` · ${group.variants.length} varian` : ''}
                         </small>
                       </span>
+                      <span
+                        className={`marketplace-product-group-progress ${
+                          configuredVariants === group.variants.length ? 'is-ready' : 'is-pending'
+                        }`}
+                      >
+                        <strong>{configuredVariants}/{group.variants.length}</strong>
+                        <small>HPP siap</small>
+                      </span>
                     </button>
                     {!collapsed ? (
                       <div className="marketplace-product-variants">
@@ -1141,6 +1191,13 @@ export default function MarketplacePage() {
                                 placeholder="0"
                                 aria-label={`HPP ${product.externalSku}`}
                               />
+                              <small className={product.currentCost !== null ? 'is-ready' : 'is-pending'}>
+                                {product.currentCost === null
+                                  ? 'Belum diatur'
+                                  : product.costEffectiveFrom
+                                    ? `Berlaku sejak ${new Date(product.costEffectiveFrom).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}`
+                                    : 'HPP sudah diatur'}
+                              </small>
                             </label>
                             <button
                               className="btn btn-secondary btn-sm"
@@ -1190,10 +1247,16 @@ export default function MarketplacePage() {
       ) : (
         <div className="marketplace-integrations-grid">
           {connections.map((connection) => (
-            <div key={connection.id} className="glass-card-static marketplace-connection-card">
-              <div className={`marketplace-platform-logo ${connection.platform === 'SHOPEE' ? 'shopee' : 'tiktok'}`}><Store size={24} /></div>
+            <div
+              key={connection.id}
+              className={`glass-card-static marketplace-connection-card ${
+                connection.platform === 'SHOPEE' ? 'shopee' : 'tiktok'
+              }`}
+            >
+              <MarketplacePlatformLogo platform={connection.platform} />
               <div className="marketplace-connection-copy">
-                <span>{platformLabel(connection.platform)}</span><h3>{connection.shopName}</h3>
+                <span>{platformLabel(connection.platform)}</span>
+                <h3>{connection.shopName}</h3>
                 <p>{connection.lastOrderSyncAt ? `Sinkron terakhir ${new Date(connection.lastOrderSyncAt).toLocaleString('id-ID')}` : 'Belum pernah disinkronkan'}</p>
                 <small className="marketplace-connection-hint">Gunakan tombol “Sinkronisasi Data” di atas untuk menarik pesanan sesuai rentang tanggal.</small>
                 {connection.lastSyncError ? <small className="marketplace-negative">{connection.lastSyncError}</small> : null}
@@ -1441,10 +1504,43 @@ function EmptyState({ title, copy }: { title: string; copy: string }) {
 
 function ConnectCard({ platform, title, copy }: { platform: string; title: string; copy: string }) {
   return (
-    <div className="glass-card-static marketplace-connect-card">
-      <div className={`marketplace-platform-logo ${platform === 'shopee' ? 'shopee' : 'tiktok'}`}><Store size={24} /></div>
+    <div className={`glass-card-static marketplace-connect-card ${platform === 'shopee' ? 'shopee' : 'tiktok'}`}>
+      <MarketplacePlatformLogo platform={platform} />
       <div><span>Tambah integrasi</span><h3>{title}</h3><p>{copy}</p></div>
       <a href={`/api/marketplace/connect/${platform}`} className="btn btn-secondary"><Link2 size={16} /> Hubungkan</a>
     </div>
+  );
+}
+
+function MarketplacePlatformLogo({
+  platform,
+  compact = false,
+}: {
+  platform: Platform | string;
+  compact?: boolean;
+}) {
+  const isShopee = platform === 'SHOPEE' || platform === 'shopee';
+  const label = isShopee ? 'Shopee' : 'TikTok Shop';
+
+  return (
+    <span
+      className={`marketplace-platform-logo ${isShopee ? 'shopee' : 'tiktok'}${compact ? ' is-compact' : ''}`}
+      role="img"
+      aria-label={`Logo ${label}`}
+    >
+      {isShopee ? (
+        <svg viewBox="0 0 48 48" aria-hidden="true">
+          <path d="M12 16.5h24l2.5 22.1a3 3 0 0 1-3 3.4h-23a3 3 0 0 1-3-3.4L12 16.5Z" fill="#EE4D2D" />
+          <path d="M18.5 17v-2.4a5.5 5.5 0 0 1 11 0V17" fill="none" stroke="#EE4D2D" strokeWidth="3.2" strokeLinecap="round" />
+          <text x="24" y="33.5" textAnchor="middle" fill="#fff" fontFamily="Arial, sans-serif" fontSize="17" fontWeight="800">S</text>
+        </svg>
+      ) : (
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-2.88 2.5 2.89 2.89 0 0 1-2.89-2.89 2.89 2.89 0 0 1 2.89-2.89c.28 0 .54.04.79.1v-3.5a6.37 6.37 0 0 0-.79-.05A6.34 6.34 0 0 0 3.16 15.7a6.34 6.34 0 0 0 6.34 6.34 6.34 6.34 0 0 0 6.34-6.34V8.73a8.19 8.19 0 0 0 4.76 1.52V6.79a4.84 4.84 0 0 1-1.01-.1Z" fill="#25F4EE" transform="translate(-0.65 0.65)" />
+          <path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-2.88 2.5 2.89 2.89 0 0 1-2.89-2.89 2.89 2.89 0 0 1 2.89-2.89c.28 0 .54.04.79.1v-3.5a6.37 6.37 0 0 0-.79-.05A6.34 6.34 0 0 0 3.16 15.7a6.34 6.34 0 0 0 6.34 6.34 6.34 6.34 0 0 0 6.34-6.34V8.73a8.19 8.19 0 0 0 4.76 1.52V6.79a4.84 4.84 0 0 1-1.01-.1Z" fill="#FE2C55" transform="translate(0.65 -0.25)" />
+          <path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-2.88 2.5 2.89 2.89 0 0 1-2.89-2.89 2.89 2.89 0 0 1 2.89-2.89c.28 0 .54.04.79.1v-3.5a6.37 6.37 0 0 0-.79-.05A6.34 6.34 0 0 0 3.16 15.7a6.34 6.34 0 0 0 6.34 6.34 6.34 6.34 0 0 0 6.34-6.34V8.73a8.19 8.19 0 0 0 4.76 1.52V6.79a4.84 4.84 0 0 1-1.01-.1Z" fill="#111827" />
+        </svg>
+      )}
+    </span>
   );
 }
