@@ -23,7 +23,14 @@ const MAX_DATE_CHUNKS_PER_RUN = 3;
 const MAX_FINANCE_CHUNKS_PER_RUN = 1;
 
 type Counters = { fetched: number; created: number; updated: number };
-type SyncResult = Counters & { hasMore: boolean; warning?: string; nextFrom?: string };
+type SyncResult = Counters & {
+  hasMore: boolean;
+  warning?: string;
+  /** Resume a date-window sync from this point after its previous chunks completed. */
+  nextFrom?: string;
+  /** Resume the next provider page without replaying the preceding pages. */
+  nextCursor?: string;
+};
 
 function emptyCounters(): Counters {
   return { fetched: 0, created: 0, updated: 0 };
@@ -37,6 +44,25 @@ function mergeCounters(target: Counters, next: Counters) {
 
 function addDays(date: Date, days: number) {
   return new Date(date.getTime() + days * 24 * 60 * 60 * 1000);
+}
+
+function orderItemDiscountTotal(
+  order: NormalizedOrder,
+  field: 'sellerDiscount' | 'platformDiscount'
+) {
+  return order.items.reduce(
+    (total, item) => total.plus(new Prisma.Decimal(item[field] || 0).abs()),
+    new Prisma.Decimal(0)
+  );
+}
+
+/** Prefer the order-level value, but retain item-level discounts from thin order responses. */
+function resolvedOrderDiscount(
+  order: NormalizedOrder,
+  field: 'sellerDiscount' | 'platformDiscount'
+) {
+  const orderLevel = new Prisma.Decimal(order[field] || 0).abs();
+  return orderLevel.greaterThan(0) ? orderLevel : orderItemDiscountTotal(order, field);
 }
 
 async function usableCredentials(connection: MarketplaceConnection) {
@@ -201,7 +227,7 @@ async function upsertOrder(connection: MarketplaceConnection, order: NormalizedO
       id: true,
       marketplaceFee: true,
       sellerShippingCost: true,
-      sellerDiscount: true,
+      refundAmount: true,
     },
   });
 
@@ -249,6 +275,15 @@ async function upsertOrder(connection: MarketplaceConnection, order: NormalizedO
     );
     const existingFee = existing?.marketplaceFee ?? new Prisma.Decimal(0);
     const keepExistingFees = incomingFeeTotal.lessThanOrEqualTo(0) && existingFee.greaterThan(0);
+    const incomingRefundTotal = order.refunds.reduce(
+      (sum, refund) => sum.plus(new Prisma.Decimal(refund.amount).abs()),
+      new Prisma.Decimal(0)
+    );
+    const existingRefund = existing?.refundAmount ?? new Prisma.Decimal(0);
+    // Neither order-list API reliably includes historical refunds. Keep the
+    // settlement value until a later response provides an explicit refund list.
+    const keepExistingRefunds =
+      incomingRefundTotal.lessThanOrEqualTo(0) && existingRefund.greaterThan(0);
     const incomingShipping = new Prisma.Decimal(order.sellerShippingCost || 0).abs();
     const existingShipping = existing?.sellerShippingCost ?? new Prisma.Decimal(0);
     const sellerShippingCost = incomingShipping.greaterThan(0)
@@ -260,7 +295,9 @@ async function upsertOrder(connection: MarketplaceConnection, order: NormalizedO
       ...(keepExistingFees
         ? []
         : [tx.marketplaceFee.deleteMany({ where: { orderId: saved.id } })]),
-      tx.marketplaceRefund.deleteMany({ where: { orderId: saved.id } }),
+      ...(keepExistingRefunds
+        ? []
+        : [tx.marketplaceRefund.deleteMany({ where: { orderId: saved.id } })]),
     ]);
 
     const costOfGoods: Prisma.Decimal[] = [];
@@ -321,11 +358,14 @@ async function upsertOrder(connection: MarketplaceConnection, order: NormalizedO
     const feeAmounts = keepExistingFees
       ? [existingFee]
       : order.fees.map((fee) => fee.amount);
+    const refundAmounts = keepExistingRefunds
+      ? [existingRefund]
+      : order.refunds.map((refund) => refund.amount);
     const totals = calculateProfit({
       itemGrossSales,
-      sellerDiscount: order.sellerDiscount,
-      platformDiscount: order.platformDiscount,
-      refunds: order.refunds.map((refund) => refund.amount),
+      sellerDiscount: resolvedOrderDiscount(order, 'sellerDiscount'),
+      platformDiscount: resolvedOrderDiscount(order, 'platformDiscount'),
+      refunds: refundAmounts,
       fees: feeAmounts,
       sellerShippingCost,
       reimbursement: order.reimbursement,
@@ -514,11 +554,11 @@ async function upsertAds(connection: MarketplaceConnection, campaign: Normalized
 async function syncPages<T>(
   fetchPage: (cursor?: string) => Promise<{ items: T[]; nextCursor?: string }>,
   apply: (item: T) => Promise<'created' | 'updated'>,
-  maxPages = MAX_PAGES_PER_RUN
+  maxPages = MAX_PAGES_PER_RUN,
+  initialCursor?: string
 ): Promise<SyncResult> {
   const counters = emptyCounters();
-  let cursor: string | undefined;
-  let hasMore = false;
+  let cursor = initialCursor;
   for (let page = 0; page < maxPages; page += 1) {
     const result = await fetchPage(cursor);
     counters.fetched += result.items.length;
@@ -526,13 +566,14 @@ async function syncPages<T>(
       counters[await apply(item)] += 1;
     }
     if (!result.nextCursor || result.nextCursor === cursor) {
-      hasMore = false;
-      break;
+      return { ...counters, hasMore: false };
     }
     cursor = result.nextCursor;
-    hasMore = page === maxPages - 1;
+    if (page === maxPages - 1) {
+      return { ...counters, hasMore: true, nextCursor: cursor };
+    }
   }
-  return { ...counters, hasMore };
+  return { ...counters, hasMore: false };
 }
 
 export async function syncMarketplaceConnection(input: {
@@ -542,6 +583,7 @@ export async function syncMarketplaceConnection(input: {
   trigger: 'MANUAL' | 'CRON' | 'WEBHOOK';
   from?: Date;
   to?: Date;
+  cursor?: string;
   orderIds?: string[];
 }): Promise<SyncResult> {
   const connection = await prisma.marketplaceConnection.findFirst({
@@ -583,12 +625,15 @@ export async function syncMarketplaceConnection(input: {
               to,
               orderIds: input.orderIds,
             }),
-          (item) => upsertOrder(connection, item)
+          (item) => upsertOrder(connection, item),
+          MAX_PAGES_PER_RUN,
+          input.cursor
         );
       } else {
         result = { ...emptyCounters(), hasMore: false };
         let chunkStart = orderFrom;
         let chunks = 0;
+        let cursor = input.cursor;
         while (chunkStart < to && chunks < MAX_DATE_CHUNKS_PER_RUN) {
           const chunkEnd = new Date(
             Math.min(to.getTime(), addDays(chunkStart, DATE_CHUNK_DAYS).getTime())
@@ -600,12 +645,15 @@ export async function syncMarketplaceConnection(input: {
                 cursor,
                 from: chunkStart,
                 to: chunkEnd,
-              }),
-            (item) => upsertOrder(connection, item)
+            }),
+            (item) => upsertOrder(connection, item),
+            MAX_PAGES_PER_RUN,
+            cursor
           );
           mergeCounters(result, chunk);
           if (chunk.hasMore) {
             result.hasMore = true;
+            result.nextCursor = chunk.nextCursor;
             break;
           }
           await prisma.marketplaceConnection.update({
@@ -613,9 +661,10 @@ export async function syncMarketplaceConnection(input: {
             data: { lastOrderSyncAt: chunkEnd, lastSyncError: null, status: 'ACTIVE' },
           });
           chunkStart = chunkEnd;
+          cursor = undefined;
           chunks += 1;
         }
-        if (chunkStart < to) {
+        if (chunkStart < to && !result.nextCursor) {
           result.hasMore = true;
           result.nextFrom = chunkStart.toISOString();
         } else {
@@ -625,7 +674,9 @@ export async function syncMarketplaceConnection(input: {
     } else if (input.resource === 'PRODUCTS') {
       result = await syncPages(
         (cursor) => provider.listProducts({ credentials, cursor }),
-        (item) => upsertProduct(connection, item)
+        (item) => upsertProduct(connection, item),
+        MAX_PAGES_PER_RUN,
+        input.cursor
       );
       // Relink existing order lines to refreshed SKU catalog for correct HPP.
       const catalog = await prisma.marketplaceProduct.findMany({
@@ -653,6 +704,7 @@ export async function syncMarketplaceConnection(input: {
         result = { ...emptyCounters(), hasMore: false };
         let chunkStart = financeFrom;
         let chunks = 0;
+        let cursor = input.cursor;
         while (chunkStart < to && chunks < MAX_FINANCE_CHUNKS_PER_RUN) {
           const chunkEnd = new Date(
             Math.min(to.getTime(), addDays(chunkStart, DATE_CHUNK_DAYS).getTime())
@@ -664,13 +716,15 @@ export async function syncMarketplaceConnection(input: {
                 cursor,
                 from: chunkStart,
                 to: chunkEnd,
-              }),
+            }),
             (item) => upsertSettlement(connection, item),
-            3
+            3,
+            cursor
           );
           mergeCounters(result, chunk);
           if (chunk.hasMore) {
             result.hasMore = true;
+            result.nextCursor = chunk.nextCursor;
             break;
           }
           await prisma.marketplaceConnection.update({
@@ -678,9 +732,10 @@ export async function syncMarketplaceConnection(input: {
             data: { lastFinanceSyncAt: chunkEnd, lastSyncError: null, status: 'ACTIVE' },
           });
           chunkStart = chunkEnd;
+          cursor = undefined;
           chunks += 1;
         }
-        if (chunkStart < to) {
+        if (chunkStart < to && !result.nextCursor) {
           result.hasMore = true;
           result.nextFrom = chunkStart.toISOString();
         } else {
@@ -712,7 +767,9 @@ export async function syncMarketplaceConnection(input: {
     } else {
       result = await syncPages(
         (cursor) => provider.listAds({ credentials, cursor, from: adsFrom, to }),
-        (item) => upsertAds(connection, item)
+        (item) => upsertAds(connection, item),
+        MAX_PAGES_PER_RUN,
+        input.cursor
       );
       if (!result.hasMore) {
         await prisma.marketplaceConnection.update({
@@ -761,13 +818,22 @@ export async function syncAllMarketplaceConnections() {
       try {
         let guard = 0;
         let last: SyncResult | undefined;
+        let nextFrom: Date | undefined;
+        let nextCursor: string | undefined;
         do {
           last = await syncMarketplaceConnection({
             companyId: connection.companyId,
             connectionId: connection.id,
             resource,
             trigger: 'CRON',
+            from: nextFrom,
+            cursor: nextCursor,
           });
+          nextFrom = last.nextFrom ? new Date(last.nextFrom) : undefined;
+          nextCursor = last.nextCursor;
+          if (last.hasMore && !nextFrom && !nextCursor) {
+            throw new Error('Sinkronisasi memiliki data lanjutan tanpa cursor yang valid');
+          }
           guard += 1;
         } while (last.hasMore && guard < 30);
         results.push({

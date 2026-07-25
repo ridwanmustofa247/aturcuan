@@ -482,6 +482,7 @@ export default function MarketplacePage() {
         let guard = 0;
         let hasMore = true;
         let fromCursor = rangePayload.from;
+        let pageCursor: string | undefined;
         let resourceFailed = false;
         patchLoading(resource.key, `Mengambil data ${resource.label.toLowerCase()}…`);
         while (hasMore && guard < 60) {
@@ -492,7 +493,9 @@ export default function MarketplacePage() {
               : `Mengambil data ${resource.label.toLowerCase()}…`
           );
           const controller = new AbortController();
-          const timeoutMs = resource.key === 'FINANCE' ? 20_000 : 90_000;
+          // Finance can require several API pages; keep it above the route's
+          // 60-second server limit so the browser does not cancel it first.
+          const timeoutMs = resource.key === 'FINANCE' ? 75_000 : 90_000;
           const timer = window.setTimeout(() => controller.abort(), timeoutMs);
           let response: Response;
           try {
@@ -503,8 +506,12 @@ export default function MarketplacePage() {
                 connectionId,
                 resource: resource.key,
                 ...(resource.key === 'PRODUCTS'
-                  ? {}
-                  : { from: fromCursor, to: rangePayload.to }),
+                  ? (pageCursor ? { cursor: pageCursor } : {})
+                  : {
+                      from: fromCursor,
+                      to: rangePayload.to,
+                      ...(pageCursor ? { cursor: pageCursor } : {}),
+                    }),
               }),
               signal: controller.signal,
             });
@@ -552,11 +559,29 @@ export default function MarketplacePage() {
             resourceFailed = true;
             break;
           }
-          if (typeof result?.nextFrom === 'string' && result.nextFrom) {
+          const nextFrom = typeof result?.nextFrom === 'string' ? result.nextFrom : undefined;
+          const nextCursor = typeof result?.nextCursor === 'string' ? result.nextCursor : undefined;
+          if (nextFrom) {
             fromCursor = result.nextFrom;
+            pageCursor = undefined;
+          } else if (nextCursor) {
+            pageCursor = nextCursor;
           }
           hasMore = Boolean(result?.hasMore);
+          if (hasMore && !nextFrom && !nextCursor) {
+            const message = 'Server tidak mengirim cursor kelanjutan sinkronisasi';
+            warnings.push(`${resource.label}: ${message}`);
+            patchLoading(resource.key, message, { warnKey: resource.key });
+            resourceFailed = true;
+            break;
+          }
           guard += 1;
+        }
+        if (hasMore && guard >= 60 && !resourceFailed) {
+          const message = 'Batas kelanjutan sinkronisasi tercapai. Jalankan ulang untuk melanjutkan.';
+          warnings.push(`${resource.label}: ${message}`);
+          patchLoading(resource.key, message, { warnKey: resource.key });
+          resourceFailed = true;
         }
         if (!resourceFailed) {
           const stat = stats[resource.key];

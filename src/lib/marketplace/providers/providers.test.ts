@@ -97,6 +97,8 @@ describe('Shopee provider contract', () => {
         order_income: {
           order_original_price: '180000',
           commission_fee: '9000',
+          service_fee: '1500',
+          seller_transaction_fee: '1000',
           refund_amount: '0',
           escrow_amount: '171000',
         },
@@ -105,7 +107,7 @@ describe('Shopee provider contract', () => {
       externalSettlementId: 'escrow-1',
       externalOrderId: 'SHP-1',
       grossAmount: '180000',
-      feeAmount: '9000',
+      feeAmount: '11500',
       netAmount: '171000',
     });
   });
@@ -250,6 +252,10 @@ describe('TikTok Shop provider contract', () => {
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({
       order_ids: ['order-1'],
     });
+    const unsettledUrl = new URL(fetchMock.mock.calls[1][0]);
+    expect(unsettledUrl.pathname).toBe('/finance/202507/orders/unsettled');
+    expect(unsettledUrl.searchParams.get('sort_field')).toBe('order_create_time');
+    expect(unsettledUrl.searchParams.get('sort_order')).toBe('ASC');
   });
 
   it('menormalisasi order dan item TikTok Shop', () => {
@@ -455,6 +461,19 @@ describe('TikTok Shop provider contract', () => {
         ],
       })
     ).toBe('990');
+  });
+
+  it('memasukkan biaya jarak Horizon+ ke ongkir saat agregat belum tersedia', () => {
+    expect(
+      estimatedShippingFromStatement({
+        sku_transactions: [
+          {
+            id: 'sku-horizon',
+            shipping_cost_breakdown: { distant_shipping_fee: '2500' },
+          },
+        ],
+      })
+    ).toBe('2500');
   });
 
   it('Total biaya unfinished = est_fee_tax + est_shipping (bukan hanya komisi platform)', () => {

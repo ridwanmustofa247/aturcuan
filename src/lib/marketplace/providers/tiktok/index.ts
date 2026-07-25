@@ -494,7 +494,8 @@ export function estimatedShippingFromStatement(data: JsonObject): string | undef
       + Math.abs(pick('seller_self_shipping_service_fee_amount'))
       + Math.abs(pick('fbm_shipping_cost_amount'))
       + Math.abs(pick('fbt_shipping_cost_amount'))
-      + Math.abs(pick('fbt_fulfillment_fee_amount'));
+      + Math.abs(pick('fbt_fulfillment_fee_amount'))
+      + Math.abs(pick('distant_shipping_fee'));
 
     const credits =
       Math.abs(pick('customer_paid_shipping_fee_amount'))
@@ -693,9 +694,9 @@ async function fetchUnsettledTransactionsByOrderId(
 
   const map = new Map<string, JsonObject>();
   const paths = [
-    '/finance/202507/unsettled_transactions',
-    '/finance/202501/unsettled_transactions',
-    '/finance/202309/unsettled_transactions',
+    '/finance/202507/orders/unsettled',
+    '/finance/202501/orders/unsettled',
+    '/finance/202309/orders/unsettled',
   ];
   let ok = false;
 
@@ -710,6 +711,8 @@ async function fetchUnsettledTransactionsByOrderId(
           {
             page_size: 100,
             page_token: pageToken,
+            sort_field: 'order_create_time',
+            sort_order: 'ASC',
             search_time_ge: Math.floor(from.getTime() / 1000),
             search_time_lt: Math.floor(to.getTime() / 1000),
           },

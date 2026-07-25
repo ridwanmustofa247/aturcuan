@@ -24,9 +24,13 @@ export async function POST(request: Request) {
     resource?: string;
     from?: string;
     to?: string;
+    cursor?: string;
   } | null;
   if (!body?.connectionId) {
     return NextResponse.json({ error: 'connectionId wajib diisi' }, { status: 400 });
+  }
+  if (body.cursor !== undefined && (typeof body.cursor !== 'string' || body.cursor.length > 2_000)) {
+    return NextResponse.json({ error: 'Cursor sinkronisasi tidak valid' }, { status: 400 });
   }
   // Prefer a single resource per request so each call fits proxy timeouts.
   const resources: MarketplaceSyncResource[] = body.resource
@@ -66,6 +70,7 @@ export async function POST(request: Request) {
           trigger: 'MANUAL',
           from,
           to,
+          cursor: body.cursor,
         })),
       });
     }

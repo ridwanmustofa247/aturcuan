@@ -22,6 +22,13 @@ const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 const text = (value: unknown, fallback = '') =>
   typeof value === 'string' || typeof value === 'number' ? String(value) : fallback;
 const amount = (value: unknown) => text(value, '0');
+const sumAmounts = (...values: unknown[]) => {
+  const total = values.reduce<number>((sum, value) => {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? sum + Math.abs(parsed) : sum;
+  }, 0);
+  return String(Math.round((total + Number.EPSILON) * 100) / 100);
+};
 const isTruthy = (value: unknown) =>
   value === true || value === 1 || value === '1' || value === 'true' || value === 'TRUE';
 const looksLikeCod = (value: unknown) => {
@@ -151,7 +158,14 @@ export function normalizeShopeeSettlement(value: unknown): NormalizedSettlement 
     status: text(row.status, 'COMPLETED'),
     currency: text(row.currency, 'IDR'),
     grossAmount: amount(income.order_original_price ?? income.buyer_total_amount),
-    feeAmount: amount(income.commission_fee ?? income.service_fee ?? income.seller_transaction_fee),
+    // Shopee escrow exposes these as separate deductions. Nullish coalescing
+    // here would silently drop service/transaction fees whenever commission
+    // exists, understating both total biaya and laba.
+    feeAmount: sumAmounts(
+      income.commission_fee,
+      income.service_fee,
+      income.seller_transaction_fee
+    ),
     refundAmount: amount(income.refund_amount),
     netAmount: amount(income.escrow_amount ?? income.seller_total_amount),
     settledAt: dateFromSeconds(row.release_time ?? row.settlement_time),
