@@ -1121,15 +1121,17 @@ export default function MarketplacePage() {
                     </td>
                     <td className="currency marketplace-order-money">
                       {totalBiaya != null && totalBiaya > 0 ? (
-                        <span className="marketplace-fee-value">
-                          {usesEstimatedFee ? (
-                            <span className="badge marketplace-estimate-badge">Estimasi</span>
-                          ) : null}
+                        <span className="marketplace-money-stack">
                           <span>{formatCurrency(totalBiaya)}</span>
-                          {totalBiayaPercentage != null ? (
-                            <small className="marketplace-fee-percent">
-                              {formatPercentage(totalBiayaPercentage)} potongan
-                            </small>
+                          {(usesEstimatedFee || totalBiayaPercentage != null) ? (
+                            <span className="marketplace-money-meta">
+                              {usesEstimatedFee ? <span className="marketplace-estimate-note">Estimasi</span> : null}
+                              {totalBiayaPercentage != null ? (
+                                <span className="marketplace-fee-percent">
+                                  {formatPercentage(totalBiayaPercentage)} potongan
+                                </span>
+                              ) : null}
+                            </span>
                           ) : null}
                         </span>
                       ) : isCancelledOrder ? (
@@ -1156,9 +1158,9 @@ export default function MarketplacePage() {
                       {isCancelledOrder ? (
                         <span className="marketplace-empty-value">—</span>
                       ) : usesEstimatedFee ? (
-                        <span className="marketplace-estimate-value">
-                          <span className="badge marketplace-estimate-badge">Estimasi</span>
-                          {formatCurrency(displayedProfit)}
+                        <span className="marketplace-money-stack">
+                          <span>{formatCurrency(displayedProfit)}</span>
+                          <span className="marketplace-estimate-note">Estimasi</span>
                         </span>
                       ) : (
                         formatCurrency(displayedProfit)
