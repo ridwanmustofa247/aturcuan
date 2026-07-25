@@ -178,33 +178,11 @@ export function normalizeTikTokShopOrder(value: unknown): NormalizedOrder {
     sourceUpdatedAt: dateFromValue(row.update_time),
     rawPayload: row,
     items,
-    fees: extractPaymentFees(payment),
+    // FinKami-style: never use payment.platform_commission as Total Biaya.
+    // Fees come only from Finance statement est_*/fee_* after enrichment.
+    fees: [],
     refunds: [],
   };
-}
-
-function extractPaymentFees(payment: JsonObject): NormalizedOrder['fees'] {
-  const candidates: Array<{ type: string; label: string; key: string }> = [
-    { type: 'COMMISSION', label: 'Biaya komisi platform', key: 'platform_commission' },
-    { type: 'TRANSACTION', label: 'Biaya transaksi', key: 'transaction_fee' },
-    { type: 'SERVICE', label: 'Biaya layanan', key: 'service_fee' },
-    { type: 'AFFILIATE', label: 'Komisi afiliasi', key: 'affiliate_commission' },
-    { type: 'AFFILIATE', label: 'Komisi afiliasi', key: 'affiliate_commission_amount' },
-  ];
-  const fees: NormalizedOrder['fees'] = [];
-  for (const candidate of candidates) {
-    const value = Number(payment[candidate.key] ?? 0);
-    if (!Number.isFinite(value) || value === 0) continue;
-    // Avoid duplicate affiliate labels from amount/non-amount keys.
-    if (fees.some((fee) => fee.label === candidate.label)) continue;
-    fees.push({
-      externalId: candidate.key,
-      type: candidate.type,
-      label: candidate.label,
-      amount: String(Math.abs(value)),
-    });
-  }
-  return fees;
 }
 
 /** Known labels for fee_tax_breakdown.fee keys (FinKami / Seller Center Indonesia). */
@@ -654,27 +632,27 @@ export const tiktokShopProvider: MarketplaceProvider = {
       }
     );
     const orders = list(data.orders).map(normalizeTikTokShopOrder);
-    // Enrich with Finance statement transactions — including unfinished orders (Seller Center shows estimates).
+    // Enrich from Finance only — same source FinKami uses for TTS estimates (~30 min delay for new orders).
     for (const order of orders) {
       const status = order.status.toUpperCase();
       if (status.includes('UNPAID') || status.includes('CANCEL')) {
         continue;
       }
       const statement = await fetchOrderStatementTransactions(credentials, order.externalOrderId);
-      if (!statement) continue;
+      if (!statement) {
+        // Soft rate-limit even on failure so we do not hammer Finance.
+        await new Promise((resolve) => setTimeout(resolve, 120));
+        continue;
+      }
+
       const fees = feesFromTikTokStatementTransactions(statement);
-      const paymentFeeTotal = order.fees.reduce((sum, fee) => sum + Number(fee.amount || 0), 0);
       const statementFeeTotal = fees.reduce((sum, fee) => sum + Number(fee.amount || 0), 0);
-      // Prefer Finance whenever it has any fee data (payment object usually only has platform commission).
-      if (statementFeeTotal > 0 && statementFeeTotal >= paymentFeeTotal) {
-        order.fees = fees;
-      }
+      // Only persist official Finance fees/estimates. Empty = still waiting for TTS estimate.
+      order.fees = statementFeeTotal > 0 ? fees : [];
+
       const shipping = estimatedShippingFromStatement(statement);
-      // Always prefer Finance ongkir (Seller Center Total Biaya includes it).
-      if (shipping && Number(shipping) > 0) {
-        order.sellerShippingCost = shipping;
-      }
-      // Align seller discount so (harga produk − diskon) = Total Pendapatan Seller Center.
+      order.sellerShippingCost = shipping && Number(shipping) > 0 ? shipping : '0';
+
       const revenue = revenueFromTikTokStatement(statement);
       if (revenue) {
         const itemGross = orderItemGrossTotal(order);
@@ -683,7 +661,7 @@ export const tiktokShopProvider: MarketplaceProvider = {
           order.sellerDiscount = String(Math.max(0, Math.round((itemGross - pendapatan) * 100) / 100));
         }
       }
-      // Soft rate-limit: Finance endpoints are tightly throttled in SEA.
+
       await new Promise((resolve) => setTimeout(resolve, 120));
     }
     return {
