@@ -3,7 +3,7 @@ import { getSubscriptionUsage } from '@/lib/subscription/enforce';
 import { PLAN_LIMITS, PLAN_LABELS } from '@/lib/subscription/plans';
 import { getTrialDaysRemaining, canStartTrial } from '@/lib/subscription/trial';
 import { PLAN_PRICES_IDR, PLAN_PRICES_YEARLY_IDR } from '@/lib/subscription/types';
-import { isDokuConfigured } from '@/lib/billing/doku';
+import { isXenditConfigured } from '@/lib/billing/xendit';
 import { requireCompanyAccess } from '@/lib/api-auth';
 
 export async function GET() {
@@ -27,7 +27,7 @@ export async function GET() {
       pricesYearly: PLAN_PRICES_YEARLY_IDR,
       trialDaysRemaining,
       canStartTrial: canStartTrial(subscription),
-      dokuConfigured: isDokuConfigured(),
+      xenditConfigured: isXenditConfigured(),
       role,
       overLimit,
       hasOverLimit,

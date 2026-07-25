@@ -52,7 +52,7 @@ export default function TermsPage() {
               <strong>Transaksi</strong> adalah pembayaran langganan yang dilakukan Pembeli melalui Payment Gateway.
             </li>
             <li>
-              <strong>Payment Gateway</strong> adalah penyedia layanan pembayaran (DOKU) yang memproses
+              <strong>Payment Gateway</strong> adalah penyedia layanan pembayaran (Xendit) yang memproses
               pembayaran atas nama Penjual.
             </li>
             <li>
@@ -121,18 +121,18 @@ export default function TermsPage() {
           <h2>Pasal 5 — Pembayaran</h2>
           <ol>
             <li>
-              Pembayaran langganan diproses melalui <strong>DOKU</strong> sebagai Payment Gateway resmi Penjual.
+              Pembayaran langganan diproses melalui <strong>Xendit</strong> sebagai Payment Gateway resmi Penjual.
             </li>
             <li>
               Metode pembayaran yang tersedia meliputi antara lain: Virtual Account, transfer bank, kartu kredit,
-              QRIS, dan e-wallet lain sesuai ketersediaan di DOKU.
+              QRIS, dan e-wallet lain sesuai ketersediaan di Xendit.
             </li>
             <li>
               Pembeli wajib menyelesaikan pembayaran sesuai instruksi hingga muncul konfirmasi transaksi berhasil.
             </li>
             <li>
               Penjual tidak menyimpan data kartu kredit Pembeli. Seluruh data pembayaran sensitif diproses oleh
-              DOKU.
+              Xendit.
             </li>
             <li>
               Bukti transaksi disimpan oleh Penjual minimal 24 bulan sejak tanggal transaksi untuk keperluan

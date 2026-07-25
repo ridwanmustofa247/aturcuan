@@ -54,7 +54,7 @@ type BillingData = {
   pricesYearly?: typeof PLAN_PRICES_YEARLY_IDR;
   trialDaysRemaining: number | null;
   canStartTrial: boolean;
-  dokuConfigured: boolean;
+  xenditConfigured: boolean;
   role: string;
   overLimit?: {
     accounts: boolean;
@@ -133,6 +133,19 @@ export default function BillingPage() {
     const orderId = params.get('orderId') || '';
     const plan = params.get('plan') || '';
     const interval = params.get('interval') || '';
+    const storageKey = orderId ? `xendit-payment-session:${orderId}` : '';
+    let paymentSessionId = '';
+    if (storageKey) {
+      try {
+        const stored = window.sessionStorage.getItem(storageKey);
+        if (stored) {
+          const parsed = JSON.parse(stored) as { paymentSessionId?: unknown };
+          if (typeof parsed.paymentSessionId === 'string') paymentSessionId = parsed.paymentSessionId;
+        }
+      } catch {
+        // The signed webhook remains the fallback if session storage is unavailable.
+      }
+    }
 
     if (!canceled && !paid) return;
 
@@ -144,6 +157,7 @@ export default function BillingPage() {
       url.searchParams.delete('plan');
       url.searchParams.delete('interval');
       window.history.replaceState({}, '', `${url.pathname}${url.search}`);
+      if (storageKey) window.sessionStorage.removeItem(storageKey);
     };
 
     if (canceled) {
@@ -166,7 +180,7 @@ export default function BillingPage() {
         const confirmRes = await fetch('/api/billing/confirm', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ orderId, plan, interval }),
+          body: JSON.stringify({ orderId, plan, interval, paymentSessionId }),
         });
         const confirmJson = await confirmRes.json().catch(() => ({}));
         if (cancelled) return;
@@ -225,6 +239,14 @@ export default function BillingPage() {
       if (!json.paymentUrl || typeof json.paymentUrl !== 'string') {
         throw new Error('URL pembayaran tidak diterima dari server');
       }
+      if (!json.paymentSessionId || typeof json.paymentSessionId !== 'string') {
+        throw new Error('Sesi pembayaran tidak diterima dari server');
+      }
+
+      window.sessionStorage.setItem(
+        `xendit-payment-session:${json.orderId}`,
+        JSON.stringify({ paymentSessionId: json.paymentSessionId })
+      );
 
       setCompareOpen(false);
       window.location.assign(json.paymentUrl);
@@ -364,7 +386,7 @@ export default function BillingPage() {
             </div>
             <div>
               <dt>Pembayaran</dt>
-              <dd>DOKU</dd>
+              <dd>Xendit</dd>
             </div>
           </dl>
         </div>
@@ -390,7 +412,7 @@ export default function BillingPage() {
             <button
               type="button"
               className="btn btn-primary"
-              disabled={!!actionLoading || !data.dokuConfigured}
+              disabled={!!actionLoading || !data.xenditConfigured}
               onClick={() => setCompareOpen(true)}
             >
               {actionLoading ? <Loader2 size={16} className="spin" /> : <Zap size={16} />}
@@ -401,7 +423,7 @@ export default function BillingPage() {
             <button
               type="button"
               className="btn btn-primary"
-              disabled={!!actionLoading || !data.dokuConfigured}
+              disabled={!!actionLoading || !data.xenditConfigured}
               onClick={() => handleCheckout('PRO')}
             >
               {actionLoading === 'PRO' ? <Loader2 size={16} className="spin" /> : <Zap size={16} />}
@@ -412,7 +434,7 @@ export default function BillingPage() {
             <button
               type="button"
               className="btn btn-primary"
-              disabled={!!actionLoading || !data.dokuConfigured}
+              disabled={!!actionLoading || !data.xenditConfigured}
               onClick={() => handleCheckout('BUSINESS')}
             >
               {actionLoading === 'BUSINESS' ? (
@@ -487,7 +509,7 @@ export default function BillingPage() {
               <div>
                 <h2 id="billing-compare-title">Bandingkan paket</h2>
                 <p className="billing-compare-modal-sub">
-                  DOKU · QRIS, VA, e-wallet, kartu
+                  Xendit · QRIS, VA, e-wallet, kartu
                   {billingInterval === 'yearly' ? ' · Hemat 2 bulan' : ''}
                 </p>
               </div>
@@ -653,13 +675,13 @@ export default function BillingPage() {
                               <button
                                 type="button"
                                 className={`btn btn-sm ${isRecommended ? 'btn-primary' : 'btn-secondary'}`}
-                                disabled={!!actionLoading || !data.dokuConfigured}
+                                disabled={!!actionLoading || !data.xenditConfigured}
                                 onClick={() => handleCheckout(plan)}
                               >
                                 {actionLoading === plan ? (
                                   <Loader2 size={14} className="spin" />
                                 ) : null}
-                                {data.dokuConfigured ? ctaLabel : 'Belum siap'}
+                                {data.xenditConfigured ? ctaLabel : 'Belum siap'}
                               </button>
                             ) : (
                               <span className="billing-owner-hint">Owner only</span>

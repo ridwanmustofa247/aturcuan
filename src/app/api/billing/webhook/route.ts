@@ -2,83 +2,71 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import {
   nextBillingPeriodEnd,
-  normalizeBillingInterval,
   parseIntervalFromOrderId,
   parseOrderMetadata,
 } from '@/lib/billing/common';
 import {
-  extractInvoiceFromNotification,
-  isSuccessfulDokuPayment,
-  verifyDokuNotificationSignature,
-  type DokuNotificationBody,
-} from '@/lib/billing/doku';
-import { PAID_PLANS } from '@/lib/subscription/types';
+  isCompletedXenditWebhook,
+  verifyXenditWebhookToken,
+  type XenditPaymentSessionWebhook,
+} from '@/lib/billing/xendit';
+import { PAID_PLANS, planPriceIdr } from '@/lib/subscription/types';
 import { activatePaidSubscription } from '@/lib/subscription/service';
 
 export async function GET() {
-  return NextResponse.json({ ok: true, message: 'Webhook endpoint ready' });
+  return NextResponse.json({ ok: true, provider: 'xendit', message: 'Webhook endpoint ready' });
 }
 
-/**
- * DOKU HTTP notification after successful Checkout payment.
- * Verify Signature header, then activate subscription from invoice_number metadata.
- */
+/** Xendit Payment Session webhook. Only a completed, token-verified session may activate a plan. */
 export async function POST(req: Request) {
   try {
-    const rawBody = await req.text();
-    let body: DokuNotificationBody = {};
+    let body: XenditPaymentSessionWebhook = {};
     try {
-      body = rawBody ? (JSON.parse(rawBody) as DokuNotificationBody) : {};
+      body = (await req.json()) as XenditPaymentSessionWebhook;
     } catch {
       return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
     }
 
-    if (
-      !verifyDokuNotificationSignature({
-        headers: req.headers,
-        rawBody,
-        requestTarget: '/api/billing/webhook',
-      })
-    ) {
-      console.warn('[billing/webhook] invalid DOKU signature', {
-        invoice: extractInvoiceFromNotification(body),
-        hasSecret: Boolean(process.env.DOKU_SECRET_KEY),
-        isProduction: process.env.DOKU_IS_PRODUCTION,
+    if (!verifyXenditWebhookToken(req.headers)) {
+      console.warn('[billing/webhook] invalid Xendit callback token', {
+        event: body.event,
+        referenceId: body.data?.reference_id,
+        hasWebhookToken: Boolean(process.env.XENDIT_WEBHOOK_TOKEN),
       });
-      return NextResponse.json({ error: 'Invalid signature' }, { status: 403 });
+      return NextResponse.json({ error: 'Invalid callback token' }, { status: 403 });
     }
 
-    const orderId = extractInvoiceFromNotification(body);
-    const transactionStatus = body.transaction?.status;
+    const orderId = body.data?.reference_id || '';
     const meta = parseOrderMetadata(orderId);
     const companyId = meta.companyId;
     const plan = meta.plan;
-    const interval = meta.plan
-      ? meta.interval
-      : orderId
-        ? parseIntervalFromOrderId(orderId)
-        : normalizeBillingInterval(undefined);
+    const interval = meta.plan ? meta.interval : parseIntervalFromOrderId(orderId);
 
     if (!companyId || !plan || !PAID_PLANS.includes(plan)) {
       return NextResponse.json({
         ok: true,
         acknowledged: true,
-        message: 'Notification received (no subscription metadata to activate)',
+        message: 'Webhook received without subscription metadata',
       });
     }
-
-    if (!isSuccessfulDokuPayment(transactionStatus)) {
-      // Checkout can send intermediate updates; ignore non-SUCCESS.
-      return NextResponse.json({ ok: true, skipped: true, status: transactionStatus });
+    if (!isCompletedXenditWebhook(body)) {
+      return NextResponse.json({ ok: true, skipped: true, event: body.event, status: body.data?.status });
+    }
+    if (
+      body.data?.amount !== planPriceIdr(plan as (typeof PAID_PLANS)[number], interval) ||
+      body.data?.currency !== 'IDR'
+    ) {
+      console.warn('[billing/webhook] Xendit amount mismatch', {
+        referenceId: orderId,
+        amount: body.data?.amount,
+        currency: body.data?.currency,
+      });
+      return NextResponse.json({ error: 'Payment amount mismatch' }, { status: 400 });
     }
 
     const company = await prisma.company.findUnique({ where: { id: companyId } });
     if (!company) {
-      return NextResponse.json({
-        ok: true,
-        acknowledged: true,
-        message: 'Company not found for invoice',
-      });
+      return NextResponse.json({ ok: true, acknowledged: true, message: 'Company not found' });
     }
 
     const existing = await prisma.subscription.findUnique({ where: { companyId } });

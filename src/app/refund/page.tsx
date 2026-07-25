@@ -42,10 +42,10 @@ export default function RefundPage() {
               <strong>Pembatalan (Cancellation)</strong> adalah penghentian langganan berbayar oleh Pembeli.
             </li>
             <li>
-              <strong>Transaksi</strong> adalah pembayaran langganan yang diproses melalui DOKU.
+              <strong>Transaksi</strong> adalah pembayaran langganan yang diproses melalui Xendit.
             </li>
             <li>
-              <strong>Order ID</strong> adalah nomor identifikasi transaksi yang diterbitkan oleh DOKU/Penjual.
+              <strong>Order ID</strong> adalah nomor identifikasi transaksi yang diterbitkan oleh Xendit/Penjual.
             </li>
           </ul>
         </section>
@@ -91,7 +91,7 @@ export default function RefundPage() {
             </li>
             <li>
               <strong>Kesalahan nominal:</strong> Jika terjadi kesalahan nominal transaksi yang dibuktikan melalui
-              bukti pembayaran resmi dari DOKU.
+              bukti pembayaran resmi dari Xendit.
             </li>
           </ol>
           <p>Pengembalian dana <strong>tidak berlaku</strong> untuk:</p>
@@ -114,14 +114,14 @@ export default function RefundPage() {
               <ul>
                 <li>Nama lengkap dan email akun terdaftar</li>
                 <li>Nama workspace/perusahaan</li>
-                <li>Order ID / ID transaksi DOKU</li>
+                <li>Order ID / ID transaksi Xendit</li>
                 <li>Tanggal dan nominal pembayaran</li>
                 <li>Alasan permohonan refund</li>
               </ul>
             </li>
             <li>Tim kami akan meninjau permohonan dalam 3–5 hari kerja.</li>
             <li>
-              Jika disetujui, dana dikembalikan ke metode pembayaran asal melalui DOKU dalam 7–14 hari kerja,
+              Jika disetujui, dana dikembalikan ke metode pembayaran asal melalui Xendit dalam 7–14 hari kerja,
               tergantung kebijakan bank/penyedia pembayaran.
             </li>
           </ol>

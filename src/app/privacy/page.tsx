@@ -51,7 +51,7 @@ export default function PrivacyPage() {
         <section>
           <h2>Pasal 4 — Berbagi Data dengan Pihak Ketiga</h2>
           <p>
-            Kami dapat membagikan data terbatas kepada penyedia layanan penting, seperti gateway pembayaran (DOKU)
+            Kami dapat membagikan data terbatas kepada penyedia layanan penting, seperti gateway pembayaran (Xendit)
             untuk memproses transaksi langganan, dan penyedia email untuk notifikasi akun.
           </p>
         </section>

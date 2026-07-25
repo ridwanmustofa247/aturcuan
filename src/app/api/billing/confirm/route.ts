@@ -7,49 +7,30 @@ import {
   parseOrderMetadata,
 } from '@/lib/billing/common';
 import {
-  fetchDokuOrderStatus,
-  isDokuConfigured,
-  isSuccessfulDokuPayment,
-} from '@/lib/billing/doku';
-import { PAID_PLANS, type SubscriptionPlan } from '@/lib/subscription/types';
+  fetchXenditPaymentSession,
+  isCompletedXenditSession,
+  isXenditConfigured,
+} from '@/lib/billing/xendit';
+import { PAID_PLANS, planPriceIdr, type SubscriptionPlan } from '@/lib/subscription/types';
 import { activatePaidSubscription } from '@/lib/subscription/service';
 import { requireCompanyAccess } from '@/lib/api-auth';
 
-function sleep(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-async function waitForSuccessfulPayment(orderId: string) {
-  const attempts = 5;
-  let lastStatus: string | undefined;
-
-  for (let i = 0; i < attempts; i++) {
-    // Webhook may win the race while we poll status.
-    // Caller also checks DB before/after; keep status-focused here.
-    const status = await fetchDokuOrderStatus(orderId);
-    const txStatus = status.transaction?.status;
-    lastStatus = txStatus || status.order?.status;
-
-    if (isSuccessfulDokuPayment(txStatus)) {
-      return { ok: true as const, status, lastStatus };
-    }
-
-    const upper = String(txStatus || '').toUpperCase();
-    if (['FAILED', 'EXPIRED', 'REFUNDED'].includes(upper)) {
-      return { ok: false as const, status, lastStatus };
-    }
-
-    if (i < attempts - 1) {
-      await sleep(1500);
-    }
-  }
-
-  return { ok: false as const, status: null, lastStatus };
+function isActivatedSubscription(
+  subscription: { providerSubId: string | null; status: string; plan: string } | null,
+  orderId: string,
+  plan: string
+) {
+  return Boolean(
+    subscription &&
+      subscription.providerSubId === orderId &&
+      subscription.status === 'ACTIVE' &&
+      subscription.plan === plan
+  );
 }
 
 /**
- * After DOKU redirects back to /billing, client confirms payment.
- * Activates plan immediately if Check Status reports SUCCESS (webhook may lag).
+ * Xendit normally activates the plan through its signed webhook. This endpoint
+ * also verifies the returned Payment Session against Xendit to avoid a webhook race.
  */
 export async function POST(req: Request) {
   try {
@@ -57,7 +38,7 @@ export async function POST(req: Request) {
     if (!authResult.ok) return authResult.response;
     const { companyId } = authResult.auth;
 
-    if (!isDokuConfigured()) {
+    if (!isXenditConfigured()) {
       return NextResponse.json(
         { error: 'Pembayaran belum dikonfigurasi' },
         { status: 503 }
@@ -66,6 +47,8 @@ export async function POST(req: Request) {
 
     const body = await req.json();
     const orderId = typeof body.orderId === 'string' ? body.orderId : '';
+    const paymentSessionId =
+      typeof body.paymentSessionId === 'string' ? body.paymentSessionId : '';
     const meta = parseOrderMetadata(orderId);
     const plan = (body.plan as SubscriptionPlan) || meta.plan;
     const interval = body.interval
@@ -77,52 +60,45 @@ export async function POST(req: Request) {
     if (!orderId || !plan || !PAID_PLANS.includes(plan as (typeof PAID_PLANS)[number])) {
       return NextResponse.json({ error: 'Data konfirmasi tidak valid' }, { status: 400 });
     }
-
-    if (meta.companyId && meta.companyId !== companyId) {
-      return NextResponse.json({ error: 'Order tidak cocok dengan workspace' }, { status: 400 });
-    }
-    if (!orderId.includes(companyId) || !orderId.includes(plan)) {
+    if (meta.companyId !== companyId || !orderId.includes(companyId) || !orderId.includes(plan)) {
       return NextResponse.json({ error: 'Order tidak cocok dengan workspace' }, { status: 400 });
     }
 
     const existing = await prisma.subscription.findUnique({ where: { companyId } });
-    if (
-      existing &&
-      existing.providerSubId === orderId &&
-      existing.status === 'ACTIVE' &&
-      existing.plan === plan
-    ) {
-      return NextResponse.json({ ok: true, subscription: existing, duplicate: true });
+    if (isActivatedSubscription(existing, orderId, plan)) {
+      return NextResponse.json({
+        ok: true,
+        subscription: existing,
+        duplicate: true,
+        message: 'Paket Anda sudah aktif.',
+      });
     }
 
-    const result = await waitForSuccessfulPayment(orderId);
-
-    // Re-check DB in case webhook activated during polling.
-    const afterPoll = await prisma.subscription.findUnique({ where: { companyId } });
-    if (
-      afterPoll &&
-      afterPoll.providerSubId === orderId &&
-      afterPoll.status === 'ACTIVE' &&
-      afterPoll.plan === plan
-    ) {
-      return NextResponse.json({ ok: true, subscription: afterPoll, duplicate: true });
+    if (!paymentSessionId) {
+      return NextResponse.json({
+        ok: false,
+        pending: true,
+        message: 'Pembayaran sedang diverifikasi. Paket akan aktif otomatis setelah webhook Xendit diterima.',
+      }, { status: 202 });
     }
 
-    if (!result.ok) {
-      const pending =
-        !result.lastStatus ||
-        ['PENDING', 'REDIRECT', 'ORDER_GENERATED'].includes(
-          String(result.lastStatus).toUpperCase()
-        );
-      return NextResponse.json(
-        {
-          error: pending
-            ? 'Pembayaran masih diproses. Tunggu sebentar lalu refresh halaman billing.'
-            : `Pembayaran belum berhasil${result.lastStatus ? ` (status: ${result.lastStatus})` : ''}`,
-          status: result.lastStatus,
-        },
-        { status: 402 }
-      );
+    const paymentSession = await fetchXenditPaymentSession(paymentSessionId);
+    if (paymentSession.reference_id !== orderId) {
+      return NextResponse.json({ error: 'Sesi pembayaran tidak cocok dengan order' }, { status: 400 });
+    }
+    if (
+      paymentSession.amount !== planPriceIdr(plan as (typeof PAID_PLANS)[number], interval) ||
+      paymentSession.currency !== 'IDR'
+    ) {
+      return NextResponse.json({ error: 'Nominal pembayaran tidak cocok dengan paket' }, { status: 400 });
+    }
+    if (!isCompletedXenditSession(paymentSession)) {
+      return NextResponse.json({
+        ok: false,
+        pending: true,
+        message: 'Pembayaran masih diproses. Paket akan aktif otomatis setelah pembayaran berhasil.',
+        status: paymentSession.status || 'ACTIVE',
+      }, { status: 202 });
     }
 
     const subscription = await activatePaidSubscription({
@@ -134,7 +110,7 @@ export async function POST(req: Request) {
 
     return NextResponse.json({
       ok: true,
-      message: `Plan ${plan} berhasil diaktifkan`,
+      message: `Pembayaran berhasil. Paket ${plan} sudah aktif.`,
       subscription,
     });
   } catch (error) {

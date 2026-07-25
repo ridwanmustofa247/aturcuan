@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { buildOrderId, normalizeBillingInterval } from '@/lib/billing/common';
-import { createCheckoutPayment, isDokuConfigured } from '@/lib/billing/doku';
+import { createXenditPaymentSession, isXenditConfigured } from '@/lib/billing/xendit';
 import { PAID_PLANS, type SubscriptionPlan } from '@/lib/subscription/types';
 import { requireCompanyAccess } from '@/lib/api-auth';
 
@@ -9,9 +9,9 @@ export async function POST(req: Request) {
   try {
     const authResult = await requireCompanyAccess({ write: true, roles: ['OWNER'] });
     if (!authResult.ok) return authResult.response;
-    const { companyId, session } = authResult.auth;
+    const { companyId } = authResult.auth;
 
-    if (!isDokuConfigured()) {
+    if (!isXenditConfigured()) {
       return NextResponse.json(
         { error: 'Pembayaran belum dikonfigurasi. Hubungi admin.' },
         { status: 503 }
@@ -32,17 +32,16 @@ export async function POST(req: Request) {
     }
 
     const orderId = buildOrderId(companyId, plan, interval);
-    const checkout = await createCheckoutPayment({
+    const checkout = await createXenditPaymentSession({
       orderId,
       plan,
       interval,
       companyId,
-      customerEmail: session.user?.email || '',
-      customerName: session.user?.name || 'Customer',
     });
 
     return NextResponse.json({
       paymentUrl: checkout.paymentUrl,
+      paymentSessionId: checkout.paymentSessionId,
       orderId,
       plan,
       interval,
