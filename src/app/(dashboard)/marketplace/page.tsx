@@ -103,7 +103,6 @@ type Order = {
   sellerDiscount: number;
   platformDiscount: number;
   sellerShippingCost: number;
-  feePending?: boolean;
   feeIsEstimated?: boolean;
   estimatedMarketplaceFee?: number | null;
   estimatedProfitBeforeAds?: number | null;
@@ -805,8 +804,15 @@ export default function MarketplacePage() {
                 <tbody>{orders.map((order) => {
                   // Mirror Seller Center: Total Pendapatan = after seller discount (not product list price).
                   const totalPendapatan = Math.max(0, order.grossSales - order.sellerDiscount);
-                  // Mirror Seller Center / FinKami "Total Biaya": marketplace fees + seller shipping from Finance only.
-                  const totalBiaya = order.marketplaceFee + order.sellerShippingCost;
+                  // Mirror Seller Center / FinKami "Total Biaya": marketplace fees + seller shipping.
+                  // Unsettled Finance fees are already TikTok est_* totals (not a shop % guess).
+                  const financeTotalBiaya = order.marketplaceFee + order.sellerShippingCost;
+                  const fallbackTotalBiaya =
+                    order.estimatedMarketplaceFee != null
+                      ? order.estimatedMarketplaceFee + order.sellerShippingCost
+                      : null;
+                  const totalBiaya =
+                    financeTotalBiaya > 0 ? financeTotalBiaya : fallbackTotalBiaya;
                   return (
                   <tr key={order.id}>
                     <td>
@@ -832,39 +838,40 @@ export default function MarketplacePage() {
                     </td>
                     <td className="currency">{formatCurrency(totalPendapatan)}</td>
                     <td className="currency">
-                      {order.feePending || (!order.isSettled && totalBiaya <= 0) ? (
-                        <>
-                          <span className="marketplace-estimate-value">—</span>
-                          <small>Menunggu estimasi TikTok (~30 menit) · sync ulang nanti</small>
-                        </>
-                      ) : order.feeIsEstimated || !order.isSettled ? (
-                        <>
-                          <span className="marketplace-estimate-value">
-                            {formatCurrency(totalBiaya)}
-                            <span className="badge marketplace-estimate-badge">Estimasi</span>
-                          </span>
-                        </>
+                      {totalBiaya != null && totalBiaya > 0 ? (
+                        order.feeIsEstimated ? (
+                          <>
+                            <span className="marketplace-estimate-value">
+                              {formatCurrency(totalBiaya)}
+                              <span className="badge marketplace-estimate-badge">Estimasi</span>
+                            </span>
+                          </>
+                        ) : (
+                          formatCurrency(totalBiaya)
+                        )
                       ) : (
-                        formatCurrency(totalBiaya)
+                        <>
+                          {formatCurrency(0)}
+                          <small>Belum tersedia — sync ulang (Finance)</small>
+                        </>
                       )}
                     </td>
                     <td className="currency">{formatCurrency(order.costOfGoods)}</td>
                     <td
                       className={`currency ${
-                        order.profitBeforeAds >= 0 ? 'marketplace-positive' : 'marketplace-negative'
+                        (order.feeIsEstimated
+                          ? (order.estimatedProfitBeforeAds ?? order.profitBeforeAds)
+                          : order.profitBeforeAds) >= 0
+                          ? 'marketplace-positive'
+                          : 'marketplace-negative'
                       }`}
                     >
-                      {order.feePending || (!order.isSettled && totalBiaya <= 0) ? (
+                      {order.feeIsEstimated ? (
                         <>
                           <span className="marketplace-estimate-value">
-                            {formatCurrency(order.profitBeforeAds)}
-                          </span>
-                          <small>Belum dipotong estimasi TikTok</small>
-                        </>
-                      ) : order.feeIsEstimated || !order.isSettled ? (
-                        <>
-                          <span className="marketplace-estimate-value">
-                            {formatCurrency(order.profitBeforeAds)}
+                            {formatCurrency(
+                              order.estimatedProfitBeforeAds ?? order.profitBeforeAds
+                            )}
                             <span className="badge marketplace-estimate-badge">Estimasi</span>
                           </span>
                         </>

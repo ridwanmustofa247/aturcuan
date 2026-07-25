@@ -11,6 +11,7 @@ import {
   normalizeTikTokShopOrder,
   revenueFromTikTokStatement,
   tiktokShopProvider,
+  totalBiayaFromTikTokStatement,
 } from './tiktok';
 import {
   parseTikTokShopWebhookChallenge,
@@ -453,5 +454,28 @@ describe('TikTok Shop provider contract', () => {
         ],
       })
     ).toBe('990');
+  });
+
+  it('Total biaya unfinished = est_fee_tax + est_shipping (bukan hanya komisi platform)', () => {
+    const statement = {
+      sku_transactions: [
+        {
+          id: 'sku-1',
+          est_fee_tax_amount: '24159',
+          est_shipping_cost_amount: '990',
+          est_revenue_amount: '84302',
+          fee_tax_breakdown: {
+            fee: {
+              // Thin breakdown — typical before settlement.
+              platform_commission_amount: '5648',
+            },
+          },
+        },
+      ],
+    };
+    const fees = feesFromTikTokStatementTransactions(statement);
+    const feeTotal = fees.reduce((sum, fee) => sum + Number(fee.amount), 0);
+    expect(feeTotal).toBe(24159);
+    expect(totalBiayaFromTikTokStatement(statement)).toBe(25149);
   });
 });
