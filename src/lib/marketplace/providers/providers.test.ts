@@ -5,7 +5,11 @@ vi.mock('server-only', () => ({}));
 
 import { normalizeShopeeOrder, normalizeShopeeSettlement } from './shopee';
 import { signShopeeRequest, signShopeeWebhook } from './shopee/signing';
-import { normalizeTikTokShopOrder, tiktokShopProvider } from './tiktok';
+import {
+  feesFromTikTokStatementTransactions,
+  normalizeTikTokShopOrder,
+  tiktokShopProvider,
+} from './tiktok';
 import {
   parseTikTokShopWebhookChallenge,
   signTikTokShopRequest,
@@ -280,5 +284,85 @@ describe('TikTok Shop provider contract', () => {
         line_items: [],
       }).isCod
     ).toBe(true);
+  });
+
+  it('mengambil semua jenis potongan TikTok termasuk komisi dinamis dan Growth Xtra', () => {
+    const fees = feesFromTikTokStatementTransactions({
+      sku_transactions: [
+        {
+          id: 'sku-1',
+          est_fee_tax_amount: '28863',
+          fee_tax_breakdown: {
+            fee: {
+              platform_commission_amount: '5648',
+              affiliate_commission_amount: '4851',
+              dynamic_commission_amount: '5480',
+              voucher_xtra_service_fee_amount: '5817',
+              xtra_plan_service_fee_amount: '5817',
+              seller_order_processing_fee_amount: '1250',
+            },
+          },
+        },
+      ],
+    });
+    const total = fees.reduce((sum, fee) => sum + Number(fee.amount), 0);
+    expect(total).toBe(28863);
+    expect(fees.some((fee) => fee.label === 'Komisi dinamis')).toBe(true);
+    expect(fees.some((fee) => fee.label.includes('Growth Xtra'))).toBe(true);
+    expect(fees.some((fee) => fee.label === 'Biaya pemrosesan pesanan')).toBe(true);
+  });
+
+  it('tidak menghitung Gross Sales / Settlement / ongkir sebagai potongan marketplace', () => {
+    const fees = feesFromTikTokStatementTransactions({
+      sku_transactions: [
+        {
+          id: 'sku-1',
+          est_fee_tax_amount: '10499',
+          est_shipping_cost_amount: '990',
+          est_settlement_amount: '54449',
+          gross_sales_amount: '115499',
+          net_sales_amount: '84302',
+          customer_payment_amount: '84302',
+          seller_discount_amount: '31199',
+          platform_discount_amount: '15000',
+          settlement_amount: '54449',
+          revenue_amount: '84302',
+          actual_shipping_fee_amount: '990',
+          fee_tax_breakdown: {
+            fee: {
+              platform_commission_amount: '5648',
+              affiliate_commission_amount: '4851',
+            },
+          },
+        },
+      ],
+    });
+    const total = fees.reduce((sum, fee) => sum + Number(fee.amount), 0);
+    expect(total).toBe(10499);
+    expect(fees.map((fee) => fee.label).sort()).toEqual([
+      'Biaya komisi platform',
+      'Komisi afiliasi',
+    ]);
+    expect(fees.some((fee) => /gross|settlement|shipping|revenue|payment|discount/i.test(fee.label))).toBe(false);
+  });
+
+  it('mengisi sisa fee dari est_fee_tax_amount jika rincian belum lengkap', () => {
+    const fees = feesFromTikTokStatementTransactions({
+      sku_transactions: [
+        {
+          id: 'sku-1',
+          est_fee_tax_amount: '25149',
+          fee_tax_breakdown: {
+            fee: {
+              platform_commission_amount: '5648',
+              affiliate_commission_amount: '147',
+            },
+          },
+        },
+      ],
+    });
+    const total = fees.reduce((sum, fee) => sum + Number(fee.amount), 0);
+    expect(total).toBe(25149);
+    expect(fees.some((fee) => fee.label === 'Biaya marketplace lainnya')).toBe(true);
   });
 });

@@ -185,7 +185,7 @@ export function normalizeTikTokShopOrder(value: unknown): NormalizedOrder {
 
 function extractPaymentFees(payment: JsonObject): NormalizedOrder['fees'] {
   const candidates: Array<{ type: string; label: string; key: string }> = [
-    { type: 'COMMISSION', label: 'Komisi TikTok Shop', key: 'platform_commission' },
+    { type: 'COMMISSION', label: 'Biaya komisi platform', key: 'platform_commission' },
     { type: 'TRANSACTION', label: 'Biaya transaksi', key: 'transaction_fee' },
     { type: 'SERVICE', label: 'Biaya layanan', key: 'service_fee' },
     { type: 'AFFILIATE', label: 'Komisi afiliasi', key: 'affiliate_commission' },
@@ -195,6 +195,8 @@ function extractPaymentFees(payment: JsonObject): NormalizedOrder['fees'] {
   for (const candidate of candidates) {
     const value = Number(payment[candidate.key] ?? 0);
     if (!Number.isFinite(value) || value === 0) continue;
+    // Avoid duplicate affiliate labels from amount/non-amount keys.
+    if (fees.some((fee) => fee.label === candidate.label)) continue;
     fees.push({
       externalId: candidate.key,
       type: candidate.type,
@@ -205,32 +207,153 @@ function extractPaymentFees(payment: JsonObject): NormalizedOrder['fees'] {
   return fees;
 }
 
-function feesFromStatementTransactions(data: JsonObject): NormalizedOrder['fees'] {
+/** Only true seller deductions — never revenue/settlement/shipping aggregates. */
+const FEE_FIELD_META: Record<string, { type: string; label: string }> = {
+  platform_commission_amount: { type: 'COMMISSION', label: 'Biaya komisi platform' },
+  dynamic_commission_amount: { type: 'COMMISSION', label: 'Komisi dinamis' },
+  affiliate_commission_amount: { type: 'AFFILIATE', label: 'Komisi afiliasi' },
+  affiliate_commission_before_pit_amount: { type: 'AFFILIATE', label: 'Komisi afiliasi' },
+  affiliate_partner_commission_amount: { type: 'AFFILIATE', label: 'Komisi partner afiliasi' },
+  affiliate_ads_commission_amount: { type: 'AFFILIATE', label: 'Komisi afiliasi iklan' },
+  tsp_commission_amount: { type: 'AFFILIATE', label: 'Komisi TSP' },
+  transaction_fee_amount: { type: 'TRANSACTION', label: 'Biaya transaksi' },
+  referral_fee_amount: { type: 'SERVICE', label: 'Biaya referral' },
+  credit_card_handling_fee_amount: { type: 'TRANSACTION', label: 'Biaya handling kartu' },
+  sfp_service_fee_amount: { type: 'SERVICE', label: 'Biaya layanan SFP' },
+  mall_service_fee_amount: { type: 'SERVICE', label: 'Biaya layanan Mall' },
+  live_specials_fee_amount: { type: 'SERVICE', label: 'Biaya LIVE Specials' },
+  bonus_cashback_service_fee_amount: { type: 'SERVICE', label: 'Biaya bonus cashback' },
+  voucher_xtra_service_fee_amount: { type: 'SERVICE', label: 'Biaya layanan Growth Xtra' },
+  xtra_plan_service_fee_amount: { type: 'SERVICE', label: 'Biaya layanan Growth Xtra' },
+  flash_sales_service_fee_amount: { type: 'SERVICE', label: 'Biaya layanan flash sale' },
+  pre_order_service_fee_amount: { type: 'SERVICE', label: 'Biaya layanan pre-order' },
+  seller_order_processing_fee_amount: { type: 'SERVICE', label: 'Biaya pemrosesan pesanan' },
+  order_processing_fee_amount: { type: 'SERVICE', label: 'Biaya pemrosesan pesanan' },
+  fee_per_item_sold_amount: { type: 'SERVICE', label: 'Biaya pemrosesan pesanan' },
+  per_item_sold_fee_amount: { type: 'SERVICE', label: 'Biaya pemrosesan pesanan' },
+  seller_growth_fee_amount: { type: 'SERVICE', label: 'Biaya layanan Growth' },
+  commerce_growth_fee_amount: { type: 'SERVICE', label: 'Biaya layanan Growth' },
+  campaign_resource_fee_amount: { type: 'SERVICE', label: 'Biaya resource kampanye' },
+  smart_promotion_fee_amount: { type: 'SERVICE', label: 'Biaya smart promotion' },
+  cofunded_promotion_fee_amount: { type: 'SERVICE', label: 'Biaya co-funded promotion' },
+  eams_program_service_fee_amount: { type: 'SERVICE', label: 'Biaya program EAMS' },
+  dt_handling_fee_amount: { type: 'SERVICE', label: 'Biaya Dilayani Tokopedia' },
+  refund_administration_fee_amount: { type: 'SERVICE', label: 'Biaya admin refund' },
+};
+
+function normalizeFeeKey(key: string) {
+  return key
+    .replace(/^fee_tax_breakdown_fee_/i, '')
+    .replace(/^fee_/i, '');
+}
+
+function readWhitelistedFeeAmount(source: JsonObject, key: string): number {
+  const aliases = [
+    key,
+    `fee_${key}`,
+    `fee_tax_breakdown_fee_${key}`,
+  ];
+  for (const alias of aliases) {
+    const value = Number(source[alias] ?? Number.NaN);
+    if (Number.isFinite(value) && value !== 0) return Math.abs(value);
+  }
+  return 0;
+}
+
+function feeSourceObjects(row: JsonObject): JsonObject[] {
+  const nested = object(row.fee_tax_breakdown);
+  const fee = object(nested.fee);
+  // Strict sources only — never scan the whole statement row (that pulled Gross Sales etc).
+  return [fee, nested].filter((source) => Object.keys(source).length > 0);
+}
+
+/**
+ * Parse settled/estimated fees from Finance statement_transactions.
+ * Total fee mirrors Seller Center / FinKami: whitelist breakdown, then fill gap from est_fee_tax_amount.
+ * Shipping is NOT included here — use estimatedShippingFromStatement separately.
+ */
+export function feesFromTikTokStatementTransactions(data: JsonObject): NormalizedOrder['fees'] {
   const fees: NormalizedOrder['fees'] = [];
-  const pushFee = (type: string, label: string, value: unknown, externalId: string) => {
-    const amountValue = Number(value ?? 0);
-    if (!Number.isFinite(amountValue) || amountValue === 0) return;
+  const addFee = (type: string, label: string, value: number, externalId: string) => {
+    if (!Number.isFinite(value) || value === 0) return false;
     fees.push({
       externalId,
       type,
       label,
-      amount: String(Math.abs(amountValue)),
+      amount: String(Math.abs(value)),
     });
+    return true;
   };
 
-  for (const entry of list(data.sku_transactions ?? data.transactions ?? data.statement_transactions)) {
+  const rows = list(
+    data.sku_transactions ?? data.transactions ?? data.statement_transactions ?? data.order_statements
+  );
+  let detailedTotal = 0;
+  let estimateTotal = 0;
+
+  for (const entry of rows) {
     const row = object(entry);
-    const breakdown = object(object(row.fee_tax_breakdown).fee);
-    pushFee('COMMISSION', 'Komisi TikTok Shop', breakdown.platform_commission_amount ?? row.platform_commission_amount, text(row.id, 'commission'));
-    pushFee('TRANSACTION', 'Biaya transaksi', breakdown.transaction_fee_amount ?? row.transaction_fee_amount, `${text(row.id)}-trx`);
-    pushFee('AFFILIATE', 'Komisi afiliasi', breakdown.affiliate_commission_amount ?? row.affiliate_commission_amount, `${text(row.id)}-aff`);
-    pushFee('SERVICE', 'Biaya layanan', breakdown.referral_fee_amount ?? row.fee_amount, `${text(row.id)}-fee`);
+    const rowId = text(row.id ?? row.sku_id ?? row.order_line_item_id, 'row');
+    const sources = feeSourceObjects(row);
+    const usedKeys = new Set<string>();
+
+    for (const [key, meta] of Object.entries(FEE_FIELD_META)) {
+      if (usedKeys.has(key)) continue;
+      let amount = 0;
+      for (const source of sources) {
+        amount = readWhitelistedFeeAmount(source, key);
+        if (amount > 0) break;
+      }
+      // Allow whitelisted aliases on the SKU row without opening the floodgates.
+      if (amount === 0) {
+        amount = readWhitelistedFeeAmount(row, key);
+      }
+      if (amount <= 0) continue;
+      usedKeys.add(key);
+      const existing = fees.find((fee) => fee.label === meta.label);
+      if (existing) {
+        existing.amount = String(Number(existing.amount) + amount);
+      } else {
+        addFee(meta.type, meta.label, amount, `${rowId}-${normalizeFeeKey(key)}`);
+      }
+      detailedTotal += amount;
+    }
+
+    const estimate = Number(row.est_fee_tax_amount ?? 0);
+    if (Number.isFinite(estimate) && estimate !== 0) estimateTotal += Math.abs(estimate);
   }
 
+  const aggregate =
+    estimateTotal
+    || Number(data.est_fee_tax_amount ?? 0)
+    || Number(data.fee_amount ?? data.total_fee_amount ?? 0);
+
   if (fees.length === 0) {
-    pushFee('SETTLEMENT', 'Biaya marketplace', data.fee_amount ?? data.total_fee_amount, 'order-fee');
+    addFee('SETTLEMENT', 'Estimasi potongan marketplace', Math.abs(Number(aggregate) || 0), 'order-est-fee');
+    return fees;
+  }
+
+  // If TikTok's official fee total is higher, keep the unexplained remainder.
+  const gap = Math.round((Number(aggregate) - detailedTotal) * 100) / 100;
+  if (Number.isFinite(aggregate) && Number(aggregate) > 0 && gap > 1) {
+    addFee('SERVICE', 'Biaya marketplace lainnya', gap, 'order-fee-gap');
   }
   return fees;
+}
+
+/** Shipping cost from Finance estimate only (Seller Center "Ongkir" in Total Biaya). */
+export function estimatedShippingFromStatement(data: JsonObject): string | undefined {
+  const rows = list(data.sku_transactions ?? data.transactions ?? data.statement_transactions);
+  let total = 0;
+  const add = (value: unknown) => {
+    const amountValue = Number(value ?? 0);
+    if (Number.isFinite(amountValue) && amountValue !== 0) total += Math.abs(amountValue);
+  };
+  add(data.est_shipping_cost_amount);
+  for (const entry of rows) {
+    add(object(entry).est_shipping_cost_amount);
+  }
+  return total > 0 ? String(total) : undefined;
 }
 
 function normalizeProduct(value: unknown): NormalizedProduct[] {
@@ -362,9 +485,8 @@ export const tiktokShopProvider: MarketplaceProvider = {
       }
     );
     const orders = list(data.orders).map(normalizeTikTokShopOrder);
-    // Enrich settled/completed orders with Finance statement transactions when scope allows.
+    // Enrich with Finance statement transactions (platform, affiliate, dynamic, Growth Xtra, processing, shipping).
     for (const order of orders) {
-      if (order.fees.length > 0) continue;
       const status = order.status.toUpperCase();
       if (
         status.includes('AWAITING')
@@ -383,10 +505,19 @@ export const tiktokShopProvider: MarketplaceProvider = {
           undefined,
           { attempts: 1, timeoutMs: 6_000 }
         );
-        const fees = feesFromStatementTransactions(statement);
-        if (fees.length > 0) order.fees = fees;
+        const fees = feesFromTikTokStatementTransactions(statement);
+        const paymentFeeTotal = order.fees.reduce((sum, fee) => sum + Number(fee.amount || 0), 0);
+        const statementFeeTotal = fees.reduce((sum, fee) => sum + Number(fee.amount || 0), 0);
+        // Prefer Finance breakdown whenever it is richer than payment-only fees.
+        if (statementFeeTotal >= paymentFeeTotal && statementFeeTotal > 0) {
+          order.fees = fees;
+        }
+        const shipping = estimatedShippingFromStatement(statement);
+        if (shipping && Number(shipping) >= Number(order.sellerShippingCost || 0)) {
+          order.sellerShippingCost = shipping;
+        }
       } catch {
-        // Finance scope may be missing; keep order without fees.
+        // Finance scope may be missing; keep payment fees.
       }
     }
     return {

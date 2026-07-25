@@ -793,8 +793,15 @@ export default function MarketplacePage() {
           {orders.length ? (
             <div className="marketplace-table-wrap">
               <table className="data-table marketplace-orders-table">
-                <thead><tr><th>Pesanan</th><th>SKU</th><th>Status</th><th>Penjualan</th><th>Potongan marketplace</th><th>HPP</th><th>Laba</th></tr></thead>
-                <tbody>{orders.map((order) => (
+                <thead><tr><th>Pesanan</th><th>SKU</th><th>Status</th><th>Penjualan</th><th>Total biaya</th><th>HPP</th><th>Laba</th></tr></thead>
+                <tbody>{orders.map((order) => {
+                  // Mirror Seller Center / FinKami "Total Biaya": marketplace fees + seller shipping.
+                  const settledTotalBiaya = order.marketplaceFee + order.sellerShippingCost;
+                  const estimatedTotalBiaya =
+                    order.estimatedMarketplaceFee != null
+                      ? order.estimatedMarketplaceFee + order.sellerShippingCost
+                      : null;
+                  return (
                   <tr key={order.id}>
                     <td>
                       <div className="marketplace-order-id-row">
@@ -819,36 +826,21 @@ export default function MarketplacePage() {
                     </td>
                     <td className="currency">{formatCurrency(order.grossSales)}</td>
                     <td className="currency">
-                      {order.feeIsEstimated && order.estimatedMarketplaceFee != null ? (
+                      {order.feeIsEstimated && estimatedTotalBiaya != null ? (
                         <>
                           <span className="marketplace-estimate-value">
-                            {formatCurrency(order.estimatedMarketplaceFee)}
+                            {formatCurrency(estimatedTotalBiaya)}
                             <span className="badge marketplace-estimate-badge">Estimasi</span>
                           </span>
-                          <small>
-                            ≈ {((order.estimatedFeeRate ?? 0) * 100).toFixed(1)}% dari penjualan
-                            bersih diskon · diganti fee final setelah cair
-                          </small>
                         </>
+                      ) : settledTotalBiaya > 0 ? (
+                        formatCurrency(settledTotalBiaya)
                       ) : (
                         <>
-                          {formatCurrency(order.marketplaceFee)}
-                          {order.marketplaceFee > 0 ? (
-                            <small>
-                              {order.fees.length
-                                ? order.fees
-                                    .map((fee) => `${fee.label}: ${formatCurrency(fee.amount)}`)
-                                    .join(' · ')
-                                : 'Biaya settlement'}
-                            </small>
-                          ) : (
-                            <small>Belum ada potongan</small>
-                          )}
+                          {formatCurrency(0)}
+                          <small>Belum tersedia — sync ulang (Finance)</small>
                         </>
                       )}
-                      {order.sellerDiscount > 0 ? <small>Diskon penjual: {formatCurrency(order.sellerDiscount)}</small> : null}
-                      {order.sellerShippingCost > 0 ? <small>Ongkir penjual: {formatCurrency(order.sellerShippingCost)}</small> : null}
-                      {order.platformDiscount > 0 ? <small>Diskon platform: {formatCurrency(order.platformDiscount)} (ditanggung platform)</small> : null}
                     </td>
                     <td className="currency">{formatCurrency(order.costOfGoods)}</td>
                     <td
@@ -873,7 +865,8 @@ export default function MarketplacePage() {
                       )}
                     </td>
                   </tr>
-                ))}</tbody>
+                  );
+                })}</tbody>
               </table>
             </div>
           ) : <EmptyState title="Belum ada pesanan" copy="Pesanan akan muncul setelah toko berhasil disinkronkan." />}
