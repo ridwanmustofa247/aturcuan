@@ -409,7 +409,7 @@ export default function MarketplacePage() {
       from: range.from.toISOString(),
       to: range.to.toISOString(),
     };
-    const startedAt = new Date().toISOString();
+    const syncStartedIso = new Date().toISOString();
     const shopName =
       connections.find((connection) => connection.id === connectionId)?.shopName ?? 'Toko';
     const rangeFormat: Intl.DateTimeFormatOptions = {
@@ -581,7 +581,7 @@ export default function MarketplacePage() {
         const body = await response.json().catch(() => null);
         if (Array.isArray(body?.orders)) {
           newOrders = (body.orders as Order[]).filter(
-            (order) => order.createdAt >= startedAt
+            (order) => order.createdAt >= syncStartedIso
           );
         }
       } catch {
