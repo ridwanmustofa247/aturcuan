@@ -10099,7 +10099,7 @@ select option:checked {
 }
 
 .marketplace-kpi-grid {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 
 .marketplace-skeleton {
@@ -11285,6 +11285,12 @@ select option:checked {
 .badge.amber {
   color: var(--amber);
   background: color-mix(in srgb, var(--amber) 12%, transparent);
+}
+
+@media (max-width: 1280px) {
+  .marketplace-kpi-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 1050px) {

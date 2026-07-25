@@ -291,7 +291,7 @@ export const shopeeProvider: MarketplaceProvider = {
           externalSku: text(item.item_sku) || text(item.item_id),
           name: text(item.item_name, 'Produk Shopee'),
           thumbnailUrl: productThumbnail,
-          status: text(item.item_status, 'ACTIVE'),
+          status: 'ACTIVE',
         });
       } else {
         for (const modelEntry of models) {
@@ -304,7 +304,7 @@ export const shopeeProvider: MarketplaceProvider = {
               ? `${text(item.item_name, 'Produk Shopee')} - ${variantLabel}`
               : text(item.item_name, 'Produk Shopee'),
             thumbnailUrl: imageUrl(model.image ?? model.images) ?? productThumbnail,
-            status: text(item.item_status, 'ACTIVE'),
+            status: 'ACTIVE',
           });
         }
       }

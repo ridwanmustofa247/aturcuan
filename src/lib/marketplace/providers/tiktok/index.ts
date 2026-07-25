@@ -764,7 +764,7 @@ function normalizeProduct(value: unknown): NormalizedProduct[] {
       externalSku: text(row.seller_sku) || text(row.id ?? row.product_id),
       name: title,
       thumbnailUrl: productThumbnail,
-      status: text(row.status, 'ACTIVE'),
+      status: 'ACTIVE',
     }];
   }
   return skus.map((entry) => {
@@ -782,7 +782,7 @@ function normalizeProduct(value: unknown): NormalizedProduct[] {
       externalSku: skuLabel,
       name: variantLabel ? `${title} - ${variantLabel}` : title,
       thumbnailUrl: skuThumbnail ?? productThumbnail,
-      status: text(row.status, 'ACTIVE'),
+      status: 'ACTIVE',
     };
   });
 }
@@ -932,7 +932,7 @@ export const tiktokShopProvider: MarketplaceProvider = {
         page_token: cursor,
       },
       'POST',
-      { status: 'ALL' }
+      { status: 'ACTIVATE' }
     );
     const summaries = list(data.products);
     const detailed = [];

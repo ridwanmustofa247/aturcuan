@@ -37,6 +37,18 @@ type SyncResult = Counters & {
 const catalogVariantKey = (product: Pick<NormalizedProduct, 'externalProductId' | 'externalSku'>) =>
   `${product.externalProductId}\u0000${product.externalSku}`;
 
+const ACTIVE_MARKETPLACE_PRODUCT_STATUSES = new Set([
+  'ACTIVE',
+  'ACTIVATE',
+  'NORMAL',
+  'ONLINE',
+  'PUBLISHED',
+]);
+
+function isActiveMarketplaceProduct(product: NormalizedProduct) {
+  return ACTIVE_MARKETPLACE_PRODUCT_STATUSES.has(product.status.trim().toUpperCase());
+}
+
 type CatalogProduct = {
   id: string;
   externalSku: string;
@@ -258,6 +270,30 @@ async function reconcileProductVariants(
         data: { status: 'ARCHIVED' },
       });
     }
+  }
+}
+
+/** Hide catalog rows that are no longer returned by a completed active-product sync. */
+async function archiveProductsOutsideActiveCatalog(
+  connection: MarketplaceConnection,
+  activeProductKeys: Set<string>
+) {
+  const catalog = await prisma.marketplaceProduct.findMany({
+    where: {
+      connectionId: connection.id,
+      status: { not: 'ARCHIVED' },
+    },
+    select: { id: true, externalProductId: true, externalSku: true },
+  });
+  const archivedIds = catalog
+    .filter((product) => !activeProductKeys.has(catalogVariantKey(product)))
+    .map((product) => product.id);
+
+  if (archivedIds.length) {
+    await prisma.marketplaceProduct.updateMany({
+      where: { id: { in: archivedIds } },
+      data: { status: 'ARCHIVED' },
+    });
   }
 }
 
@@ -825,14 +861,25 @@ export async function syncMarketplaceConnection(input: {
       }
     } else if (input.resource === 'PRODUCTS') {
       const createdVariants = new Set<string>();
+      const activeProductKeys = new Set<string>();
       result = await syncPages(
-        (cursor) => provider.listProducts({ credentials, cursor }),
+        async (cursor) => {
+          const page = await provider.listProducts({ credentials, cursor });
+          const items = page.items.filter(isActiveMarketplaceProduct);
+          for (const product of items) activeProductKeys.add(catalogVariantKey(product));
+          return { ...page, items };
+        },
         (item) => upsertProduct(connection, item, createdVariants),
         MAX_PAGES_PER_RUN,
         input.cursor,
         SYNC_WRITE_CONCURRENCY,
         (items) => reconcileProductVariants(connection, items, createdVariants)
       );
+      // A resumed request only sees its own page range, so only a one-request full catalog
+      // scan can safely retire products that no longer appear as active.
+      if (!input.cursor && !result.hasMore) {
+        await archiveProductsOutsideActiveCatalog(connection, activeProductKeys);
+      }
       // Relink existing order lines to refreshed SKU catalog for correct HPP.
       const catalog = await prisma.marketplaceProduct.findMany({
         where: { connectionId: connection.id },

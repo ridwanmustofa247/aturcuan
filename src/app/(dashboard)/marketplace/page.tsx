@@ -47,6 +47,8 @@ type Connection = {
 type Totals = {
   grossSales: number;
   sellerDiscount: number;
+  marketplaceFees: number;
+  shippingCosts: number;
   netRevenue: number;
   costOfGoods: number;
   profitBeforeAds: number;
@@ -129,6 +131,8 @@ type MarketplaceProduct = {
 const EMPTY_TOTALS: Totals = {
   grossSales: 0,
   sellerDiscount: 0,
+  marketplaceFees: 0,
+  shippingCosts: 0,
   netRevenue: 0,
   costOfGoods: 0,
   profitBeforeAds: 0,
@@ -855,6 +859,10 @@ export default function MarketplacePage() {
   };
 
   const totals = overview?.totals ?? EMPTY_TOTALS;
+  const totalSales = Math.max(0, totals.grossSales - totals.sellerDiscount);
+  const marketplaceCosts = totals.marketplaceFees + totals.shippingCosts;
+  const marketplaceCostRate = totalSales > 0 ? (marketplaceCosts / totalSales) * 100 : null;
+  const hppRate = totals.netRevenue > 0 ? (totals.costOfGoods / totals.netRevenue) * 100 : null;
 
   return (
     <div className="marketplace-page">
@@ -940,20 +948,41 @@ export default function MarketplacePage() {
 
       {loading ? (
         <div className="stats-grid">
-          {[1, 2, 3, 4].map((item) => <div key={item} className="glass-card stat-card skeleton marketplace-skeleton" />)}
+          {[1, 2, 3, 4, 5].map((item) => <div key={item} className="glass-card stat-card skeleton marketplace-skeleton" />)}
         </div>
       ) : tab === 'overview' ? (
         <>
           <div className="stats-grid marketplace-kpi-grid">
             <MetricCard
-              label="Total pendapatan"
-              value={formatCurrency(Math.max(0, totals.grossSales - totals.sellerDiscount))}
+              label="Pendapatan bersih"
+              value={formatCurrency(totals.netRevenue)}
               tone="blue"
-              meta={`${totals.orderCount} pesanan`}
+              meta={`Dari penjualan ${formatCurrency(totalSales)} · ${totals.orderCount} pesanan`}
             />
-            <MetricCard label="Pendapatan bersih" value={formatCurrency(totals.netRevenue)} tone="emerald" meta={`Margin ${totals.marginPercent?.toFixed(1) ?? '—'}%`} />
-            <MetricCard label="Laba setelah iklan" value={formatCurrency(totals.profitAfterAds)} tone={totals.profitAfterAds >= 0 ? 'emerald' : 'rose'} meta={`HPP ${formatCurrency(totals.costOfGoods)}`} />
-            <MetricCard label="Biaya iklan" value={formatCurrency(totals.adSpend)} tone="purple" meta={`ROAS ${totals.roas?.toFixed(2) ?? '—'}x`} />
+            <MetricCard
+              label="Biaya marketplace"
+              value={formatCurrency(marketplaceCosts)}
+              tone="amber"
+              meta={marketplaceCostRate == null ? 'Belum ada biaya marketplace' : `${formatPercentage(marketplaceCostRate)} potongan`}
+            />
+            <MetricCard
+              label="HPP"
+              value={formatCurrency(totals.costOfGoods)}
+              tone="purple"
+              meta={hppRate == null ? 'Belum ada HPP tercatat' : `${formatPercentage(hppRate)} dari pendapatan bersih`}
+            />
+            <MetricCard
+              label="Biaya iklan"
+              value={formatCurrency(totals.adSpend)}
+              tone="purple"
+              meta={totals.adSpend > 0 ? `ROAS ${totals.roas?.toFixed(2) ?? '—'}x` : 'Belum ada data iklan'}
+            />
+            <MetricCard
+              label="Laba bersih"
+              value={formatCurrency(totals.profitAfterAds)}
+              tone={totals.profitAfterAds >= 0 ? 'emerald' : 'rose'}
+              meta={`Margin ${totals.marginPercent?.toFixed(1) ?? '—'}% setelah iklan`}
+            />
           </div>
           <div className="glass-card-static marketplace-chart-card">
             <div className="marketplace-section-heading">
