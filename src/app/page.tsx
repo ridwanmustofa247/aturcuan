@@ -18,7 +18,9 @@ import LandingNav from '@/components/LandingNav';
 import LandingReveal from '@/components/LandingReveal';
 import LandingShowcase from '@/components/LandingShowcase';
 import SiteFooter from '@/components/SiteFooter';
-import { PLAN_PRICES_IDR } from '@/lib/subscription/types';
+import { getActivePlanPrices } from '@/lib/plan-pricing';
+
+export const dynamic = 'force-dynamic';
 
 const STEPS = [
   {
@@ -104,7 +106,8 @@ function formatIDR(amount: number) {
   return new Intl.NumberFormat('id-ID').format(amount);
 }
 
-export default function LandingPage() {
+export default async function LandingPage() {
+  const activePrices = await getActivePlanPrices();
   return (
     <div className="landing-page lp-root">
       <a className="lp-skip-link" href="#konten-utama">
@@ -121,8 +124,8 @@ export default function LandingPage() {
                 Keuangan modern untuk UMKM &amp; pribadi
               </p>
               <h1 id="lp-hero-title">
-                Atur Cuan Simple.
-                <span> Tanpa Harus Ribet.</span>
+                AturCuan
+                <span> — Aplikasi Keuangan untuk UMKM &amp; Pribadi</span>
               </h1>
               <p className="lp-hero-support">
               Catat setiap transaksi, lalu alokasikan dana untuk kebutuhan usaha, tabungan,
@@ -297,7 +300,7 @@ export default function LandingPage() {
             <h3>Starter</h3>
             <p className="lp-price-tagline">Lebih longgar untuk pribadi &amp; usaha kecil</p>
             <p className="lp-price-amount">
-              Rp {formatIDR(PLAN_PRICES_IDR.BASIC)}
+              Rp {formatIDR(activePrices.BASIC.monthlyAmount)}
               <span>/bulan</span>
             </p>
             <ul>
@@ -332,7 +335,7 @@ export default function LandingPage() {
             <h3>Pro</h3>
             <p className="lp-price-tagline">Untuk UMKM aktif yang butuh laba marketplace</p>
             <p className="lp-price-amount">
-              Rp {formatIDR(PLAN_PRICES_IDR.PRO)}
+              Rp {formatIDR(activePrices.PRO.monthlyAmount)}
               <span>/bulan</span>
             </p>
             <ul>
@@ -367,7 +370,7 @@ export default function LandingPage() {
             <h3>Business</h3>
             <p className="lp-price-tagline">Multi workspace untuk beberapa usaha</p>
             <p className="lp-price-amount">
-              Rp {formatIDR(PLAN_PRICES_IDR.BUSINESS)}
+              Rp {formatIDR(activePrices.BUSINESS.monthlyAmount)}
               <span>/bulan</span>
             </p>
             <ul>
