@@ -88,7 +88,7 @@ const FAQS = [
   },
   {
     q: 'Apakah saya bisa mencoba Pro gratis?',
-    a: 'Bisa. Paket Pro menyediakan trial 30 hari agar Anda merasakan fitur export, branding, dan kapasitas lebih besar sebelum berlangganan.',
+    a: 'Bisa. Paket Pro menyediakan trial 30 hari agar Anda bisa mencoba marketplace, laporan, branding, dan kapasitas lebih besar sebelum berlangganan.',
   },
   {
     q: 'Data keuangan saya aman?',
@@ -294,7 +294,7 @@ export default function LandingPage() {
           </LandingReveal>
 
           <LandingReveal as="article" className="lp-price-card" delay={70}>
-            <h3>Basic</h3>
+            <h3>Starter</h3>
             <p className="lp-price-tagline">Lebih longgar untuk pribadi &amp; usaha kecil</p>
             <p className="lp-price-amount">
               Rp {formatIDR(PLAN_PRICES_IDR.BASIC)}
@@ -321,7 +321,7 @@ export default function LandingPage() {
               </li>
             </ul>
             <Link href="/register" className="btn btn-secondary lp-btn-block">
-              Pilih Basic
+              Pilih Starter
             </Link>
           </LandingReveal>
 
@@ -330,7 +330,7 @@ export default function LandingPage() {
               <Sparkles size={14} /> Paling populer
             </p>
             <h3>Pro</h3>
-            <p className="lp-price-tagline">Untuk usaha kecil atau pribadi yang lebih aktif</p>
+            <p className="lp-price-tagline">Untuk UMKM aktif yang butuh laba marketplace</p>
             <p className="lp-price-amount">
               Rp {formatIDR(PLAN_PRICES_IDR.PRO)}
               <span>/bulan</span>
@@ -340,13 +340,16 @@ export default function LandingPage() {
                 <Check size={16} /> Transaksi unlimited
               </li>
               <li>
-                <Check size={16} /> 10 rekening · 2 anggota
+                <Check size={16} /> 10 rekening · 3 anggota
               </li>
               <li>
                 <Check size={16} /> Utang &amp; piutang
               </li>
               <li>
                 <Check size={16} /> Gaji karyawan &amp; absensi
+              </li>
+              <li>
+                <Check size={16} /> 1 toko marketplace &amp; laporan laba
               </li>
               <li>
                 <Check size={16} /> Export, branding &amp; tipe bisnis
@@ -381,7 +384,7 @@ export default function LandingPage() {
                 <Check size={16} /> Hingga 3 workspace
               </li>
               <li>
-                <Check size={16} /> Prioritas support
+                <Check size={16} /> Multi-toko marketplace &amp; prioritas support
               </li>
             </ul>
             <Link href="/register" className="btn btn-secondary lp-btn-block">

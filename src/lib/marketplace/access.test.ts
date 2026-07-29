@@ -30,9 +30,12 @@ describe('requireMarketplaceAccess', () => {
     mocks.requireCompanyAccess.mockResolvedValue(companyAccess);
   });
 
-  it('mengizinkan anggota workspace tanpa bergantung pada peran super admin', async () => {
+  it('memerlukan fitur marketplace sambil tetap meneruskan hak tulis workspace', async () => {
     await expect(requireMarketplaceAccess({ write: true })).resolves.toEqual(companyAccess);
-    expect(mocks.requireCompanyAccess).toHaveBeenCalledWith({ write: true });
+    expect(mocks.requireCompanyAccess).toHaveBeenCalledWith({
+      write: true,
+      feature: 'marketplace',
+    });
   });
 
   it('meneruskan respons auth yang sudah gagal', async () => {

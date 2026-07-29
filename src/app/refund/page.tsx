@@ -29,7 +29,7 @@ export default function RefundPage() {
           <h2>Pasal 1 — Definisi</h2>
           <ul>
             <li>
-              <strong>Pembeli</strong> adalah pengguna yang melakukan pembayaran langganan Pro atau Business.
+              <strong>Pembeli</strong> adalah pengguna yang melakukan pembayaran langganan Starter, Pro, atau Business.
             </li>
             <li>
               <strong>Penjual</strong> adalah {siteConfig.legalName} selaku penyedia Platform {siteConfig.name}.
@@ -53,7 +53,7 @@ export default function RefundPage() {
         <section>
           <h2>Pasal 2 — Ruang Lingkup</h2>
           <ol>
-            <li>Kebijakan ini berlaku untuk pembayaran paket Pro dan Business di {siteConfig.website}.</li>
+            <li>Kebijakan ini berlaku untuk pembayaran paket Starter, Pro, dan Business di {siteConfig.website}.</li>
             <li>
               Layanan kami berupa akses software berlangganan (bukan barang fisik), sehingga tidak ada pengiriman
               barang atau kebijakan pengembalian produk fisik.

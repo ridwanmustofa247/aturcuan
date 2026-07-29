@@ -44,8 +44,8 @@ export async function requireFeature(
   const plan = await getEffectivePlanForCompany(companyId);
   if (!canUseFeature(plan, feature)) {
     const messages: Record<SubscriptionFeature, string> = {
-      custom_dashboard_period: 'Periode custom dashboard hanya tersedia di plan Basic ke atas.',
-      export_reports: 'Export laporan hanya tersedia di plan Basic ke atas.',
+      custom_dashboard_period: 'Periode custom dashboard hanya tersedia di paket Starter ke atas.',
+      export_reports: 'Export laporan hanya tersedia di paket Starter ke atas.',
       business_account_type: 'Tipe akun bisnis hanya tersedia di plan Pro ke atas.',
       company_branding: 'Logo perusahaan hanya tersedia di plan Pro ke atas.',
       debts: 'Utang & piutang hanya tersedia di plan Pro dan Business.',
@@ -70,7 +70,7 @@ export async function requireTransactionQuota(companyId: string): Promise<Subscr
     const upgrade = nextUpgradePlan(plan);
     const hint =
       upgrade === 'BASIC'
-        ? 'Upgrade ke Basic untuk 500 transaksi/bulan.'
+        ? 'Upgrade ke Starter untuk 500 transaksi/bulan.'
         : upgrade === 'PRO'
           ? 'Upgrade ke Pro untuk transaksi unlimited.'
           : 'Upgrade ke Business untuk kuota lebih besar.';
@@ -136,6 +136,28 @@ export async function requireAllocationCategoryLimit(
       upgradePlan: nextUpgradePlan(plan),
     };
   }
+  return null;
+}
+
+export async function requireMarketplaceConnectionLimit(
+  companyId: string
+): Promise<SubscriptionViolation | null> {
+  const plan = await getEffectivePlanForCompany(companyId);
+  const count = await prisma.marketplaceConnection.count({
+    where: { companyId, status: { not: 'REVOKED' } },
+  });
+
+  if (!isWithinLimit(plan, 'maxMarketplaceConnections', count)) {
+    return {
+      code: 'MARKETPLACE_CONNECTION_LIMIT',
+      message:
+        plan === 'PRO'
+          ? 'Paket Pro mendukung 1 toko marketplace. Upgrade ke Business untuk menghubungkan lebih banyak toko.'
+          : 'Batas toko marketplace untuk paket Anda sudah tercapai.',
+      upgradePlan: 'BUSINESS',
+    };
+  }
+
   return null;
 }
 

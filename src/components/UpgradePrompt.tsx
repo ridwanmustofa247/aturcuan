@@ -13,7 +13,7 @@ export default function UpgradePrompt({
   onDismiss?: () => void;
 }) {
   const planLabel =
-    upgradePlan === 'BASIC' ? 'Basic' : upgradePlan === 'BUSINESS' ? 'Business' : 'Pro';
+    upgradePlan === 'BASIC' ? 'Starter' : upgradePlan === 'BUSINESS' ? 'Business' : 'Pro';
 
   return (
     <div

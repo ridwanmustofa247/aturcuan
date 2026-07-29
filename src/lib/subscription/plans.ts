@@ -2,7 +2,7 @@ import type { PlanLimits, SubscriptionFeature, SubscriptionPlan } from './types'
 
 export const PLAN_LABELS: Record<SubscriptionPlan, string> = {
   FREE: 'Free',
-  BASIC: 'Basic',
+  BASIC: 'Starter',
   PRO: 'Pro',
   BUSINESS: 'Business',
 };
@@ -16,6 +16,7 @@ export const PLAN_LIMITS: Record<SubscriptionPlan, PlanLimits> = {
     maxMembers: 1,
     maxCustomCategories: 4,
     maxAllocationCategories: 3,
+    maxMarketplaceConnections: 0,
     maxCompaniesOwned: 1,
     features: {
       custom_dashboard_period: false,
@@ -35,6 +36,7 @@ export const PLAN_LIMITS: Record<SubscriptionPlan, PlanLimits> = {
     maxMembers: 1,
     maxCustomCategories: 10,
     maxAllocationCategories: 4,
+    maxMarketplaceConnections: 0,
     maxCompaniesOwned: 1,
     features: {
       custom_dashboard_period: true,
@@ -51,9 +53,10 @@ export const PLAN_LIMITS: Record<SubscriptionPlan, PlanLimits> = {
   PRO: {
     transactionsPerMonth: null,
     maxAccounts: 10,
-    maxMembers: 2,
+    maxMembers: 3,
     maxCustomCategories: null,
     maxAllocationCategories: 5,
+    maxMarketplaceConnections: 1,
     maxCompaniesOwned: 1,
     features: {
       custom_dashboard_period: true,
@@ -73,6 +76,7 @@ export const PLAN_LIMITS: Record<SubscriptionPlan, PlanLimits> = {
     maxMembers: null,
     maxCustomCategories: null,
     maxAllocationCategories: null,
+    maxMarketplaceConnections: null,
     maxCompaniesOwned: 3,
     features: {
       custom_dashboard_period: true,
@@ -121,6 +125,7 @@ export function isWithinLimit(
     | 'maxMembers'
     | 'maxCustomCategories'
     | 'maxAllocationCategories'
+    | 'maxMarketplaceConnections'
     | 'maxCompaniesOwned'
   >,
   currentCount: number

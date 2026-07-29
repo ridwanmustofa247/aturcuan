@@ -23,9 +23,9 @@ export async function GET() {
   try {
     const authResult = await requireSession();
     if (!authResult.ok) return authResult.response;
-    const { userId, session } = authResult.auth;
+    const { userId, activeCompanyId } = authResult.auth;
 
-    const currentCompanyId = (session.user as { companyId?: string | null }).companyId ?? null;
+    const currentCompanyId = activeCompanyId;
 
     const userIdResolved = userId;
     const entitlement = await getOwnerEntitlementSubscription(userIdResolved);

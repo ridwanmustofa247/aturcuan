@@ -84,7 +84,7 @@ const COMPARE_ROWS: { label: string; values: Record<SubscriptionPlan, string> }[
     values: { FREE: '100/bln', BASIC: '500/bln', PRO: 'Unlimited', BUSINESS: 'Unlimited' },
   },
   { label: 'Rekening', values: { FREE: '2', BASIC: '5', PRO: '10', BUSINESS: 'Unlimited' } },
-  { label: 'Anggota tim', values: { FREE: '1', BASIC: '1', PRO: '2', BUSINESS: 'Unlimited' } },
+  { label: 'Anggota tim', values: { FREE: '1', BASIC: '1', PRO: '3', BUSINESS: 'Unlimited' } },
   { label: 'Kategori custom', values: { FREE: '4', BASIC: '10', PRO: 'Unlimited', BUSINESS: 'Unlimited' } },
   { label: 'Kantong alokasi', values: { FREE: '3', BASIC: '4', PRO: '5', BUSINESS: 'Unlimited' } },
   { label: 'Export laporan', values: { FREE: '—', BASIC: 'Ya', PRO: 'Ya', BUSINESS: 'Ya' } },
@@ -92,6 +92,7 @@ const COMPARE_ROWS: { label: string; values: Record<SubscriptionPlan, string> }[
   { label: 'Gaji karyawan', values: { FREE: '—', BASIC: '—', PRO: 'Ya', BUSINESS: 'Ya' } },
   { label: 'Chatbot WhatsApp', values: { FREE: '—', BASIC: '—', PRO: 'Ya', BUSINESS: 'Ya' } },
   { label: 'Logo / branding', values: { FREE: '—', BASIC: '—', PRO: 'Ya', BUSINESS: 'Ya' } },
+  { label: 'Marketplace', values: { FREE: '—', BASIC: '—', PRO: '1 toko', BUSINESS: 'Multi-toko' } },
   { label: 'Workspace', values: { FREE: '1', BASIC: '1', PRO: '1', BUSINESS: 'Hingga 3' } },
 ];
 
@@ -368,12 +369,12 @@ export default function BillingPage() {
             {data.effectivePlan === 'FREE'
               ? 'Batas transaksi & fitur dasar berlaku. Naik plan untuk kapasitas dan fitur lebih lengkap.'
               : data.effectivePlan === 'BASIC'
-                ? 'Kapasitas lebih besar + export laporan. Upgrade ke Pro untuk utang, gaji, dan branding.'
+                ? 'Kapasitas lebih besar + export laporan. Upgrade ke Pro untuk marketplace, utang, dan gaji.'
                 : isTrialing
                   ? `Trial Pro aktif · sisa ${data.trialDaysRemaining ?? 0} hari. Setelah trial, limit mengikuti plan Free kecuali Anda upgrade.`
                   : data.effectivePlan === 'PRO'
-                    ? 'Transaksi unlimited, utang, gaji, dan branding aktif di workspace ini.'
-                    : 'Semua fitur Pro plus rekening, anggota, dan hingga 3 workspace.'}
+                    ? 'Transaksi unlimited, marketplace, utang, gaji, dan branding aktif di workspace ini.'
+                    : 'Semua fitur Pro plus multi-toko, tim tanpa batas, dan hingga 3 workspace.'}
           </p>
           <dl className="billing-hero-meta">
             <div>

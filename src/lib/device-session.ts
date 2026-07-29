@@ -143,10 +143,17 @@ export async function revokeDeviceSession(userId: string, deviceSessionId: strin
     throw new Error('Perangkat tidak ditemukan atau sudah dikeluarkan');
   }
 
-  await prisma.deviceSession.update({
-    where: { id: session.id },
-    data: { revokedAt: new Date() },
-  });
+  const revokedAt = new Date();
+  await prisma.$transaction([
+    prisma.deviceSession.update({
+      where: { id: session.id },
+      data: { revokedAt },
+    }),
+    prisma.mobileAuthSession.updateMany({
+      where: { deviceSessionId: session.id, revokedAt: null },
+      data: { revokedAt },
+    }),
+  ]);
 
   return session;
 }

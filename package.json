@@ -2,6 +2,15 @@
   "name": "umkm-finance",
   "version": "0.1.0",
   "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "overrides": {
+    "expo-font": "~14.0.12",
+    "react": "19.1.0",
+    "react-dom": "19.1.0"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -22,6 +31,7 @@
     "dotenv": "^17.4.2",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.8",
+    "jose": "^4.15.9",
     "lucide-react": "^1.24.0",
     "next": "16.2.10",
     "next-auth": "^4.24.14",
@@ -29,8 +39,8 @@
     "pg": "^8.22.0",
     "prisma": "^7.8.0",
     "qrcode": "^1.5.4",
-    "react": "19.2.4",
-    "react-dom": "19.2.4",
+    "react": "19.1.0",
+    "react-dom": "19.1.0",
     "recharts": "^3.9.2",
     "server-only": "^0.0.1",
     "xlsx": "^0.18.5"
@@ -47,6 +57,7 @@
     "embedded-postgres": "^18.4.0-beta.17",
     "eslint": "^9",
     "eslint-config-next": "16.2.10",
+    "expo-font": "~14.0.12",
     "typescript": "^5",
     "vitest": "^4.1.10"
   }

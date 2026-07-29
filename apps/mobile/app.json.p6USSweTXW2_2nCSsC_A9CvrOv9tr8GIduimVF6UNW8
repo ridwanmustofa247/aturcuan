@@ -1,0 +1,60 @@
+{
+  "expo": {
+    "name": "AturCuan",
+    "slug": "aturcuan-mobile",
+    "scheme": "aturcuan",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.aturcuan.mobile",
+      "usesAppleSignIn": true,
+      "infoPlist": {
+        "NSFaceIDUsageDescription": "AturCuan memakai Face ID untuk membuka data keuangan Anda.",
+        "NSPhotoLibraryUsageDescription": "AturCuan membutuhkan akses foto untuk memperbarui foto profil atau logo usaha."
+      }
+    },
+    "android": {
+      "package": "com.aturcuan.mobile",
+      "adaptiveIcon": {
+        "backgroundColor": "#0f766e"
+      },
+      "permissions": [
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.USE_FINGERPRINT"
+      ]
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "expo-apple-authentication",
+      "react-native-iap",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Izinkan AturCuan memakai Face ID untuk membuka aplikasi."
+        }
+      ],
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "kotlinVersion": "2.0.21"
+          }
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true
+    },
+    "extra": {
+      "eas": {
+        "projectId": "6885626e-bce3-4c1c-8483-abf79f1cd18e"
+      },
+      "router": {}
+    },
+    "owner": "inovasi-cuan-digital"
+  }
+}

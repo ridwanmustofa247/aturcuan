@@ -1,6 +1,7 @@
 import 'server-only';
 import type { MarketplaceConnection, MarketplacePlatform } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
+import { requireMarketplaceConnectionLimit } from '@/lib/subscription/enforce';
 import {
   decryptMarketplaceSecret,
   encryptMarketplaceSecret,
@@ -30,6 +31,22 @@ export async function saveMarketplaceConnection(input: {
   platform: MarketplacePlatform;
   token: OAuthTokenResult;
 }) {
+  const existing = await prisma.marketplaceConnection.findUnique({
+    where: {
+      companyId_platform_externalShopId: {
+        companyId: input.companyId,
+        platform: input.platform,
+        externalShopId: input.token.credentials.shopId,
+      },
+    },
+    select: { id: true },
+  });
+
+  if (!existing) {
+    const violation = await requireMarketplaceConnectionLimit(input.companyId);
+    if (violation) throw new Error(violation.message);
+  }
+
   const encrypted = encryptMarketplaceSecret(input.token.credentials);
   return prisma.marketplaceConnection.upsert({
     where: {

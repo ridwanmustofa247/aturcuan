@@ -46,7 +46,7 @@ export default function TermsPage() {
             </li>
             <li>
               <strong>Layanan</strong> adalah fitur pencatatan, pelaporan, dan manajemen keuangan UMKM yang
-              disediakan melalui Platform, termasuk paket Free, Pro, dan Business.
+              disediakan melalui Platform, termasuk paket Free, Starter, Pro, dan Business.
             </li>
             <li>
               <strong>Transaksi</strong> adalah pembayaran langganan yang dilakukan Pembeli melalui Payment Gateway.
@@ -105,7 +105,7 @@ export default function TermsPage() {
           <h2>Pasal 4 — Pemesanan</h2>
           <ol>
             <li>
-              Pembeli memilih paket langganan (Pro atau Business) melalui halaman billing di dalam Platform.
+              Pembeli memilih paket langganan (Starter, Pro, atau Business) melalui halaman billing di dalam Platform.
             </li>
             <li>
               Pembeli wajib memberikan data yang benar, akurat, dan terkini saat registrasi dan checkout.

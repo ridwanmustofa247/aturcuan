@@ -32,6 +32,7 @@ export type PlanLimits = {
   maxMembers: number | null;
   maxCustomCategories: number | null;
   maxAllocationCategories: number | null;
+  maxMarketplaceConnections: number | null;
   maxCompaniesOwned: number | null;
   features: Record<SubscriptionFeature, boolean>;
 };
@@ -51,8 +52,8 @@ export type SubscriptionRecord = {
 export type BillingInterval = 'monthly' | 'yearly';
 
 export const PLAN_PRICES_IDR: Record<Exclude<SubscriptionPlan, 'FREE'>, number> = {
-  BASIC: 19_000,
-  PRO: 49_000,
+  BASIC: 29_000,
+  PRO: 79_000,
   BUSINESS: 199_000,
 };
 
