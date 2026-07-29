@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import {
   BarChart3,
+  Calculator,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -17,6 +18,7 @@ import {
   Unlink,
   X,
 } from 'lucide-react';
+import { useSession } from 'next-auth/react';
 import {
   CartesianGrid,
   Legend,
@@ -34,7 +36,7 @@ import SyncDateRangePicker, {
 import CurrencyInput from '@/components/CurrencyInput';
 import { formatCurrency, parseInputCurrency } from '@/lib/utils';
 
-type Tab = 'overview' | 'orders' | 'products' | 'ads' | 'integrations';
+type Tab = 'overview' | 'orders' | 'fulfillment' | 'products' | 'ads' | 'integrations';
 type Platform = 'SHOPEE' | 'TIKTOK_SHOP';
 type Connection = {
   id: string;
@@ -126,6 +128,22 @@ type MarketplaceProduct = {
   costEffectiveFrom: string | null;
   connection: { platform: string; shopName: string };
   product: { id: string; name: string; sku: string | null } | null;
+};
+type FulfillmentScope = 'active' | 'to_ship' | 'all';
+type FulfillmentSummary = {
+  orderCount: number;
+  itemQuantity: number;
+  components: Array<{ name: string; quantity: number }>;
+  skus: Array<{
+    sku: string;
+    quantity: number;
+    components: Array<{ name: string; quantity: number }>;
+    isParsed: boolean;
+  }>;
+  unparsedSkuCount: number;
+  from: string;
+  to: string;
+  scope: FulfillmentScope;
 };
 
 const EMPTY_TOTALS: Totals = {
@@ -242,6 +260,8 @@ const productVariantLabel = (product: MarketplaceProduct, baseName: string) => {
 
 const localDateString = (date: Date) =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+const formatQuantity = (value: number) =>
+  value.toLocaleString('id-ID', { maximumFractionDigits: 4 });
 
 type OrdersPagination = { page: number; pageSize: number; total: number; pages: number };
 type OrderStatusOption = { value: string; count: number };
@@ -267,6 +287,10 @@ type SyncSummary = {
 };
 
 export default function MarketplacePage() {
+  const { data: session } = useSession();
+  const isSuperAdmin = Boolean(
+    (session?.user as { isSuperAdmin?: boolean } | undefined)?.isSuperAdmin
+  );
   const [tab, setTab] = useState<Tab>('overview');
   const [selectedPlatform, setSelectedPlatform] = useState<Platform>('TIKTOK_SHOP');
   const [syncRange, setSyncRange] = useState<SyncDateRange>(() => defaultSyncDateRange());
@@ -282,6 +306,11 @@ export default function MarketplacePage() {
   const [orderProfit, setOrderProfit] = useState('');
   const [orderPayment, setOrderPayment] = useState('');
   const [orderStatusOptions, setOrderStatusOptions] = useState<OrderStatusOption[]>([]);
+  const [fulfillmentDate, setFulfillmentDate] = useState(() => localDateString(new Date()));
+  const [fulfillmentScope, setFulfillmentScope] = useState<FulfillmentScope>('active');
+  const [fulfillmentSummary, setFulfillmentSummary] = useState<FulfillmentSummary | null>(null);
+  const [fulfillmentLoading, setFulfillmentLoading] = useState(false);
+  const [fulfillmentError, setFulfillmentError] = useState<string | null>(null);
   const [products, setProducts] = useState<MarketplaceProduct[]>([]);
   const [costDrafts, setCostDrafts] = useState<Record<string, string>>({});
   const [collapsedProductGroups, setCollapsedProductGroups] = useState<Record<string, boolean>>({});
@@ -373,9 +402,49 @@ export default function MarketplacePage() {
     }
   }, [range, selectedPlatform, ordersPage, orderSearch, orderStatus, orderProfit, orderPayment]);
 
+  const loadFulfillment = useCallback(async () => {
+    if (!isSuperAdmin) return;
+
+    const selectedDate = new Date(`${fulfillmentDate}T00:00:00`);
+    if (Number.isNaN(selectedDate.getTime())) {
+      setFulfillmentError('Tanggal rekap tidak valid');
+      return;
+    }
+
+    const endDate = new Date(selectedDate);
+    endDate.setHours(23, 59, 59, 999);
+    const query = new URLSearchParams({
+      platform: selectedPlatform,
+      from: selectedDate.toISOString(),
+      to: endDate.toISOString(),
+      scope: fulfillmentScope,
+    });
+
+    setFulfillmentLoading(true);
+    setFulfillmentError(null);
+    try {
+      const response = await fetch(`/api/marketplace/order-fulfillment?${query}`);
+      const body = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(body?.error || 'Gagal menghitung kebutuhan kiriman');
+      }
+      setFulfillmentSummary(body);
+    } catch (loadError) {
+      setFulfillmentError(
+        loadError instanceof Error ? loadError.message : 'Gagal menghitung kebutuhan kiriman'
+      );
+    } finally {
+      setFulfillmentLoading(false);
+    }
+  }, [fulfillmentDate, fulfillmentScope, isSuperAdmin, selectedPlatform]);
+
   const refreshMarketplaceData = useCallback(async () => {
-    await Promise.all([loadData(), loadOrders()]);
-  }, [loadData, loadOrders]);
+    await Promise.all([
+      loadData(),
+      loadOrders(),
+      ...(isSuperAdmin ? [loadFulfillment()] : []),
+    ]);
+  }, [isSuperAdmin, loadData, loadFulfillment, loadOrders]);
 
   const productGroups = useMemo(() => {
     const groups = new Map<string, {
@@ -438,8 +507,16 @@ export default function MarketplacePage() {
   }, [loadData]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadOrders();
   }, [loadOrders]);
+
+  useEffect(() => {
+    if (tab === 'fulfillment' && isSuperAdmin) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      void loadFulfillment();
+    }
+  }, [isSuperAdmin, loadFulfillment, tab]);
 
   useEffect(() => {
     const nextSearch = orderSearchInput.trim();
@@ -718,6 +795,7 @@ export default function MarketplacePage() {
 
   useEffect(() => {
     if (!syncLoading) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setSyncElapsed(0);
       return;
     }
@@ -863,6 +941,14 @@ export default function MarketplacePage() {
   const marketplaceCosts = totals.marketplaceFees + totals.shippingCosts;
   const marketplaceCostRate = totalSales > 0 ? (marketplaceCosts / totalSales) * 100 : null;
   const hppRate = totals.netRevenue > 0 ? (totals.costOfGoods / totals.netRevenue) * 100 : null;
+  const fulfillmentDateValue = new Date(`${fulfillmentDate}T12:00:00`);
+  const fulfillmentDateLabel = Number.isNaN(fulfillmentDateValue.getTime())
+    ? 'tanggal yang dipilih'
+    : fulfillmentDateValue.toLocaleDateString('id-ID', {
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+      });
 
   return (
     <div className="marketplace-page">
@@ -906,13 +992,16 @@ export default function MarketplacePage() {
       ) : null}
       <div className="marketplace-navigation">
         <div className="tabs marketplace-tabs" role="tablist" aria-label="Navigasi marketplace">
-          {([
-            ['overview', 'Ringkasan', BarChart3],
-            ['orders', 'Pesanan', ShoppingBag],
-            ['products', 'Produk & HPP', Package],
-            ['ads', 'Iklan', TrendingUp],
-            ['integrations', 'Integrasi', Link2],
-          ] as const).map(([value, label, Icon]) => (
+          {[
+            { value: 'overview' as const, label: 'Ringkasan', Icon: BarChart3 },
+            { value: 'orders' as const, label: 'Pesanan', Icon: ShoppingBag },
+            ...(isSuperAdmin
+              ? [{ value: 'fulfillment' as const, label: 'Hitung SKU', Icon: Calculator }]
+              : []),
+            { value: 'products' as const, label: 'Produk & HPP', Icon: Package },
+            { value: 'ads' as const, label: 'Iklan', Icon: TrendingUp },
+            { value: 'integrations' as const, label: 'Integrasi', Icon: Link2 },
+          ].map(({ value, label, Icon }) => (
             <button
               key={value}
               className={`tab ${tab === value ? 'active' : ''}`}
@@ -1243,6 +1332,184 @@ export default function MarketplacePage() {
               </button>
             </div>
           ) : null}
+        </div>
+      ) : tab === 'fulfillment' && isSuperAdmin ? (
+        <div className="glass-card-static marketplace-table-card marketplace-fulfillment">
+          <div className="marketplace-section-heading marketplace-fulfillment-heading">
+            <div>
+              <span className="marketplace-super-admin-label">Khusus super admin</span>
+              <h2>Hitung kebutuhan kiriman</h2>
+              <p>
+                Isi SKU paket diurai otomatis, lalu dikalikan jumlah item pada pesanan.
+              </p>
+            </div>
+            <div className="marketplace-fulfillment-toolbar" aria-label="Filter hitung SKU">
+              <label className="marketplace-order-filter">
+                <span>Tanggal pesanan</span>
+                <input
+                  className="form-input"
+                  type="date"
+                  value={fulfillmentDate}
+                  onChange={(event) => setFulfillmentDate(event.target.value)}
+                />
+              </label>
+              <label className="marketplace-order-filter">
+                <span>Status yang dihitung</span>
+                <select
+                  className="form-input"
+                  value={fulfillmentScope}
+                  onChange={(event) =>
+                    setFulfillmentScope(event.target.value as FulfillmentScope)
+                  }
+                >
+                  <option value="active">Aktif (tanpa batal/retur)</option>
+                  <option value="to_ship">Siap / perlu dikirim</option>
+                  <option value="all">Semua status</option>
+                </select>
+              </label>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm marketplace-fulfillment-refresh"
+                onClick={() => void loadFulfillment()}
+                disabled={fulfillmentLoading}
+              >
+                <RefreshCw size={15} className={fulfillmentLoading ? 'spin' : ''} />
+                Hitung ulang
+              </button>
+            </div>
+          </div>
+
+          {fulfillmentError ? (
+            <div className="alert alert-danger marketplace-alert">
+              <span>{fulfillmentError}</span>
+              <button
+                className="btn btn-secondary btn-sm"
+                onClick={() => void loadFulfillment()}
+              >
+                Coba lagi
+              </button>
+            </div>
+          ) : null}
+
+          {fulfillmentLoading && !fulfillmentSummary ? (
+            <div className="marketplace-fulfillment-loading">
+              <Loader2 size={20} className="spin" />
+              Menghitung SKU…
+            </div>
+          ) : fulfillmentSummary?.orderCount ? (
+            <div aria-busy={fulfillmentLoading}>
+              <div className="marketplace-fulfillment-metrics">
+                <div className="marketplace-fulfillment-metric is-primary">
+                  <span>Pesanan dihitung</span>
+                  <strong>{formatQuantity(fulfillmentSummary.orderCount)}</strong>
+                  <small>{fulfillmentDateLabel}</small>
+                </div>
+                <div className="marketplace-fulfillment-metric">
+                  <span>Total paket / item</span>
+                  <strong>{formatQuantity(fulfillmentSummary.itemQuantity)}</strong>
+                  <small>Dari seluruh baris SKU</small>
+                </div>
+                <div className="marketplace-fulfillment-metric">
+                  <span>Varian SKU</span>
+                  <strong>{formatQuantity(fulfillmentSummary.skus.length)}</strong>
+                  <small>SKU berbeda</small>
+                </div>
+                <div
+                  className={`marketplace-fulfillment-metric ${
+                    fulfillmentSummary.unparsedSkuCount ? 'is-warning' : 'is-ready'
+                  }`}
+                >
+                  <span>SKU perlu dicek</span>
+                  <strong>{formatQuantity(fulfillmentSummary.unparsedSkuCount)}</strong>
+                  <small>
+                    {fulfillmentSummary.unparsedSkuCount
+                      ? 'Format belum bisa diurai'
+                      : 'Semua SKU berhasil diurai'}
+                  </small>
+                </div>
+              </div>
+
+              <section className="marketplace-fulfillment-components">
+                <div className="marketplace-section-heading">
+                  <div>
+                    <h2>Total isi pesanan</h2>
+                    <p>Jumlah akhir yang perlu disiapkan berdasarkan komposisi setiap SKU.</p>
+                  </div>
+                </div>
+                {fulfillmentSummary.components.length ? (
+                  <div className="marketplace-fulfillment-component-grid">
+                    {fulfillmentSummary.components.map((component) => (
+                      <article
+                        className="marketplace-fulfillment-component"
+                        key={component.name.toLocaleLowerCase('id-ID')}
+                      >
+                        <span>{component.name}</span>
+                        <strong>{formatQuantity(component.quantity)}</strong>
+                        <small>pcs</small>
+                      </article>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="marketplace-fulfillment-notice">
+                    Belum ada SKU yang bisa diurai. Gunakan format seperti{' '}
+                    <strong>2 Rangu + 1 Suwir</strong>.
+                  </div>
+                )}
+              </section>
+
+              <section className="marketplace-fulfillment-breakdown">
+                <div className="marketplace-section-heading">
+                  <div>
+                    <h2>Rincian per SKU</h2>
+                    <p>Periksa asal angka sebelum menyiapkan kiriman.</p>
+                  </div>
+                </div>
+                <div className="marketplace-table-wrap">
+                  <table className="data-table marketplace-fulfillment-table">
+                    <thead>
+                      <tr>
+                        <th>SKU</th>
+                        <th>Jumlah item</th>
+                        <th>Hasil hitung</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {fulfillmentSummary.skus.map((sku) => (
+                        <tr key={sku.sku.toLocaleLowerCase('id-ID')}>
+                          <td><strong>{sku.sku}</strong></td>
+                          <td className="currency">{formatQuantity(sku.quantity)}</td>
+                          <td>
+                            {sku.isParsed ? (
+                              <div className="marketplace-fulfillment-result">
+                                {sku.components.map((component) => (
+                                  <span key={component.name.toLocaleLowerCase('id-ID')}>
+                                    {formatQuantity(component.quantity)} {component.name}
+                                  </span>
+                                ))}
+                              </div>
+                            ) : (
+                              <span className="badge amber">Perlu dicek manual</span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+
+              <div className="marketplace-fulfillment-formula">
+                <Calculator size={16} />
+                Contoh: <strong>2 Rangu + 1 Suwir × 3 item</strong> dihitung menjadi{' '}
+                <strong>6 Rangu + 3 Suwir</strong>.
+              </div>
+            </div>
+          ) : (
+            <EmptyState
+              title="Tidak ada pesanan untuk dihitung"
+              copy={`Belum ada pesanan ${platformLabel(selectedPlatform)} pada ${fulfillmentDateLabel} dengan status tersebut.`}
+            />
+          )}
         </div>
       ) : tab === 'products' ? (
         <div className="glass-card-static marketplace-table-card">
