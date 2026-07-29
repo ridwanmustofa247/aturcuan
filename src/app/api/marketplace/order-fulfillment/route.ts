@@ -5,11 +5,21 @@ import { summarizeFulfillmentOrders } from '@/lib/marketplace/order-fulfillment'
 import { parseMarketplacePlatform } from '@/lib/marketplace/providers';
 import { prisma } from '@/lib/prisma';
 
-const FULFILLMENT_STATUSES = [
-  'AWAITING_SHIPMENT',
-  'AWAITING_COLLECTION',
-  'READY_TO_SHIP',
-];
+const READY_TO_SHIP_STATUSES = ['AWAITING_SHIPMENT', 'READY_TO_SHIP'];
+const AWAITING_COLLECTION_STATUSES = ['AWAITING_COLLECTION'];
+
+type FulfillmentStatusFilter = 'all' | 'ready_to_ship' | 'awaiting_collection';
+
+function parseStatusFilter(value: string | null): FulfillmentStatusFilter {
+  if (value === 'ready_to_ship' || value === 'awaiting_collection') return value;
+  return 'all';
+}
+
+function statusesForFilter(filter: FulfillmentStatusFilter) {
+  if (filter === 'ready_to_ship') return READY_TO_SHIP_STATUSES;
+  if (filter === 'awaiting_collection') return AWAITING_COLLECTION_STATUSES;
+  return [...READY_TO_SHIP_STATUSES, ...AWAITING_COLLECTION_STATUSES];
+}
 
 export async function GET(request: Request) {
   const authResult = await requireMarketplaceAccess();
@@ -31,6 +41,8 @@ export async function GET(request: Request) {
   const platform = platformValue ? parseMarketplacePlatform(platformValue) : undefined;
   const from = query.get('from') ? new Date(query.get('from')!) : null;
   const to = query.get('to') ? new Date(query.get('to')!) : null;
+  const statusFilter = parseStatusFilter(query.get('statusFilter'));
+  const statuses = statusesForFilter(statusFilter);
 
   if (
     !from ||
@@ -46,7 +58,7 @@ export async function GET(request: Request) {
     companyId: authResult.auth.companyId,
     ...(platform ? { connection: { platform } } : {}),
     orderedAt: { gte: from, lte: to },
-    status: { in: FULFILLMENT_STATUSES },
+    status: { in: statuses },
   };
 
   const orders = await prisma.marketplaceOrder.findMany({
@@ -78,6 +90,7 @@ export async function GET(request: Request) {
     ...summary,
     from: from.toISOString(),
     to: to.toISOString(),
-    statuses: FULFILLMENT_STATUSES,
+    statusFilter,
+    statuses,
   });
 }

@@ -129,6 +129,7 @@ type MarketplaceProduct = {
   connection: { platform: string; shopName: string };
   product: { id: string; name: string; sku: string | null } | null;
 };
+type FulfillmentStatusFilter = 'all' | 'ready_to_ship' | 'awaiting_collection';
 type FulfillmentSummary = {
   orderCount: number;
   itemQuantity: number;
@@ -142,6 +143,7 @@ type FulfillmentSummary = {
   unparsedSkuCount: number;
   from: string;
   to: string;
+  statusFilter: FulfillmentStatusFilter;
   statuses: string[];
 };
 
@@ -306,6 +308,8 @@ export default function MarketplacePage() {
   const [orderPayment, setOrderPayment] = useState('');
   const [orderStatusOptions, setOrderStatusOptions] = useState<OrderStatusOption[]>([]);
   const [fulfillmentDate, setFulfillmentDate] = useState(() => localDateString(new Date()));
+  const [fulfillmentStatus, setFulfillmentStatus] =
+    useState<FulfillmentStatusFilter>('all');
   const [fulfillmentSummary, setFulfillmentSummary] = useState<FulfillmentSummary | null>(null);
   const [fulfillmentLoading, setFulfillmentLoading] = useState(false);
   const [fulfillmentError, setFulfillmentError] = useState<string | null>(null);
@@ -415,6 +419,7 @@ export default function MarketplacePage() {
       platform: selectedPlatform,
       from: selectedDate.toISOString(),
       to: endDate.toISOString(),
+      statusFilter: fulfillmentStatus,
     });
 
     setFulfillmentLoading(true);
@@ -433,7 +438,7 @@ export default function MarketplacePage() {
     } finally {
       setFulfillmentLoading(false);
     }
-  }, [fulfillmentDate, isSuperAdmin, selectedPlatform]);
+  }, [fulfillmentDate, fulfillmentStatus, isSuperAdmin, selectedPlatform]);
 
   const refreshMarketplaceData = useCallback(async () => {
     await Promise.all([
@@ -946,6 +951,12 @@ export default function MarketplacePage() {
         month: 'long',
         year: 'numeric',
       });
+  const fulfillmentStatusLabel =
+    fulfillmentStatus === 'ready_to_ship'
+      ? 'Siap Dikirim'
+      : fulfillmentStatus === 'awaiting_collection'
+        ? 'Menunggu Kurir'
+        : 'Siap Dikirim + Menunggu Kurir';
 
   return (
     <div className="marketplace-page">
@@ -1350,6 +1361,20 @@ export default function MarketplacePage() {
                   onChange={(event) => setFulfillmentDate(event.target.value)}
                 />
               </label>
+              <label className="marketplace-order-filter">
+                <span>Status pesanan</span>
+                <select
+                  className="form-input"
+                  value={fulfillmentStatus}
+                  onChange={(event) =>
+                    setFulfillmentStatus(event.target.value as FulfillmentStatusFilter)
+                  }
+                >
+                  <option value="all">Semua status pengiriman</option>
+                  <option value="ready_to_ship">Siap Dikirim</option>
+                  <option value="awaiting_collection">Menunggu Kurir</option>
+                </select>
+              </label>
               <button
                 type="button"
                 className="btn btn-secondary btn-sm marketplace-fulfillment-refresh"
@@ -1385,7 +1410,7 @@ export default function MarketplacePage() {
                 <div className="marketplace-fulfillment-metric is-primary">
                   <span>Pesanan dihitung</span>
                   <strong>{formatQuantity(fulfillmentSummary.orderCount)}</strong>
-                  <small>Siap dikirim + menunggu kurir</small>
+                  <small>{fulfillmentStatusLabel}</small>
                 </div>
                 <div className="marketplace-fulfillment-metric">
                   <span>Total paket / item</span>
@@ -1490,7 +1515,7 @@ export default function MarketplacePage() {
           ) : (
             <EmptyState
               title="Tidak ada pesanan untuk dihitung"
-              copy={`Belum ada pesanan ${platformLabel(selectedPlatform)} berstatus Siap Dikirim atau Menunggu Kurir pada ${fulfillmentDateLabel}.`}
+              copy={`Belum ada pesanan ${platformLabel(selectedPlatform)} berstatus ${fulfillmentStatusLabel} pada ${fulfillmentDateLabel}.`}
             />
           )}
         </div>
