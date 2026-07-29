@@ -39,7 +39,8 @@ export function formatCompactCurrency(amount: number): string {
   return formatCurrency(amount);
 }
 
-export function formatDate(date: string | Date): string {
+export function formatDate(date: string | Date | null | undefined): string {
+  if (!date) return '';
   return format(new Date(date), 'd MMM yyyy', { locale: id });
 }
 

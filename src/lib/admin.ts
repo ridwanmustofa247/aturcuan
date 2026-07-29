@@ -26,28 +26,69 @@ export async function ensureSuperAdminFlag(userId: string, email: string) {
 export async function requireSuperAdmin() {
   const session = await getServerSession(authOptions);
   if (!session?.user) {
-    return { error: 'Unauthorized', status: 401 as const, session: null, userId: null };
+    return {
+      error: 'Unauthorized',
+      status: 401 as const,
+      session: null,
+      userId: null,
+      email: null,
+      actor: null,
+    };
   }
 
   const userId = (session.user as { id?: string }).id;
   const email = session.user.email;
 
   if (!userId && !email) {
-    return { error: 'Unauthorized', status: 401 as const, session: null, userId: null };
+    return {
+      error: 'Unauthorized',
+      status: 401 as const,
+      session: null,
+      userId: null,
+      email: null,
+      actor: null,
+    };
   }
 
   const dbUser = await prisma.user.findFirst({
     where: userId ? { id: userId } : { email: email || undefined },
-    select: { id: true, isSuperAdmin: true, twoFactorEnabled: true, twoFactorVerifiedAt: true },
+    select: {
+      id: true,
+      email: true,
+      isSuperAdmin: true,
+      twoFactorEnabled: true,
+      twoFactorVerifiedAt: true,
+    },
   });
 
   if (!dbUser?.isSuperAdmin) {
-    return { error: 'Forbidden', status: 403 as const, session: null, userId: null };
+    return {
+      error: 'Forbidden',
+      status: 403 as const,
+      session: null,
+      userId: null,
+      email: null,
+      actor: null,
+    };
   }
 
   if (dbUser.twoFactorEnabled && !dbUser.twoFactorVerifiedAt) {
-    return { error: 'Forbidden', status: 403 as const, session: null, userId: null };
+    return {
+      error: 'Forbidden',
+      status: 403 as const,
+      session: null,
+      userId: null,
+      email: null,
+      actor: null,
+    };
   }
 
-  return { error: null, status: 200 as const, session, userId: dbUser.id };
+  return {
+    error: null,
+    status: 200 as const,
+    session,
+    userId: dbUser.id,
+    email: dbUser.email,
+    actor: { userId: dbUser.id, email: dbUser.email },
+  };
 }

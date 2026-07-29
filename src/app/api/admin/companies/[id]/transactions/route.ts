@@ -35,7 +35,7 @@ export async function GET(
     const pageSize = Math.min(100, Math.max(10, parseInt(searchParams.get('pageSize') || '50', 10) || 50));
     const skip = (page - 1) * pageSize;
 
-    let whereClause: Record<string, unknown> = { companyId };
+    const whereClause: Record<string, unknown> = { companyId };
 
     if (type === 'INCOME' || type === 'EXPENSE') {
       whereClause.type = type;

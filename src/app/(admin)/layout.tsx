@@ -4,7 +4,18 @@ import { useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { usePathname, useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { CreditCard, LayoutDashboard, Users, X } from 'lucide-react';
+import {
+  BarChart3,
+  Building2,
+  ClipboardList,
+  CreditCard,
+  Gauge,
+  LayoutDashboard,
+  Store,
+  Tags,
+  Users,
+  X,
+} from 'lucide-react';
 import BrandLogo from '@/components/BrandLogo';
 import UserAccountMenu from '@/components/UserAccountMenu';
 import MobileDashboardHeader from '@/components/MobileDashboardHeader';
@@ -19,8 +30,14 @@ function AdminSidebar({
   const pathname = usePathname();
 
   const navItems = [
-    { name: 'Kelola User', path: '/admin', icon: Users, exact: true },
+    { name: 'Ringkasan', path: '/admin', icon: Gauge, exact: true },
+    { name: 'Kelola User', path: '/admin/users', icon: Users, exact: false },
+    { name: 'Perusahaan', path: '/admin/companies', icon: Building2, exact: false },
     { name: 'Kelola Langganan', path: '/admin/subscriptions', icon: CreditCard, exact: false },
+    { name: 'Plan & Harga', path: '/admin/plans', icon: Tags, exact: false },
+    { name: 'Marketplace', path: '/admin/marketplace', icon: Store, exact: false },
+    { name: 'Analitik', path: '/admin/analytics', icon: BarChart3, exact: false },
+    { name: 'Audit Log', path: '/admin/audit-logs', icon: ClipboardList, exact: false },
     { name: 'Kembali ke App', path: '/dashboard', icon: LayoutDashboard, exact: true },
   ];
 
@@ -82,6 +99,20 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const router = useRouter();
   const pathname = usePathname();
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const adminUser = session?.user as
+    | {
+        name?: string | null;
+        email?: string | null;
+        image?: string | null;
+        isSuperAdmin?: boolean;
+        twoFactorEnabled?: boolean;
+        twoFactorVerified?: boolean;
+      }
+    | undefined;
+  const isSuperAdmin = Boolean(adminUser?.isSuperAdmin);
+  const needsTwoFactor = Boolean(
+    adminUser?.twoFactorEnabled && adminUser.twoFactorVerified === false
+  );
 
   useEffect(() => {
     if (status === 'unauthenticated') {
@@ -89,17 +120,15 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       return;
     }
     if (status === 'authenticated' && session?.user) {
-      const twoFactorEnabled = Boolean((session.user as any).twoFactorEnabled);
-      const twoFactorVerified = (session.user as any).twoFactorVerified;
-      if (twoFactorEnabled && twoFactorVerified === false) {
+      if (needsTwoFactor) {
         router.replace('/verify-2fa');
         return;
       }
     }
-    if (status === 'authenticated' && !(session?.user as any)?.isSuperAdmin) {
+    if (status === 'authenticated' && !isSuperAdmin) {
       router.replace('/dashboard');
     }
-  }, [status, session, router]);
+  }, [isSuperAdmin, needsTwoFactor, router, session?.user, status]);
 
   if (status === 'loading') {
     return (
@@ -112,13 +141,12 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   if (
     status === 'authenticated' &&
     session?.user &&
-    Boolean((session.user as any).twoFactorEnabled) &&
-    (session.user as any).twoFactorVerified === false
+    needsTwoFactor
   ) {
     return null;
   }
 
-  if (status === 'unauthenticated' || !(session?.user as any)?.isSuperAdmin) {
+  if (status === 'unauthenticated' || !isSuperAdmin) {
     return null;
   }
 

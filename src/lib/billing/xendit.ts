@@ -1,5 +1,4 @@
 import type { BillingInterval, SubscriptionPlan } from '@/lib/subscription/types';
-import { planPriceIdr } from '@/lib/subscription/types';
 import { timingSafeEqualString } from '@/lib/security-tokens';
 
 const PAYMENT_SESSION_PATH = '/sessions';
@@ -65,6 +64,8 @@ export type XenditCheckoutInput = {
   plan: Exclude<SubscriptionPlan, 'FREE'>;
   interval: BillingInterval;
   companyId: string;
+  amount: number;
+  priceVersionId: string;
 };
 
 export type XenditPaymentSession = {
@@ -84,7 +85,7 @@ export async function createXenditPaymentSession(input: XenditCheckoutInput) {
     throw new Error('Xendit belum dikonfigurasi lengkap');
   }
 
-  const amount = planPriceIdr(input.plan, input.interval);
+  const amount = input.amount;
   const periodLabel = input.interval === 'yearly' ? 'Tahunan' : 'Bulanan';
   const callbackParams = new URLSearchParams({
     paid: '1',
@@ -123,6 +124,7 @@ export async function createXenditPaymentSession(input: XenditCheckoutInput) {
       orderId: input.orderId,
       plan: input.plan,
       interval: input.interval,
+      priceVersionId: input.priceVersionId,
     },
   };
 

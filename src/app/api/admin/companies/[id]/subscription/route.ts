@@ -8,6 +8,7 @@ import {
   entitlementSeedFromSubscription,
   syncOwnerEntitlementToOwnedWorkspaces,
 } from '@/lib/subscription/service';
+import { writeAdminAuditLog } from '@/lib/admin-audit';
 
 const VALID_PLANS = ['FREE', 'BASIC', 'PRO', 'BUSINESS'] as const;
 const VALID_STATUSES: SubscriptionStatus[] = [
@@ -128,27 +129,58 @@ export async function PUT(
         ? existing.provider
         : 'manual';
 
-    const subscription = await prisma.subscription.upsert({
-      where: { companyId },
-      create: {
+    const subscription = await prisma.$transaction(async (tx) => {
+      const updated = await tx.subscription.upsert({
+        where: { companyId },
+        create: {
+          companyId,
+          plan,
+          status,
+          currentPeriodEnd,
+          trialEndsAt,
+          trialUsedAt: status === 'TRIALING' ? (trialUsedAt ?? new Date()) : null,
+          provider,
+          providerSubId: null,
+        },
+        update: {
+          plan,
+          status,
+          currentPeriodEnd,
+          trialEndsAt,
+          ...(trialUsedAt !== undefined ? { trialUsedAt } : {}),
+          provider,
+          ...(clearProvider ? { providerSubId: null } : {}),
+        },
+      });
+      await writeAdminAuditLog(tx, auth.actor!, {
+        action: 'SUBSCRIPTION_UPDATED',
+        targetType: 'SUBSCRIPTION',
+        targetId: updated.id,
         companyId,
-        plan,
-        status,
-        currentPeriodEnd,
-        trialEndsAt,
-        trialUsedAt: status === 'TRIALING' ? (trialUsedAt ?? new Date()) : null,
-        provider,
-        providerSubId: null,
-      },
-      update: {
-        plan,
-        status,
-        currentPeriodEnd,
-        trialEndsAt,
-        ...(trialUsedAt !== undefined ? { trialUsedAt } : {}),
-        provider,
-        ...(clearProvider ? { providerSubId: null } : {}),
-      },
+        summary: `Memperbarui langganan ${company.name}`,
+        changes: {
+          before: existing
+            ? {
+                plan: existing.plan,
+                status: existing.status,
+                currentPeriodEnd: existing.currentPeriodEnd,
+                trialEndsAt: existing.trialEndsAt,
+                trialUsedAt: existing.trialUsedAt,
+                provider: existing.provider,
+              }
+            : null,
+          after: {
+            plan,
+            status,
+            currentPeriodEnd,
+            trialEndsAt,
+            trialUsedAt: updated.trialUsedAt,
+            provider,
+          },
+          syncOwned,
+        },
+      });
+      return updated;
     });
 
     if (syncOwned && (plan === 'BASIC' || plan === 'BUSINESS' || plan === 'PRO' || plan === 'FREE')) {

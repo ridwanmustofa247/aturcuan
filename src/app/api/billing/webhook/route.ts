@@ -2,15 +2,13 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import {
   nextBillingPeriodEnd,
-  parseIntervalFromOrderId,
-  parseOrderMetadata,
 } from '@/lib/billing/common';
 import {
   isCompletedXenditWebhook,
   verifyXenditWebhookToken,
   type XenditPaymentSessionWebhook,
 } from '@/lib/billing/xendit';
-import { PAID_PLANS, planPriceIdr } from '@/lib/subscription/types';
+import { PAID_PLANS } from '@/lib/subscription/types';
 import { activatePaidSubscription } from '@/lib/subscription/service';
 
 export async function GET() {
@@ -37,12 +35,7 @@ export async function POST(req: Request) {
     }
 
     const orderId = body.data?.reference_id || '';
-    const meta = parseOrderMetadata(orderId);
-    const companyId = meta.companyId;
-    const plan = meta.plan;
-    const interval = meta.plan ? meta.interval : parseIntervalFromOrderId(orderId);
-
-    if (!companyId || !plan || !PAID_PLANS.includes(plan)) {
+    if (!orderId) {
       return NextResponse.json({
         ok: true,
         acknowledged: true,
@@ -52,9 +45,37 @@ export async function POST(req: Request) {
     if (!isCompletedXenditWebhook(body)) {
       return NextResponse.json({ ok: true, skipped: true, event: body.event, status: body.data?.status });
     }
+
+    const snapshot = await prisma.billingCheckoutSession.findUnique({ where: { orderId } });
+    if (!snapshot) {
+      return NextResponse.json({ error: 'Checkout snapshot not found' }, { status: 400 });
+    }
+    const companyId = snapshot.companyId;
+    const plan = snapshot.plan as (typeof PAID_PLANS)[number];
+    const interval = snapshot.interval === 'yearly' ? 'yearly' : 'monthly';
+    if (!PAID_PLANS.includes(plan) || !['monthly', 'yearly'].includes(snapshot.interval)) {
+      return NextResponse.json({ error: 'Invalid checkout snapshot' }, { status: 400 });
+    }
+    if (snapshot.status === 'PAID') {
+      return NextResponse.json({ ok: true, duplicate: true });
+    }
+    if (snapshot.expiresAt < new Date()) {
+      await prisma.billingCheckoutSession.update({
+        where: { orderId },
+        data: { status: 'EXPIRED' },
+      });
+      return NextResponse.json({ error: 'Checkout snapshot expired' }, { status: 410 });
+    }
     if (
-      body.data?.amount !== planPriceIdr(plan as (typeof PAID_PLANS)[number], interval) ||
-      body.data?.currency !== 'IDR'
+      snapshot.paymentSessionId &&
+      body.data?.payment_session_id &&
+      snapshot.paymentSessionId !== body.data.payment_session_id
+    ) {
+      return NextResponse.json({ error: 'Payment session mismatch' }, { status: 400 });
+    }
+    if (
+      body.data?.amount !== snapshot.amount ||
+      body.data?.currency !== snapshot.currency
     ) {
       console.warn('[billing/webhook] Xendit amount mismatch', {
         referenceId: orderId,
@@ -76,9 +97,17 @@ export async function POST(req: Request) {
 
     await activatePaidSubscription({
       companyId,
-      plan: plan as (typeof PAID_PLANS)[number],
+      plan,
       orderId,
       periodEnd: nextBillingPeriodEnd(new Date(), interval),
+    });
+    await prisma.billingCheckoutSession.update({
+      where: { orderId },
+      data: {
+        status: 'PAID',
+        paidAt: new Date(),
+        paymentSessionId: body.data?.payment_session_id || snapshot.paymentSessionId,
+      },
     });
 
     return NextResponse.json({ ok: true });

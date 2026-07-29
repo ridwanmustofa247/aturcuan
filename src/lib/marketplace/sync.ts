@@ -1,4 +1,5 @@
 import 'server-only';
+import { randomUUID } from 'node:crypto';
 import { Prisma, type MarketplaceConnection } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { calculateProfit } from '@/lib/marketplace/analytics/calculations';
@@ -773,6 +774,19 @@ export async function syncMarketplaceConnection(input: {
   });
   if (!connection) throw new Error('Koneksi marketplace aktif tidak ditemukan');
 
+  const lockId = randomUUID();
+  const staleLockBefore = new Date(Date.now() - 10 * 60 * 1000);
+  const acquired = await prisma.marketplaceConnection.updateMany({
+    where: {
+      id: connection.id,
+      OR: [{ syncLockedAt: null }, { syncLockedAt: { lt: staleLockBefore } }],
+    },
+    data: { syncLockedAt: new Date(), syncLockId: lockId },
+  });
+  if (acquired.count !== 1) {
+    throw new Error('Koneksi ini sedang menjalankan sinkronisasi. Tunggu hingga proses selesai.');
+  }
+
   const log = await prisma.marketplaceSyncLog.create({
     data: {
       companyId: input.companyId,
@@ -1014,6 +1028,11 @@ export async function syncMarketplaceConnection(input: {
       }),
     ]);
     throw error;
+  } finally {
+    await prisma.marketplaceConnection.updateMany({
+      where: { id: connection.id, syncLockId: lockId },
+      data: { syncLockedAt: null, syncLockId: null },
+    });
   }
 }
 

@@ -178,11 +178,27 @@ Gate: `requireSuperAdmin()` di `src/lib/admin.ts`.
 
 | Method | Path | Keterangan |
 |--------|------|------------|
+| GET | `/api/admin/overview?period=7\|30\|90` | KPI, tren, distribusi paket, dan perhatian |
 | GET | `/api/admin/users` | Daftar user |
-| … | `/api/admin/users/[id]` | Detail / hapus / action |
-| GET | `/api/admin/companies` | Daftar company |
-| … | `/api/admin/companies/[id]/subscription` | Patch plan manual |
-| … | `/api/admin/companies/[id]/…` | Preview dashboard user, dsb. |
+| PUT/DELETE | `/api/admin/users/[id]` | Perbarui atau hapus user |
+| GET | `/api/admin/users/[id]/security` | Verifikasi email, 2FA, login, dan perangkat |
+| POST | `/api/admin/users/[id]/resend-verification` | Kirim ulang verifikasi dengan rate limit |
+| POST | `/api/admin/users/[id]/force-logout` | Cabut sesi web/mobile; alasan dan konfirmasi wajib |
+| GET | `/api/admin/companies` | Daftar company berfilter dan berhalaman |
+| GET | `/api/admin/companies/[id]` | Detail company, owner, aktivitas, dan marketplace |
+| PUT | `/api/admin/companies/[id]/subscription` | Perbarui plan manual |
+| GET | `/api/admin/plans` | Harga aktif, terjadwal, dan histori |
+| POST | `/api/admin/plans/[plan]/prices` | Buat versi harga langsung/terjadwal |
+| DELETE | `/api/admin/plans/[plan]/prices/[id]` | Batalkan harga yang belum aktif |
+| GET | `/api/admin/audit-logs` | Audit Log berfilter dan berhalaman |
+| GET | `/api/admin/marketplace` | Kesehatan koneksi dan histori sinkronisasi |
+| POST | `/api/admin/marketplace/[connectionId]/retry` | Retry resource gagal untuk 7 hari terakhir |
+| GET | `/api/admin/analytics` | Pertumbuhan, paket, trial, batal/expired |
+| GET/POST | `/api/admin/cron/cleanup-audit-logs` | Hapus Audit Log >365 hari; header `x-cron-secret` |
+
+Mutation admin sensitif menulis `AdminAuditLog` yang disanitasi dalam transaksi database
+yang sama. Harga web dipilih dari `PlanPriceVersion`; checkout Xendit divalidasi terhadap
+snapshot `BillingCheckoutSession`, bukan terhadap harga terbaru.
 
 ---
 

@@ -2,9 +2,9 @@ import { NextResponse } from 'next/server';
 import { getSubscriptionUsage } from '@/lib/subscription/enforce';
 import { PLAN_LIMITS, PLAN_LABELS } from '@/lib/subscription/plans';
 import { getTrialDaysRemaining, canStartTrial } from '@/lib/subscription/trial';
-import { PLAN_PRICES_IDR, PLAN_PRICES_YEARLY_IDR } from '@/lib/subscription/types';
 import { isXenditConfigured } from '@/lib/billing/xendit';
 import { requireCompanyAccess } from '@/lib/api-auth';
+import { getActivePlanPrices } from '@/lib/plan-pricing';
 
 export async function GET() {
   try {
@@ -16,6 +16,17 @@ export async function GET() {
       await getSubscriptionUsage(companyId);
     const limits = PLAN_LIMITS[effectivePlan];
     const trialDaysRemaining = getTrialDaysRemaining(subscription);
+    const activePrices = await getActivePlanPrices();
+    const prices = {
+      BASIC: activePrices.BASIC.monthlyAmount,
+      PRO: activePrices.PRO.monthlyAmount,
+      BUSINESS: activePrices.BUSINESS.monthlyAmount,
+    };
+    const pricesYearly = {
+      BASIC: activePrices.BASIC.yearlyAmount,
+      PRO: activePrices.PRO.yearlyAmount,
+      BUSINESS: activePrices.BUSINESS.yearlyAmount,
+    };
 
     return NextResponse.json({
       subscription,
@@ -23,8 +34,8 @@ export async function GET() {
       planLabel: PLAN_LABELS[effectivePlan],
       usage,
       limits,
-      prices: PLAN_PRICES_IDR,
-      pricesYearly: PLAN_PRICES_YEARLY_IDR,
+      prices,
+      pricesYearly,
       trialDaysRemaining,
       canStartTrial: canStartTrial(subscription),
       xenditConfigured: isXenditConfigured(),

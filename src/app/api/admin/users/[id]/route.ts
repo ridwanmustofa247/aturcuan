@@ -1,9 +1,9 @@
 import { NextResponse } from 'next/server';
-// @ts-ignore
 import bcrypt from 'bcryptjs';
 import { prisma } from '@/lib/prisma';
 import { requireSuperAdmin } from '@/lib/admin';
 import { getPasswordPolicyError } from '@/lib/password-policy';
+import { writeAdminAuditLog } from '@/lib/admin-audit';
 
 function serializeUser(user: {
   id: string;
@@ -111,10 +111,28 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
       data.password = await bcrypt.hash(password, 10);
     }
 
-    const user = await prisma.user.update({
-      where: { id },
-      data,
-      include: userInclude,
+    const user = await prisma.$transaction(async (tx) => {
+      const updated = await tx.user.update({
+        where: { id },
+        data,
+        include: userInclude,
+      });
+      await writeAdminAuditLog(tx, auth.actor!, {
+        action: 'USER_UPDATED',
+        targetType: 'USER',
+        targetId: id,
+        summary: `Memperbarui user ${updated.email}`,
+        changes: {
+          before: {
+            name: existing.name,
+            email: existing.email,
+            isSuperAdmin: existing.isSuperAdmin,
+          },
+          after: { name, email, isSuperAdmin },
+          passwordChanged: Boolean(password),
+        },
+      });
+      return updated;
     });
 
     return NextResponse.json(serializeUser(user));
@@ -152,7 +170,20 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
       }
     }
 
-    await prisma.user.delete({ where: { id } });
+    await prisma.$transaction(async (tx) => {
+      await tx.user.delete({ where: { id } });
+      await writeAdminAuditLog(tx, auth.actor!, {
+        action: 'USER_DELETED',
+        targetType: 'USER',
+        targetId: id,
+        summary: `Menghapus user ${existing.email}`,
+        changes: {
+          name: existing.name,
+          email: existing.email,
+          isSuperAdmin: existing.isSuperAdmin,
+        },
+      });
+    });
 
     return NextResponse.json({ message: 'User berhasil dihapus' });
   } catch (error) {

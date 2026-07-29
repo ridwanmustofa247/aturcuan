@@ -10,6 +10,7 @@ import {
 } from './email-layout';
 import { prisma } from './prisma';
 import { hashAtRest, secretsMatch } from './security-tokens';
+import type { Prisma } from '@prisma/client';
 
 const VERIFICATION_EXPIRY_HOURS = 24;
 
@@ -161,11 +162,14 @@ export async function sendVerificationEmail(email: string, name: string, token: 
   return { sent: true };
 }
 
-export async function assignEmailVerificationToken(userId: string) {
+export async function assignEmailVerificationToken(
+  userId: string,
+  client: Pick<Prisma.TransactionClient, 'user'> = prisma
+) {
   const token = generateVerificationToken();
   const emailVerifyExpires = addHours(new Date(), VERIFICATION_EXPIRY_HOURS);
 
-  await prisma.user.update({
+  await client.user.update({
     where: { id: userId },
     data: {
       emailVerifyToken: hashAtRest(token),

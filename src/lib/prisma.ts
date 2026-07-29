@@ -2,7 +2,7 @@ import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 
 /** Bump when adding models so HMR drops a stale PrismaClient. */
-const PRISMA_SCHEMA_VERSION = 14;
+const PRISMA_SCHEMA_VERSION = 16;
 
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
@@ -14,7 +14,16 @@ function createPrismaClient() {
   if (!connectionString) {
     throw new Error('DATABASE_URL is not set');
   }
-  const adapter = new PrismaPg({ connectionString });
+  const configuredPoolMax = Number(process.env.DATABASE_POOL_MAX || 3);
+  const adapter = new PrismaPg({
+    connectionString,
+    max:
+      Number.isInteger(configuredPoolMax) && configuredPoolMax > 0
+        ? Math.min(configuredPoolMax, 10)
+        : 3,
+    idleTimeoutMillis: 10_000,
+    connectionTimeoutMillis: 10_000,
+  });
   return new PrismaClient({ adapter });
 }
 
@@ -32,16 +41,33 @@ function getPrismaClient() {
         | { marketplaceConnection?: { findMany?: unknown } }
         | undefined
     )?.marketplaceConnection?.findMany === 'function';
+  const hasAdminRoadmap =
+    typeof (
+      cached as
+        | { adminAuditLog?: { findMany?: unknown }; planPriceVersion?: { findMany?: unknown } }
+        | undefined
+    )?.adminAuditLog?.findMany === 'function' &&
+    typeof (
+      cached as
+        | { planPriceVersion?: { findMany?: unknown } }
+        | undefined
+    )?.planPriceVersion?.findMany === 'function';
 
   if (
     cached &&
     globalForPrisma.prismaSchemaVersion === PRISMA_SCHEMA_VERSION &&
     hasWhatsAppAudit &&
-    hasMarketplace
+    hasMarketplace &&
+    hasAdminRoadmap
   ) {
     return cached;
   }
 
+  if (cached) {
+    // HMR can retain an older client after the schema changes. Release its pool
+    // before replacing it so Supabase session-mode connections do not accumulate.
+    void cached.$disconnect().catch(() => undefined);
+  }
   const client = createPrismaClient();
   // Always reuse one client (dev + prod). With the Proxy below, skipping the
   // cache in production recreated a pool on every prisma.* access — very slow on remote Postgres.

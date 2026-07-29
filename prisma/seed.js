@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-require-imports */
 const { PrismaClient } = require('@prisma/client');
 const { PrismaPg } = require('@prisma/adapter-pg');
 const bcrypt = require('bcryptjs');
@@ -45,6 +46,30 @@ async function main() {
       password: hashedPassword,
       name: 'Demo User',
     },
+  });
+
+  await prisma.planPriceVersion.createMany({
+    data: [
+      {
+        plan: 'BASIC',
+        monthlyAmount: 29000,
+        yearlyAmount: 290000,
+        effectiveFrom: new Date('2026-01-01T00:00:00.000Z'),
+      },
+      {
+        plan: 'PRO',
+        monthlyAmount: 79000,
+        yearlyAmount: 790000,
+        effectiveFrom: new Date('2026-01-01T00:00:00.000Z'),
+      },
+      {
+        plan: 'BUSINESS',
+        monthlyAmount: 199000,
+        yearlyAmount: 1990000,
+        effectiveFrom: new Date('2026-01-01T00:00:00.000Z'),
+      },
+    ],
+    skipDuplicates: true,
   });
 
   const company = await prisma.company.create({

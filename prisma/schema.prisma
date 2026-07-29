@@ -51,17 +51,20 @@ model User {
   mobileAuthSessions      MobileAuthSession[]
   authIdentities          AuthIdentity[]
   billingEntitlements     BillingEntitlement[]
+  adminAuditLogs          AdminAuditLog[]         @relation("AdminAuditActor")
+  planPricesCreated       PlanPriceVersion[]      @relation("PlanPriceCreator")
+  planPricesCanceled      PlanPriceVersion[]      @relation("PlanPriceCanceler")
 }
 
 model DeviceSession {
-  id           String    @id @default(cuid())
-  userId       String
-  deviceLabel  String
-  userAgent    String?
-  lastActiveAt DateTime  @default(now())
-  createdAt    DateTime  @default(now())
-  revokedAt    DateTime?
-  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id                String             @id @default(cuid())
+  userId            String
+  deviceLabel       String
+  userAgent         String?
+  lastActiveAt      DateTime           @default(now())
+  createdAt         DateTime           @default(now())
+  revokedAt         DateTime?
+  user              User               @relation(fields: [userId], references: [id], onDelete: Cascade)
   mobileAuthSession MobileAuthSession?
 
   @@index([userId])
@@ -69,18 +72,18 @@ model DeviceSession {
 
 /// Long-lived mobile session. The refresh token is stored only as a SHA-256 digest.
 model MobileAuthSession {
-  id                String        @id @default(cuid())
-  userId            String
-  deviceSessionId   String        @unique
-  deviceId          String
-  refreshTokenHash  String
-  expiresAt         DateTime
-  lastUsedAt        DateTime      @default(now())
-  revokedAt         DateTime?
-  createdAt         DateTime      @default(now())
-  updatedAt         DateTime      @updatedAt
-  user              User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  deviceSession     DeviceSession @relation(fields: [deviceSessionId], references: [id], onDelete: Cascade)
+  id               String        @id @default(cuid())
+  userId           String
+  deviceSessionId  String        @unique
+  deviceId         String
+  refreshTokenHash String
+  expiresAt        DateTime
+  lastUsedAt       DateTime      @default(now())
+  revokedAt        DateTime?
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  user             User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deviceSession    DeviceSession @relation(fields: [deviceSessionId], references: [id], onDelete: Cascade)
 
   @@unique([userId, deviceId])
   @@index([userId, revokedAt])
@@ -89,14 +92,14 @@ model MobileAuthSession {
 
 /// Stable provider subject mapping. This handles Apple private-relay emails safely.
 model AuthIdentity {
-  id          String   @id @default(cuid())
-  userId      String
-  provider    String   // GOOGLE | APPLE
-  subject     String
-  email       String?
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id        String   @id @default(cuid())
+  userId    String
+  provider  String // GOOGLE | APPLE
+  subject   String
+  email     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([provider, subject])
   @@index([userId, provider])
@@ -119,24 +122,24 @@ model ApiIdempotencyKey {
 
 /// Purchase facts from web and native storefronts; Subscription remains the effective workspace snapshot.
 model BillingEntitlement {
-  id                    String   @id @default(cuid())
+  id                    String    @id @default(cuid())
   ownerUserId           String
   companyId             String
-  source                String   // XENDIT | APPLE_APP_STORE | GOOGLE_PLAY | TRIAL | MANUAL
-  externalId            String   @unique
+  source                String // XENDIT | APPLE_APP_STORE | GOOGLE_PLAY | TRIAL | MANUAL
+  externalId            String    @unique
   originalTransactionId String?
   productId             String?
   plan                  String
   status                String
-  startsAt              DateTime @default(now())
+  startsAt              DateTime  @default(now())
   expiresAt             DateTime?
-  autoRenews            Boolean  @default(false)
+  autoRenews            Boolean   @default(false)
   environment           String?
   payloadJson           String?
-  createdAt             DateTime @default(now())
-  updatedAt             DateTime @updatedAt
-  owner                 User     @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
-  company               Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+  owner                 User      @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+  company               Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
   @@index([ownerUserId, status, expiresAt])
   @@index([companyId, status, expiresAt])
@@ -145,15 +148,81 @@ model BillingEntitlement {
 
 /// Idempotency ledger for App Store Server Notifications and Google RTDN messages.
 model BillingWebhookEvent {
-  id          String   @id @default(cuid())
+  id          String    @id @default(cuid())
   source      String
   eventId     String
   payloadJson String
-  receivedAt  DateTime @default(now())
+  receivedAt  DateTime  @default(now())
   processedAt DateTime?
 
   @@unique([source, eventId])
   @@index([processedAt])
+}
+
+/// Immutable, sanitized record of sensitive actions performed in the admin panel.
+model AdminAuditLog {
+  id                 String   @id @default(cuid())
+  actorUserId        String?
+  actorEmailSnapshot String
+  action             String
+  targetType         String
+  targetId           String?
+  companyId          String?
+  summary            String
+  changesJson        String?
+  createdAt          DateTime @default(now())
+  expiresAt          DateTime
+  actor              User?    @relation("AdminAuditActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([expiresAt])
+  @@index([actorUserId, createdAt])
+  @@index([action, createdAt])
+  @@index([targetType, targetId])
+  @@index([companyId, createdAt])
+}
+
+/// A price row is immutable after its effective time. Future rows can only be canceled.
+model PlanPriceVersion {
+  id               String                   @id @default(cuid())
+  plan             String
+  monthlyAmount    Int
+  yearlyAmount     Int
+  effectiveFrom    DateTime
+  createdById      String?
+  canceledAt       DateTime?
+  canceledById     String?
+  createdAt        DateTime                 @default(now())
+  createdBy        User?                    @relation("PlanPriceCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  canceledBy       User?                    @relation("PlanPriceCanceler", fields: [canceledById], references: [id], onDelete: SetNull)
+  checkoutSessions BillingCheckoutSession[]
+
+  @@unique([plan, effectiveFrom])
+  @@index([plan, effectiveFrom])
+  @@index([canceledAt])
+}
+
+/// Server-side snapshot used to validate Xendit confirmations and webhooks.
+model BillingCheckoutSession {
+  id               String           @id @default(cuid())
+  orderId          String           @unique
+  paymentSessionId String?          @unique
+  companyId        String
+  plan             String
+  interval         String
+  amount           Int
+  currency         String           @default("IDR")
+  priceVersionId   String
+  status           String           @default("PENDING")
+  expiresAt        DateTime
+  paidAt           DateTime?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+  company          Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  priceVersion     PlanPriceVersion @relation(fields: [priceVersionId], references: [id], onDelete: Restrict)
+
+  @@index([companyId, status, createdAt])
+  @@index([expiresAt, status])
 }
 
 model Company {
@@ -213,6 +282,7 @@ model Company {
   marketplaceSyncLogs       MarketplaceSyncLog[]
   marketplaceOAuthStates    MarketplaceOAuthState[]
   billingEntitlements       BillingEntitlement[]
+  billingCheckoutSessions   BillingCheckoutSession[]
 }
 
 /// Display-only group of kantong (saldo grup = Σ displayBalance anggota). Terpisah dari aturan %.
@@ -556,6 +626,8 @@ model MarketplaceConnection {
   lastFinanceSyncAt     DateTime?
   lastAdsSyncAt         DateTime?
   lastSyncError         String?
+  syncLockedAt          DateTime?
+  syncLockId            String?
   createdAt             DateTime                @default(now())
   updatedAt             DateTime                @updatedAt
   company               Company                 @relation(fields: [companyId], references: [id], onDelete: Cascade)
@@ -570,6 +642,7 @@ model MarketplaceConnection {
   @@unique([companyId, platform, externalShopId])
   @@index([companyId, status])
   @@index([platform, externalShopId])
+  @@index([syncLockedAt])
 }
 
 /// Listing/SKU marketplace and its optional mapping to the internal product catalog.

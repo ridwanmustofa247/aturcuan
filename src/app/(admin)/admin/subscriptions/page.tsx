@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { CreditCard, Edit2, Search } from 'lucide-react';
 import { formatDate } from '@/lib/utils';
 import AdminSubscriptionModal, { type AdminCompanyRow } from '@/components/AdminSubscriptionModal';
@@ -35,31 +35,33 @@ export default function AdminSubscriptionsPage() {
   const [editTarget, setEditTarget] = useState<AdminCompanyRow | null>(null);
 
   useEffect(() => {
-    fetchCompanies();
-  }, []);
-
-  useEffect(() => {
     if (!feedback) return;
     const timer = setTimeout(() => setFeedback(null), 4000);
     return () => clearTimeout(timer);
   }, [feedback]);
 
-  const fetchCompanies = async () => {
+  const fetchCompanies = useCallback(async () => {
     setIsLoading(true);
     try {
-      const res = await fetch('/api/admin/companies');
+      const res = await fetch('/api/admin/companies?pageSize=100');
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         setFeedback({ type: 'error', message: data.error || 'Gagal memuat data' });
         return;
       }
-      setCompanies(await res.json());
+      const data = await res.json();
+      setCompanies(Array.isArray(data) ? data : data.items || []);
     } catch {
       setFeedback({ type: 'error', message: 'Gagal memuat data' });
     } finally {
       setIsLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => void fetchCompanies(), 0);
+    return () => window.clearTimeout(timer);
+  }, [fetchCompanies]);
 
   const filtered = companies.filter((c) => {
     const q = search.trim().toLowerCase();

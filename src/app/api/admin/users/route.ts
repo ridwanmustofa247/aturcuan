@@ -1,11 +1,11 @@
 import { NextResponse } from 'next/server';
-// @ts-ignore
 import bcrypt from 'bcryptjs';
 import { prisma } from '@/lib/prisma';
 import { requireSuperAdmin } from '@/lib/admin';
 import { resolveEffectivePlan } from '@/lib/subscription/trial';
 import { PLAN_LABELS, normalizePlan } from '@/lib/subscription/plans';
 import { getPasswordPolicyError } from '@/lib/password-policy';
+import { writeAdminAuditLog } from '@/lib/admin-audit';
 
 function serializeMembership(member: {
   role: string;
@@ -162,15 +162,25 @@ export async function POST(req: Request) {
 
     const hashedPassword = await bcrypt.hash(password, 10);
 
-    const user = await prisma.user.create({
-      data: {
-        name,
-        email,
-        password: hashedPassword,
-        isSuperAdmin,
-        emailVerified: new Date(),
-      },
-      include: userInclude,
+    const user = await prisma.$transaction(async (tx) => {
+      const created = await tx.user.create({
+        data: {
+          name,
+          email,
+          password: hashedPassword,
+          isSuperAdmin,
+          emailVerified: new Date(),
+        },
+        include: userInclude,
+      });
+      await writeAdminAuditLog(tx, auth.actor!, {
+        action: 'USER_CREATED',
+        targetType: 'USER',
+        targetId: created.id,
+        summary: `Membuat user ${created.email}`,
+        changes: { name, email, isSuperAdmin },
+      });
+      return created;
     });
 
     return NextResponse.json(serializeUser(user), { status: 201 });
