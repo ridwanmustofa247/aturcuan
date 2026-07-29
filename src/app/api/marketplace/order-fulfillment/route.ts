@@ -5,22 +5,11 @@ import { summarizeFulfillmentOrders } from '@/lib/marketplace/order-fulfillment'
 import { parseMarketplacePlatform } from '@/lib/marketplace/providers';
 import { prisma } from '@/lib/prisma';
 
-const EXCLUDED_ACTIVE_STATUSES = ['CANCELLED', 'IN_CANCEL', 'RETURNED', 'TO_RETURN'];
-const TO_SHIP_STATUSES = [
-  'PAID',
+const FULFILLMENT_STATUSES = [
   'AWAITING_SHIPMENT',
   'AWAITING_COLLECTION',
   'READY_TO_SHIP',
-  'PROCESSED',
-  'RETRY_SHIP',
-  'PARTIALLY_SHIPPING',
 ];
-
-type FulfillmentScope = 'active' | 'to_ship' | 'all';
-
-function parseScope(value: string | null): FulfillmentScope {
-  return value === 'to_ship' || value === 'all' ? value : 'active';
-}
 
 export async function GET(request: Request) {
   const authResult = await requireMarketplaceAccess();
@@ -42,7 +31,6 @@ export async function GET(request: Request) {
   const platform = platformValue ? parseMarketplacePlatform(platformValue) : undefined;
   const from = query.get('from') ? new Date(query.get('from')!) : null;
   const to = query.get('to') ? new Date(query.get('to')!) : null;
-  const scope = parseScope(query.get('scope'));
 
   if (
     !from ||
@@ -58,11 +46,7 @@ export async function GET(request: Request) {
     companyId: authResult.auth.companyId,
     ...(platform ? { connection: { platform } } : {}),
     orderedAt: { gte: from, lte: to },
-    ...(scope === 'active'
-      ? { status: { notIn: EXCLUDED_ACTIVE_STATUSES } }
-      : scope === 'to_ship'
-        ? { status: { in: TO_SHIP_STATUSES } }
-        : {}),
+    status: { in: FULFILLMENT_STATUSES },
   };
 
   const orders = await prisma.marketplaceOrder.findMany({
@@ -94,6 +78,6 @@ export async function GET(request: Request) {
     ...summary,
     from: from.toISOString(),
     to: to.toISOString(),
-    scope,
+    statuses: FULFILLMENT_STATUSES,
   });
 }

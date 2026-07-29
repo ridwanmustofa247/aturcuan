@@ -129,7 +129,6 @@ type MarketplaceProduct = {
   connection: { platform: string; shopName: string };
   product: { id: string; name: string; sku: string | null } | null;
 };
-type FulfillmentScope = 'active' | 'to_ship' | 'all';
 type FulfillmentSummary = {
   orderCount: number;
   itemQuantity: number;
@@ -143,7 +142,7 @@ type FulfillmentSummary = {
   unparsedSkuCount: number;
   from: string;
   to: string;
-  scope: FulfillmentScope;
+  statuses: string[];
 };
 
 const EMPTY_TOTALS: Totals = {
@@ -307,7 +306,6 @@ export default function MarketplacePage() {
   const [orderPayment, setOrderPayment] = useState('');
   const [orderStatusOptions, setOrderStatusOptions] = useState<OrderStatusOption[]>([]);
   const [fulfillmentDate, setFulfillmentDate] = useState(() => localDateString(new Date()));
-  const [fulfillmentScope, setFulfillmentScope] = useState<FulfillmentScope>('active');
   const [fulfillmentSummary, setFulfillmentSummary] = useState<FulfillmentSummary | null>(null);
   const [fulfillmentLoading, setFulfillmentLoading] = useState(false);
   const [fulfillmentError, setFulfillmentError] = useState<string | null>(null);
@@ -417,7 +415,6 @@ export default function MarketplacePage() {
       platform: selectedPlatform,
       from: selectedDate.toISOString(),
       to: endDate.toISOString(),
-      scope: fulfillmentScope,
     });
 
     setFulfillmentLoading(true);
@@ -436,7 +433,7 @@ export default function MarketplacePage() {
     } finally {
       setFulfillmentLoading(false);
     }
-  }, [fulfillmentDate, fulfillmentScope, isSuperAdmin, selectedPlatform]);
+  }, [fulfillmentDate, isSuperAdmin, selectedPlatform]);
 
   const refreshMarketplaceData = useCallback(async () => {
     await Promise.all([
@@ -1340,7 +1337,7 @@ export default function MarketplacePage() {
               <span className="marketplace-super-admin-label">Khusus super admin</span>
               <h2>Hitung kebutuhan kiriman</h2>
               <p>
-                Isi SKU paket diurai otomatis, lalu dikalikan jumlah item pada pesanan.
+                Menghitung pesanan berstatus Siap Dikirim dan Menunggu Kurir.
               </p>
             </div>
             <div className="marketplace-fulfillment-toolbar" aria-label="Filter hitung SKU">
@@ -1352,20 +1349,6 @@ export default function MarketplacePage() {
                   value={fulfillmentDate}
                   onChange={(event) => setFulfillmentDate(event.target.value)}
                 />
-              </label>
-              <label className="marketplace-order-filter">
-                <span>Status yang dihitung</span>
-                <select
-                  className="form-input"
-                  value={fulfillmentScope}
-                  onChange={(event) =>
-                    setFulfillmentScope(event.target.value as FulfillmentScope)
-                  }
-                >
-                  <option value="active">Aktif (tanpa batal/retur)</option>
-                  <option value="to_ship">Siap / perlu dikirim</option>
-                  <option value="all">Semua status</option>
-                </select>
               </label>
               <button
                 type="button"
@@ -1402,7 +1385,7 @@ export default function MarketplacePage() {
                 <div className="marketplace-fulfillment-metric is-primary">
                   <span>Pesanan dihitung</span>
                   <strong>{formatQuantity(fulfillmentSummary.orderCount)}</strong>
-                  <small>{fulfillmentDateLabel}</small>
+                  <small>Siap dikirim + menunggu kurir</small>
                 </div>
                 <div className="marketplace-fulfillment-metric">
                   <span>Total paket / item</span>
@@ -1507,7 +1490,7 @@ export default function MarketplacePage() {
           ) : (
             <EmptyState
               title="Tidak ada pesanan untuk dihitung"
-              copy={`Belum ada pesanan ${platformLabel(selectedPlatform)} pada ${fulfillmentDateLabel} dengan status tersebut.`}
+              copy={`Belum ada pesanan ${platformLabel(selectedPlatform)} berstatus Siap Dikirim atau Menunggu Kurir pada ${fulfillmentDateLabel}.`}
             />
           )}
         </div>
