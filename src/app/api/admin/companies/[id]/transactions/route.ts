@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { startOfMonth, endOfMonth, parseISO } from 'date-fns';
-import { requireSuperAdmin } from '@/lib/admin';
+import { requireAdminPermission } from '@/lib/admin';
 import {
   getDebtTransactionIds,
   whereOperatingTransactionStrict,
@@ -12,7 +12,7 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const auth = await requireSuperAdmin();
+    const auth = await requireAdminPermission('companies.read');
     if (auth.error) {
       return NextResponse.json({ error: auth.error }, { status: auth.status });
     }

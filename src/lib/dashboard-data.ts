@@ -16,7 +16,7 @@ import {
 } from '@/lib/dashboard-period';
 import { getCompanyDebtSummaries } from '@/lib/debts';
 import { whereOperatingTransactionStrict, getDebtTransactionIds } from '@/lib/transactions/filters';
-import { canUseFeature } from '@/lib/subscription/plans';
+import { canUseConfiguredFeature } from '@/lib/subscription/plan-entitlements';
 import { getEffectivePlanForCompany } from '@/lib/subscription/service';
 
 async function aggregateByType(
@@ -329,7 +329,7 @@ export async function getCompanyDashboardData(
 
   const transactionCount = await prisma.transaction.count({ where: { companyId } });
   const plan = await getEffectivePlanForCompany(companyId);
-  const canUseDebts = canUseFeature(plan, 'debts');
+  const canUseDebts = await canUseConfiguredFeature(plan, 'debts');
   const debtSummary = canUseDebts
     ? await getCompanyDebtSummaries(companyId)
     : { outstandingUtang: 0, outstandingPiutang: 0, dueSoonCount: 0, openCount: 0 };

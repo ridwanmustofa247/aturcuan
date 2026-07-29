@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { requireSuperAdmin } from '@/lib/admin';
+import { requireAdminPermission } from '@/lib/admin';
 import { prisma } from '@/lib/prisma';
 
 export async function GET(
@@ -7,7 +7,7 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const auth = await requireSuperAdmin();
+    const auth = await requireAdminPermission('users.read');
     if (auth.error) {
       return NextResponse.json({ error: auth.error }, { status: auth.status });
     }

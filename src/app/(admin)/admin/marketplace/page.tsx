@@ -11,6 +11,7 @@ import {
   Store,
 } from 'lucide-react';
 import { formatDate } from '@/lib/utils';
+import { useAdminAccess } from '@/components/AdminAccessProvider';
 
 type SyncLog = {
   id: string;
@@ -48,6 +49,8 @@ type MarketplaceResponse = {
 };
 
 export default function AdminMarketplacePage() {
+  const { hasPermission } = useAdminAccess();
+  const canRetry = hasPermission('marketplace.retry');
   const [data, setData] = useState<MarketplaceResponse | null>(null);
   const [company, setCompany] = useState('');
   const [platform, setPlatform] = useState('');
@@ -156,7 +159,7 @@ export default function AdminMarketplacePage() {
                     {connection.syncLogs.map((log) => (
                       <div key={log.id}>
                         <span><strong>{log.resource} · {log.status}</strong><small>{formatDate(log.startedAt)} · {log.fetched} data</small>{log.errorMessage ? <small className="admin-error-text">{log.errorMessage}</small> : null}</span>
-                        {log.status === 'FAILED' ? <button className="btn btn-secondary btn-sm" disabled={connection.isSyncing || retrying === `${connection.id}:${log.resource}`} onClick={() => retry(connection, log.resource)}><RefreshCw size={14} /> {retrying === `${connection.id}:${log.resource}` ? 'Proses...' : 'Ulangi'}</button> : null}
+                        {log.status === 'FAILED' && canRetry ? <button className="btn btn-secondary btn-sm" disabled={connection.isSyncing || retrying === `${connection.id}:${log.resource}`} onClick={() => retry(connection, log.resource)}><RefreshCw size={14} /> {retrying === `${connection.id}:${log.resource}` ? 'Proses...' : 'Ulangi'}</button> : null}
                       </div>
                     ))}
                   </div>

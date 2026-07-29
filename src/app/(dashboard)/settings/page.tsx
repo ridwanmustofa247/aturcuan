@@ -1528,9 +1528,11 @@ export default function SettingsPage() {
           {memberUsage && !memberUsage.canInvite && (
             <UpgradePrompt
               message={
-                memberUsage.effectivePlan === 'FREE' || memberUsage.effectivePlan === 'BASIC'
-                  ? 'Paket saat ini hanya 1 anggota (owner). Upgrade ke Pro untuk 3 anggota, atau Business untuk anggota tanpa batas.'
-                  : 'Batas 3 anggota paket Pro sudah penuh. Upgrade ke Business untuk anggota tanpa batas.'
+                `Batas ${
+                  memberUsage.maxMembers == null
+                    ? 'anggota'
+                    : `${memberUsage.maxMembers} anggota`
+                } pada plan saat ini sudah penuh. Upgrade ke plan dengan kapasitas lebih besar.`
               }
               upgradePlan={
                 memberUsage.effectivePlan === 'FREE' || memberUsage.effectivePlan === 'BASIC'

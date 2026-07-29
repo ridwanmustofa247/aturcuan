@@ -5,8 +5,7 @@ import Link from 'next/link';
 import { useSession } from 'next-auth/react';
 import { FileText, FileSpreadsheet } from 'lucide-react';
 import { formatCurrency, formatPeriod, getCurrentPeriod } from '@/lib/utils';
-import { canUseFeature } from '@/lib/subscription/plans';
-import type { SubscriptionPlan } from '@/lib/subscription/types';
+import { useSubscriptionCapabilities } from '@/components/SubscriptionCapabilitiesProvider';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, Legend } from 'recharts';
 
 interface ReportData {
@@ -20,9 +19,9 @@ interface ReportData {
 
 export default function ReportsPage() {
   const { data: session } = useSession();
-  const user = session?.user as { effectivePlan?: SubscriptionPlan; companyName?: string | null } | undefined;
-  const effectivePlan = user?.effectivePlan ?? 'FREE';
-  const canExport = canUseFeature(effectivePlan, 'export_reports');
+  const user = session?.user as { companyName?: string | null } | undefined;
+  const { features } = useSubscriptionCapabilities();
+  const canExport = features.export_reports;
   const companyName = user?.companyName;
 
   const [activeTab, setActiveTab] = useState<'income-statement' | 'cash-flow'>('income-statement');

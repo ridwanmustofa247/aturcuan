@@ -20,6 +20,7 @@ import AdminUserWorkspacesModal, {
   type AdminUserMembership,
 } from '@/components/AdminUserWorkspacesModal';
 import AdminCompanyTransactionsModal from '@/components/AdminCompanyTransactionsModal';
+import { useAdminAccess } from '@/components/AdminAccessProvider';
 
 type AdminUser = {
   id: string;
@@ -27,6 +28,8 @@ type AdminUser = {
   email: string;
   avatar: string | null;
   isSuperAdmin: boolean;
+  isAdmin: boolean;
+  adminRole: string | null;
   hasPassword: boolean;
   createdAt: string;
   memberships: AdminUserMembership[];
@@ -37,7 +40,6 @@ type UserForm = {
   name: string;
   email: string;
   password: string;
-  isSuperAdmin: boolean;
 };
 
 const emptyForm: UserForm = {
@@ -45,10 +47,11 @@ const emptyForm: UserForm = {
   name: '',
   email: '',
   password: '',
-  isSuperAdmin: false,
 };
 
 export default function AdminUsersPage() {
+  const { hasPermission } = useAdminAccess();
+  const canManageUsers = hasPermission('users.manage');
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -111,7 +114,6 @@ export default function AdminUsersPage() {
       name: user.name,
       email: user.email,
       password: '',
-      isSuperAdmin: user.isSuperAdmin,
     });
     setModalOpen(true);
   };
@@ -131,7 +133,6 @@ export default function AdminUsersPage() {
       const body: Record<string, unknown> = {
         name: form.name,
         email: form.email,
-        isSuperAdmin: form.isSuperAdmin,
       };
       if (form.password) body.password = form.password;
 
@@ -148,11 +149,7 @@ export default function AdminUsersPage() {
 
       showFeedback(
         'success',
-        isEditing
-          ? form.isSuperAdmin
-            ? 'User berhasil diperbarui. Agar akses admin aktif, user perlu login ulang.'
-            : 'User berhasil diperbarui'
-          : 'User berhasil ditambahkan'
+        isEditing ? 'User berhasil diperbarui' : 'User berhasil ditambahkan'
       );
       closeModal();
       fetchUsers();
@@ -207,10 +204,12 @@ export default function AdminUsersPage() {
             Lihat, tambah, edit, dan hapus user yang terdaftar di AturCuan
           </p>
         </div>
-        <button type="button" className="btn btn-primary" onClick={openCreateModal}>
-          <Plus size={18} />
-          Tambah User
-        </button>
+        {canManageUsers ? (
+          <button type="button" className="btn btn-primary" onClick={openCreateModal}>
+            <Plus size={18} />
+            Tambah User
+          </button>
+        ) : null}
       </div>
 
       {feedback && (
@@ -351,7 +350,7 @@ export default function AdminUsersPage() {
                       </span>
                     </td>
                     <td>
-                      {user.isSuperAdmin ? (
+                      {user.isAdmin ? (
                         <span className="badge badge-amber">
                           <Shield size={12} style={{ marginRight: 4 }} />
                           Admin
@@ -381,22 +380,27 @@ export default function AdminUsersPage() {
                         >
                           <ShieldCheck size={16} />
                         </Link>
-                        <button
-                          type="button"
-                          className="btn btn-ghost btn-sm"
-                          title="Edit"
-                          onClick={() => openEditModal(user)}
-                        >
-                          <Edit2 size={16} />
-                        </button>
-                        <button
-                          type="button"
+                        {canManageUsers ? (
+                          <>
+                            <button
+                              type="button"
+                              className="btn btn-ghost btn-sm"
+                              title="Edit"
+                              onClick={() => openEditModal(user)}
+                            >
+                              <Edit2 size={16} />
+                            </button>
+                            <button
+                              type="button"
                           className="btn btn-ghost btn-sm"
                           title="Hapus"
+                          disabled={user.isAdmin}
                           onClick={() => setDeleteTarget(user)}
-                        >
-                          <Trash2 size={16} />
-                        </button>
+                            >
+                              <Trash2 size={16} />
+                            </button>
+                          </>
+                        ) : null}
                       </div>
                     </td>
                   </tr>
@@ -459,32 +463,9 @@ export default function AdminUsersPage() {
                     placeholder={isEditing ? 'Biarkan kosong jika tidak diubah' : 'Minimal 6 karakter'}
                   />
                 </div>
-                <label
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 10,
-                    cursor: 'pointer',
-                    color: 'var(--text-secondary)',
-                  }}
-                >
-                  <input
-                    type="checkbox"
-                    checked={form.isSuperAdmin}
-                    onChange={(e) =>
-                      setForm((prev) => ({ ...prev, isSuperAdmin: e.target.checked }))
-                    }
-                  />
-                  <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                    <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <Shield size={16} />
-                      Jadikan admin website
-                    </span>
-                    <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                      User perlu login ulang agar panel admin muncul.
-                    </span>
-                  </span>
-                </label>
+                <div className="admin-inline-note">
+                  Akses karyawan ke panel diatur terpisah melalui menu Tim Admin.
+                </div>
               </div>
               <div className="modal-footer">
                 <button type="button" className="btn btn-secondary" onClick={closeModal}>

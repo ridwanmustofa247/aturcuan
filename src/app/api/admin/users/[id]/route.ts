@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import { prisma } from '@/lib/prisma';
-import { requireSuperAdmin } from '@/lib/admin';
+import { requireAdminPermission } from '@/lib/admin';
 import { getPasswordPolicyError } from '@/lib/password-policy';
 import { writeAdminAuditLog } from '@/lib/admin-audit';
 
@@ -11,6 +11,8 @@ function serializeUser(user: {
   email: string;
   avatar: string | null;
   isSuperAdmin: boolean;
+  adminRole: string | null;
+  adminAccessEnabled: boolean;
   password: string | null;
   createdAt: Date;
   members: Array<{
@@ -24,6 +26,10 @@ function serializeUser(user: {
     email: user.email,
     avatar: user.avatar,
     isSuperAdmin: user.isSuperAdmin,
+    isAdmin: Boolean(
+      user.isSuperAdmin || (user.adminRole && user.adminAccessEnabled)
+    ),
+    adminRole: user.adminRole,
     hasPassword: Boolean(user.password),
     createdAt: user.createdAt,
     memberships: user.members.map((member) => ({
@@ -47,7 +53,7 @@ const userInclude = {
 
 export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const auth = await requireSuperAdmin();
+    const auth = await requireAdminPermission('users.manage');
     if (auth.error) {
       return NextResponse.json({ error: auth.error }, { status: auth.status });
     }
@@ -57,7 +63,6 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     const name = typeof body.name === 'string' ? body.name.trim() : '';
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
     const password = typeof body.password === 'string' ? body.password : '';
-    const isSuperAdmin = Boolean(body.isSuperAdmin);
 
     if (!name || name.length < 2) {
       return NextResponse.json({ error: 'Nama minimal 2 karakter' }, { status: 400 });
@@ -79,29 +84,11 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
       return NextResponse.json({ error: 'Email sudah digunakan user lain' }, { status: 400 });
     }
 
-    if (existing.isSuperAdmin && !isSuperAdmin && existing.id === auth.userId) {
-      return NextResponse.json(
-        { error: 'Anda tidak dapat mencabut hak admin dari akun Anda sendiri' },
-        { status: 400 }
-      );
-    }
-
-    if (existing.isSuperAdmin && !isSuperAdmin) {
-      const superAdminCount = await prisma.user.count({ where: { isSuperAdmin: true } });
-      if (superAdminCount <= 1) {
-        return NextResponse.json(
-          { error: 'Minimal harus ada satu admin website' },
-          { status: 400 }
-        );
-      }
-    }
-
     const data: {
       name: string;
       email: string;
-      isSuperAdmin: boolean;
       password?: string;
-    } = { name, email, isSuperAdmin };
+    } = { name, email };
 
     if (password) {
       const passwordError = getPasswordPolicyError(password);
@@ -126,9 +113,8 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
           before: {
             name: existing.name,
             email: existing.email,
-            isSuperAdmin: existing.isSuperAdmin,
           },
-          after: { name, email, isSuperAdmin },
+          after: { name, email },
           passwordChanged: Boolean(password),
         },
       });
@@ -144,7 +130,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
 
 export async function DELETE(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const auth = await requireSuperAdmin();
+    const auth = await requireAdminPermission('users.manage');
     if (auth.error) {
       return NextResponse.json({ error: auth.error }, { status: auth.status });
     }
@@ -160,14 +146,15 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
       return NextResponse.json({ error: 'User tidak ditemukan' }, { status: 404 });
     }
 
-    if (existing.isSuperAdmin) {
-      const superAdminCount = await prisma.user.count({ where: { isSuperAdmin: true } });
-      if (superAdminCount <= 1) {
-        return NextResponse.json(
-          { error: 'Minimal harus ada satu admin website' },
-          { status: 400 }
-        );
-      }
+    if (existing.isSuperAdmin || existing.adminRole) {
+      return NextResponse.json(
+        {
+          error:
+            'Akun tim admin tidak dapat dihapus dari Kelola User. Nonaktifkan aksesnya melalui Tim Admin.',
+          code: 'ADMIN_DELETE_FORBIDDEN',
+        },
+        { status: 409 }
+      );
     }
 
     await prisma.$transaction(async (tx) => {
@@ -180,7 +167,6 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
         changes: {
           name: existing.name,
           email: existing.email,
-          isSuperAdmin: existing.isSuperAdmin,
         },
       });
     });

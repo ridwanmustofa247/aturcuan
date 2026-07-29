@@ -6,7 +6,7 @@ import {
   countMonthlyTransactions,
   getEffectivePlanForCompany,
 } from '@/lib/subscription/service';
-import { getPlanLimits, isWithinLimit } from '@/lib/subscription/plans';
+import { getConfiguredPlanLimits } from '@/lib/subscription/plan-entitlements';
 import {
   createPayrollExpenseTransaction,
   ensurePayrollExpenseCategory,
@@ -81,7 +81,7 @@ export async function POST(
 
     const plan = await getEffectivePlanForCompany(companyId);
     const txCount = await countMonthlyTransactions(companyId);
-    const limit = getPlanLimits(plan).transactionsPerMonth;
+    const limit = (await getConfiguredPlanLimits(plan)).transactionsPerMonth;
     if (limit !== null && txCount + payableItems.length > limit) {
       return subscriptionError({
         code: 'TRANSACTION_LIMIT',
@@ -89,7 +89,7 @@ export async function POST(
         upgradePlan: 'PRO',
       });
     }
-    if (!isWithinLimit(plan, 'transactionsPerMonth', txCount)) {
+    if (limit !== null && txCount >= limit) {
       return subscriptionError({
         code: 'TRANSACTION_LIMIT',
         message: `Kuota transaksi bulan ini (${txCount}) sudah penuh. Upgrade ke Pro untuk transaksi unlimited.`,

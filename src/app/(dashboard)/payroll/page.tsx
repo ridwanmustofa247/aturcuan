@@ -12,6 +12,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { useSession } from 'next-auth/react';
+import { useSubscriptionCapabilities } from '@/components/SubscriptionCapabilitiesProvider';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
   Plus,
@@ -383,13 +384,12 @@ function PayrollPageInner() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
-  const effectivePlan =
-    (session?.user as { effectivePlan?: string } | undefined)?.effectivePlan ?? 'FREE';
+  const { loading: capabilitiesLoading, features } = useSubscriptionCapabilities();
   const companyName =
     (session?.user as { companyName?: string } | undefined)?.companyName ?? null;
   const userRole = (session?.user as { role?: string } | undefined)?.role;
   const isOwnerOrAdmin = userRole === 'OWNER' || userRole === 'ADMIN';
-  const canUsePayroll = effectivePlan === 'PRO' || effectivePlan === 'BUSINESS';
+  const canUsePayroll = features.payroll;
 
   const [activeTab, setActiveTab] = useState<PayrollTab>(() => parseTab(searchParams.get('tab')));
   const [employees, setEmployees] = useState<Employee[]>([]);
@@ -1024,7 +1024,7 @@ function PayrollPageInner() {
     return <div className="page-subtitle">Memuat…</div>;
   }
 
-  if (!canUsePayroll) {
+  if (!capabilitiesLoading && !canUsePayroll) {
     return (
       <div>
         <div className="page-header">
@@ -1033,7 +1033,7 @@ function PayrollPageInner() {
             <p className="page-subtitle">Kelola karyawan, absensi, dan slip gaji</p>
           </div>
         </div>
-        <UpgradePrompt message="Fitur gaji karyawan tersedia di plan Pro dan Business. Upgrade untuk mengelola karyawan, absensi, penggajian, dan slip gaji PDF." />
+        <UpgradePrompt message="Fitur gaji karyawan belum aktif pada plan ini. Upgrade ke plan yang menyediakan akses untuk mengelola karyawan, absensi, penggajian, dan slip gaji PDF." />
         <div className="glass-card feature-locked-preview">
           <div className="feature-locked-preview-icon" aria-hidden="true">
             <Users size={28} />

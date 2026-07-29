@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { NextResponse } from 'next/server';
-import { requireSuperAdmin } from '@/lib/admin';
+import { requireAdminPermission } from '@/lib/admin';
 import {
   paginationPayload,
   parseAdminPagination,
@@ -14,7 +14,7 @@ const RESOURCES = ['ORDERS', 'PRODUCTS', 'FINANCE', 'ADS'] as const;
 
 export async function GET(req: Request) {
   try {
-    const auth = await requireSuperAdmin();
+    const auth = await requireAdminPermission('marketplace.read');
     if (auth.error) {
       return NextResponse.json({ error: auth.error }, { status: auth.status });
     }

@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useSession } from 'next-auth/react';
+import { useSubscriptionCapabilities } from '@/components/SubscriptionCapabilitiesProvider';
 import {
   Plus,
   Search,
@@ -193,9 +194,9 @@ function statusBadge(status: Debt['status']) {
 
 export default function DebtsPage() {
   const guardedFetch = useGuardedFetch();
-  const { data: session, status } = useSession();
-  const effectivePlan = (session?.user as { effectivePlan?: string } | undefined)?.effectivePlan ?? 'FREE';
-  const canUseDebts = effectivePlan === 'PRO' || effectivePlan === 'BUSINESS';
+  const { status } = useSession();
+  const { loading: capabilitiesLoading, features } = useSubscriptionCapabilities();
+  const canUseDebts = features.debts;
 
   const [debts, setDebts] = useState<Debt[]>([]);
   const [contacts, setContacts] = useState<Contact[]>([]);
@@ -631,7 +632,7 @@ export default function DebtsPage() {
     }
   })();
 
-  if (status !== 'loading' && !canUseDebts) {
+  if (status !== 'loading' && !capabilitiesLoading && !canUseDebts) {
     return (
       <div>
         <div className="page-header">
@@ -640,7 +641,7 @@ export default function DebtsPage() {
             <p className="page-subtitle">Catat utang, piutang, dan pelunasan yang masuk ke kas</p>
           </div>
         </div>
-        <UpgradePrompt message="Fitur utang & piutang tersedia di paket Pro dan Business. Upgrade untuk mencatat kontak, utang, piutang, dan pelunasan ke rekening." />
+        <UpgradePrompt message="Fitur utang & piutang belum aktif pada plan ini. Upgrade ke plan yang menyediakan akses untuk mencatat kontak, utang, piutang, dan pelunasan." />
         <div className="glass-card debts-locked-preview">
           <div className="debts-locked-preview-icon" aria-hidden="true">
             <HandCoins size={28} />

@@ -29,6 +29,9 @@ import MobileDashboardHeader from '@/components/MobileDashboardHeader';
 import TrialBanner from '@/components/TrialBanner';
 import TwoFactorSensitiveProvider from '@/components/TwoFactorSensitiveProvider';
 import DeviceSessionSync from '@/components/DeviceSessionSync';
+import SubscriptionCapabilitiesProvider, {
+  useSubscriptionCapabilities,
+} from '@/components/SubscriptionCapabilitiesProvider';
 
 const SIDEBAR_COLLAPSE_KEY = 'aturcuan-sidebar-collapsed';
 const LEGACY_SIDEBAR_COLLAPSE_KEY = 'laporanku-sidebar-collapsed';
@@ -41,6 +44,8 @@ interface DashboardSessionUser {
   planLabel?: string | null;
   effectivePlan?: string | null;
   isSuperAdmin?: boolean;
+  adminRole?: string | null;
+  adminAccessEnabled?: boolean;
   twoFactorEnabled?: boolean;
   twoFactorVerified?: boolean;
 }
@@ -61,6 +66,7 @@ function DashboardSidebar({
   const searchParams = useSearchParams();
   const sidebarRef = useRef<HTMLElement>(null);
   const settingsTab = searchParams.get('tab');
+  const { features } = useSubscriptionCapabilities();
 
   useEffect(() => {
     if (!isOpen) return;
@@ -91,11 +97,11 @@ function DashboardSidebar({
   const workspacePlan = user?.planLabel || user?.effectivePlan || 'Free';
   const workspaceTypeLabel = user?.accountType === 'INDIVIDUAL' ? 'Individu' : 'Bisnis';
   const workspaceLogo = user?.companyLogo || null;
-  const effectivePlan = user?.effectivePlan || 'FREE';
-  const canUseDebts = effectivePlan === 'PRO' || effectivePlan === 'BUSINESS';
-  const canUsePayroll = canUseDebts;
-  const canUseInvoicing = canUseDebts;
-  const canUseWhatsApp = canUseDebts;
+  const canUseDebts = features.debts;
+  const canUsePayroll = features.payroll;
+  const canUseInvoicing = features.invoicing;
+  const canUseWhatsApp = features.whatsapp;
+  const canUseMarketplace = features.marketplace;
 
   const navItems = [
     {
@@ -133,6 +139,7 @@ function DashboardSidebar({
           name: 'Marketplace',
           path: '/marketplace',
           icon: ShoppingBag,
+          badge: canUseMarketplace ? undefined : 'Upgrade',
         },
       ],
     },
@@ -155,7 +162,7 @@ function DashboardSidebar({
           match: (path: string, tab: string | null) =>
             path === '/settings' && tab !== 'whatsapp',
         },
-        ...(user?.isSuperAdmin
+        ...(user?.isSuperAdmin || (user?.adminAccessEnabled && user?.adminRole)
           ? [{ name: 'Admin Panel', path: '/admin', icon: Shield }]
           : []),
       ],
@@ -386,7 +393,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   return (
     <TwoFactorSensitiveProvider>
       <DeviceSessionSync />
-      <DashboardLayoutInner>{children}</DashboardLayoutInner>
+      <SubscriptionCapabilitiesProvider>
+        <DashboardLayoutInner>{children}</DashboardLayoutInner>
+      </SubscriptionCapabilitiesProvider>
     </TwoFactorSensitiveProvider>
   );
 }

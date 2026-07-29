@@ -1,6 +1,12 @@
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { prisma } from '@/lib/prisma';
+import {
+  adminRoleHasPermission,
+  permissionsForAdminRole,
+  resolveAdminRole,
+  type AdminPermission,
+} from '@/lib/admin-permissions';
 
 export function getSuperAdminEmails(): string[] {
   return (process.env.SUPER_ADMIN_EMAILS || '')
@@ -10,20 +16,27 @@ export function getSuperAdminEmails(): string[] {
 }
 
 /**
- * Bootstrap-only: promote users listed in SUPER_ADMIN_EMAILS.
- * Never demotes — Kelola User (UI) remains the source of truth for revoke.
+ * Bootstrap-only: promote configured users that do not yet have an explicit
+ * admin role. Access disabled from Tim Admin remains disabled.
  */
 export async function ensureSuperAdminFlag(userId: string, email: string) {
   const emails = getSuperAdminEmails();
   if (!emails.includes(email.toLowerCase())) return;
 
-  await prisma.user.update({
-    where: { id: userId },
-    data: { isSuperAdmin: true },
+  await prisma.user.updateMany({
+    where: { id: userId, adminRole: null },
+    data: {
+      isSuperAdmin: true,
+      adminRole: 'OWNER',
+      adminAccessEnabled: true,
+    },
   });
 }
 
-export async function requireSuperAdmin() {
+export async function requireAdminPermission(
+  permission?: AdminPermission,
+  options: { requireTwoFactor?: boolean } = {}
+) {
   const session = await getServerSession(authOptions);
   if (!session?.user) {
     return {
@@ -56,12 +69,15 @@ export async function requireSuperAdmin() {
       id: true,
       email: true,
       isSuperAdmin: true,
+      adminRole: true,
+      adminAccessEnabled: true,
       twoFactorEnabled: true,
       twoFactorVerifiedAt: true,
     },
   });
 
-  if (!dbUser?.isSuperAdmin) {
+  const adminRole = dbUser ? resolveAdminRole(dbUser) : null;
+  if (!dbUser || !adminRole) {
     return {
       error: 'Forbidden',
       status: 403 as const,
@@ -69,6 +85,21 @@ export async function requireSuperAdmin() {
       userId: null,
       email: null,
       actor: null,
+      adminRole: null,
+      permissions: [],
+    };
+  }
+
+  if (permission && !adminRoleHasPermission(adminRole, permission)) {
+    return {
+      error: 'Anda tidak memiliki izin untuk tindakan ini',
+      status: 403 as const,
+      session: null,
+      userId: null,
+      email: null,
+      actor: null,
+      adminRole: null,
+      permissions: [],
     };
   }
 
@@ -80,6 +111,21 @@ export async function requireSuperAdmin() {
       userId: null,
       email: null,
       actor: null,
+      adminRole: null,
+      permissions: [],
+    };
+  }
+
+  if (options.requireTwoFactor && !dbUser.twoFactorEnabled) {
+    return {
+      error: 'Aktifkan autentikasi dua langkah untuk menjalankan tindakan sensitif ini',
+      status: 403 as const,
+      session: null,
+      userId: null,
+      email: null,
+      actor: null,
+      adminRole: null,
+      permissions: [],
     };
   }
 
@@ -90,5 +136,15 @@ export async function requireSuperAdmin() {
     userId: dbUser.id,
     email: dbUser.email,
     actor: { userId: dbUser.id, email: dbUser.email },
+    adminRole,
+    permissions: permissionsForAdminRole(adminRole),
   };
+}
+
+/**
+ * Backward-compatible owner-only guard. New admin routes should request their
+ * narrow permission through requireAdminPermission instead.
+ */
+export async function requireSuperAdmin() {
+  return requireAdminPermission('admin_team.manage');
 }

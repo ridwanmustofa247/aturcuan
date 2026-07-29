@@ -43,7 +43,7 @@ type WorkspaceItem = {
 type WorkspacesResponse = {
   workspaces: WorkspaceItem[];
   ownedCount: number;
-  maxOwned: number;
+  maxOwned: number | null;
   canCreate: boolean;
   canUseBusinessAccountType: boolean;
   createBlockedReason: 'upgrade_business' | 'contact_admin' | null;
@@ -232,7 +232,17 @@ export default function UserAccountMenu({
     }
   };
 
-  const isSuperAdmin = Boolean((session?.user as { isSuperAdmin?: boolean })?.isSuperAdmin);
+  const adminUser = session?.user as
+    | {
+        isSuperAdmin?: boolean;
+        adminRole?: string | null;
+        adminAccessEnabled?: boolean;
+      }
+    | undefined;
+  const hasAdminAccess = Boolean(
+    adminUser?.isSuperAdmin ||
+      (adminUser?.adminAccessEnabled && adminUser.adminRole)
+  );
   const canCreate = Boolean(workspacesData?.canCreate);
   const canUseBusinessAccountType = Boolean(workspacesData?.canUseBusinessAccountType);
   const blockedReason = workspacesData?.createBlockedReason ?? null;
@@ -352,12 +362,14 @@ export default function UserAccountMenu({
               )}
               {workspacesData && blockedReason === 'contact_admin' && (
                 <div className="workspace-menu-hint">
-                  Batas 3 workspace tercapai. Hubungi admin untuk penambahan.
+                  Batas workspace tercapai. Hubungi admin untuk penambahan.
                 </div>
               )}
               {workspacesData?.canCreate && (
                 <div className="workspace-menu-hint">
-                  {workspacesData.ownedCount}/{workspacesData.maxOwned} workspace terpakai
+                  {workspacesData.ownedCount}/
+                  {workspacesData.maxOwned == null ? '∞' : workspacesData.maxOwned} workspace
+                  terpakai
                 </div>
               )}
             </div>
@@ -394,7 +406,7 @@ export default function UserAccountMenu({
                 <span>{pwa.isDesktop ? 'Install aplikasi desktop' : 'Install aplikasi'}</span>
               </button>
             ) : null}
-            {isSuperAdmin && (
+            {hasAdminAccess && (
               <Link
                 href="/admin"
                 className="sidebar-user-menu-item"

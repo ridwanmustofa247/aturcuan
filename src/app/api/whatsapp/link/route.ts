@@ -10,7 +10,7 @@ import { generatePairingCode } from '@/lib/whatsapp/types';
 import { requireSensitiveAccessForUser } from '@/lib/two-factor';
 import { requireCompanyAccess } from '@/lib/api-auth';
 import { checkRateLimit, RATE_LIMITS, rateLimitResponse } from '@/lib/rate-limit';
-import { canUseFeature } from '@/lib/subscription/plans';
+import { canUseConfiguredFeature } from '@/lib/subscription/plan-entitlements';
 import { getEffectivePlanForCompany } from '@/lib/subscription/service';
 
 function pendingPhoneKey(userId: string, companyId: string) {
@@ -67,7 +67,7 @@ export async function GET() {
   const { companyId, userId } = authResult.auth;
 
   const plan = await getEffectivePlanForCompany(companyId);
-  const featureEnabled = canUseFeature(plan, 'whatsapp');
+  const featureEnabled = await canUseConfiguredFeature(plan, 'whatsapp');
 
   const link = await prisma.whatsAppLink.findFirst({
     where: {

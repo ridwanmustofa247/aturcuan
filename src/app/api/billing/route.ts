@@ -1,10 +1,12 @@
 import { NextResponse } from 'next/server';
 import { getSubscriptionUsage } from '@/lib/subscription/enforce';
-import { PLAN_LIMITS, PLAN_LABELS } from '@/lib/subscription/plans';
+import { PLAN_LABELS } from '@/lib/subscription/plans';
+import { getPlanEntitlements } from '@/lib/subscription/plan-entitlements';
 import { getTrialDaysRemaining, canStartTrial } from '@/lib/subscription/trial';
 import { isXenditConfigured } from '@/lib/billing/xendit';
 import { requireCompanyAccess } from '@/lib/api-auth';
 import { getActivePlanPrices } from '@/lib/plan-pricing';
+import { getPlanPresentations } from '@/lib/plan-presentation';
 
 export async function GET() {
   try {
@@ -12,11 +14,21 @@ export async function GET() {
     if (!authResult.ok) return authResult.response;
     const { companyId, role } = authResult.auth;
 
-    const { subscription, effectivePlan, usage, overLimit, hasOverLimit } =
+    const {
+      subscription,
+      effectivePlan,
+      usage,
+      planLimits: limits,
+      overLimit,
+      hasOverLimit,
+    } =
       await getSubscriptionUsage(companyId);
-    const limits = PLAN_LIMITS[effectivePlan];
     const trialDaysRemaining = getTrialDaysRemaining(subscription);
-    const activePrices = await getActivePlanPrices();
+    const [activePrices, planPresentations, planEntitlements] = await Promise.all([
+      getActivePlanPrices(),
+      getPlanPresentations(),
+      getPlanEntitlements(),
+    ]);
     const prices = {
       BASIC: activePrices.BASIC.monthlyAmount,
       PRO: activePrices.PRO.monthlyAmount,
@@ -31,11 +43,15 @@ export async function GET() {
     return NextResponse.json({
       subscription,
       effectivePlan,
-      planLabel: PLAN_LABELS[effectivePlan],
+      planLabel:
+        planPresentations.find((presentation) => presentation.plan === effectivePlan)
+          ?.displayName || PLAN_LABELS[effectivePlan],
       usage,
       limits,
       prices,
       pricesYearly,
+      planPresentations,
+      planEntitlements,
       trialDaysRemaining,
       canStartTrial: canStartTrial(subscription),
       xenditConfigured: isXenditConfigured(),

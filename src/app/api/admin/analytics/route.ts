@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { requireSuperAdmin } from '@/lib/admin';
+import { requireAdminPermission } from '@/lib/admin';
 import { prisma } from '@/lib/prisma';
 import { resolveEffectivePlan } from '@/lib/subscription/trial';
 
@@ -11,7 +11,7 @@ function dateKey(date: Date) {
 
 export async function GET(req: Request) {
   try {
-    const auth = await requireSuperAdmin();
+    const auth = await requireAdminPermission('analytics.read');
     if (auth.error) {
       return NextResponse.json({ error: auth.error }, { status: auth.status });
     }

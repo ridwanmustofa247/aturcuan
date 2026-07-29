@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { requireSuperAdmin } from '@/lib/admin';
+import { requireAdminPermission } from '@/lib/admin';
 import { nextBillingPeriodEnd } from '@/lib/billing/common';
 import { buildTrialEndDate } from '@/lib/subscription/trial';
 import type { SubscriptionStatus } from '@/lib/subscription/types';
@@ -41,7 +41,7 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const auth = await requireSuperAdmin();
+    const auth = await requireAdminPermission('subscriptions.manage');
     if (auth.error) {
       return NextResponse.json({ error: auth.error }, { status: auth.status });
     }

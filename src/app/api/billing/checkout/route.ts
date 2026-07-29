@@ -5,6 +5,7 @@ import { createXenditPaymentSession, isXenditConfigured } from '@/lib/billing/xe
 import { PAID_PLANS, type SubscriptionPlan } from '@/lib/subscription/types';
 import { requireCompanyAccess } from '@/lib/api-auth';
 import { amountForInterval, getActivePlanPrice } from '@/lib/plan-pricing';
+import { getPlanPresentations } from '@/lib/plan-presentation';
 
 const CHECKOUT_LIFETIME_MS = 24 * 60 * 60 * 1000;
 
@@ -29,6 +30,15 @@ export async function POST(req: Request) {
     }
     const plan = rawPlan as (typeof PAID_PLANS)[number];
     const interval = normalizeBillingInterval(body.interval);
+    const presentation = (await getPlanPresentations()).find(
+      (item) => item.plan === plan
+    );
+    if (!presentation?.isVisible) {
+      return NextResponse.json(
+        { error: 'Plan ini sedang tidak tersedia untuk checkout' },
+        { status: 400 }
+      );
+    }
 
     const company = await prisma.company.findUnique({ where: { id: companyId } });
     if (!company) {

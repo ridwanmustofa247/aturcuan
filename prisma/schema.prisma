@@ -20,40 +20,55 @@ enum MarketplacePlatform {
   TIKTOK_SHOP
 }
 
+enum AdminRole {
+  OWNER
+  OPERATIONS
+  BILLING
+  SUPPORT
+  ANALYST
+}
+
 model User {
-  id                      String                  @id @default(cuid())
-  email                   String                  @unique
-  password                String?
-  name                    String
-  avatar                  String?
-  gender                  String?
-  phone                   String?
-  isSuperAdmin            Boolean                 @default(false)
+  id                       String                  @id @default(cuid())
+  email                    String                  @unique
+  password                 String?
+  name                     String
+  avatar                   String?
+  gender                   String?
+  phone                    String?
+  /// Legacy owner flag retained for backward-compatible session bootstrap.
+  isSuperAdmin             Boolean                 @default(false)
+  adminRole                AdminRole?
+  adminAccessEnabled       Boolean                 @default(false)
   /// Last workspace the user switched to; JWT company claims sync from this (membership-validated).
-  activeCompanyId         String?
-  emailVerified           DateTime?
-  emailVerifyToken        String?                 @unique
-  emailVerifyExpires      DateTime?
-  passwordResetCode       String?
-  passwordResetExpires    DateTime?
-  twoFactorEnabled        Boolean                 @default(false)
-  twoFactorCode           String?
-  twoFactorExpires        DateTime?
-  twoFactorSensitiveUntil DateTime?
+  activeCompanyId          String?
+  emailVerified            DateTime?
+  emailVerifyToken         String?                 @unique
+  emailVerifyExpires       DateTime?
+  passwordResetCode        String?
+  passwordResetExpires     DateTime?
+  twoFactorEnabled         Boolean                 @default(false)
+  twoFactorCode            String?
+  twoFactorExpires         DateTime?
+  twoFactorSensitiveUntil  DateTime?
   /// Set after successful login/Google OTP; cleared on Google sign-in when 2FA is on.
-  twoFactorVerifiedAt     DateTime?
-  createdAt               DateTime                @default(now())
-  members                 Member[]
-  whatsappLinks           WhatsAppLink[]
-  whatsappActionLogs      WhatsAppActionLog[]
-  deviceSessions          DeviceSession[]
-  marketplaceConnections  MarketplaceConnection[]
-  mobileAuthSessions      MobileAuthSession[]
-  authIdentities          AuthIdentity[]
-  billingEntitlements     BillingEntitlement[]
-  adminAuditLogs          AdminAuditLog[]         @relation("AdminAuditActor")
-  planPricesCreated       PlanPriceVersion[]      @relation("PlanPriceCreator")
-  planPricesCanceled      PlanPriceVersion[]      @relation("PlanPriceCanceler")
+  twoFactorVerifiedAt      DateTime?
+  createdAt                DateTime                @default(now())
+  members                  Member[]
+  whatsappLinks            WhatsAppLink[]
+  whatsappActionLogs       WhatsAppActionLog[]
+  deviceSessions           DeviceSession[]
+  marketplaceConnections   MarketplaceConnection[]
+  mobileAuthSessions       MobileAuthSession[]
+  authIdentities           AuthIdentity[]
+  billingEntitlements      BillingEntitlement[]
+  adminAuditLogs           AdminAuditLog[]         @relation("AdminAuditActor")
+  planPricesCreated        PlanPriceVersion[]      @relation("PlanPriceCreator")
+  planPricesCanceled       PlanPriceVersion[]      @relation("PlanPriceCanceler")
+  planPresentationsUpdated PlanPresentation[]      @relation("PlanPresentationUpdater")
+  planEntitlementsUpdated  PlanEntitlementConfig[] @relation("PlanEntitlementUpdater")
+  adminInvitationsSent     AdminTeamInvitation[]   @relation("AdminTeamInvitationInviter")
+  adminInvitationsAccepted AdminTeamInvitation[]   @relation("AdminTeamInvitationAcceptor")
 }
 
 model DeviceSession {
@@ -182,6 +197,27 @@ model AdminAuditLog {
   @@index([companyId, createdAt])
 }
 
+/// Secure, expiring invitation for a not-yet-registered admin team member.
+model AdminTeamInvitation {
+  id                     String    @id @default(cuid())
+  email                  String
+  role                   AdminRole
+  tokenHash              String    @unique
+  invitedById            String
+  invitedByEmailSnapshot String
+  expiresAt              DateTime
+  acceptedAt             DateTime?
+  acceptedById           String?
+  revokedAt              DateTime?
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+  invitedBy              User      @relation("AdminTeamInvitationInviter", fields: [invitedById], references: [id], onDelete: Restrict)
+  acceptedBy             User?     @relation("AdminTeamInvitationAcceptor", fields: [acceptedById], references: [id], onDelete: SetNull)
+
+  @@index([email, acceptedAt, revokedAt, expiresAt])
+  @@index([invitedById, createdAt])
+}
+
 /// A price row is immutable after its effective time. Future rows can only be canceled.
 model PlanPriceVersion {
   id               String                   @id @default(cuid())
@@ -200,6 +236,54 @@ model PlanPriceVersion {
   @@unique([plan, effectiveFrom])
   @@index([plan, effectiveFrom])
   @@index([canceledAt])
+}
+
+/// Editable marketing copy for a plan. Entitlements and limits remain enforced in application code.
+model PlanPresentation {
+  id           String   @id @default(cuid())
+  plan         String   @unique
+  displayName  String
+  tagline      String
+  badge        String?
+  featuresJson String
+  isVisible    Boolean  @default(true)
+  isFeatured   Boolean  @default(false)
+  sortOrder    Int      @default(0)
+  updatedById  String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  updatedBy    User?    @relation("PlanPresentationUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@index([isVisible, sortOrder])
+  @@index([updatedById])
+}
+
+/// Effective limits and feature gates used by every server-side subscription check.
+model PlanEntitlementConfig {
+  id                           String   @id @default(cuid())
+  plan                         String   @unique
+  transactionsPerMonth         Int?
+  maxAccounts                  Int?
+  maxMembers                   Int?
+  maxCustomCategories          Int?
+  maxAllocationCategories      Int?
+  maxMarketplaceConnections    Int?
+  maxCompaniesOwned            Int?
+  featureCustomDashboardPeriod Boolean
+  featureExportReports         Boolean
+  featureBusinessAccountType   Boolean
+  featureCompanyBranding       Boolean
+  featureDebts                 Boolean
+  featureInvoicing             Boolean
+  featurePayroll               Boolean
+  featureWhatsapp              Boolean
+  featureMarketplace           Boolean
+  updatedById                  String?
+  createdAt                    DateTime @default(now())
+  updatedAt                    DateTime @updatedAt
+  updatedBy                    User?    @relation("PlanEntitlementUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@index([updatedById])
 }
 
 /// Server-side snapshot used to validate Xendit confirmations and webhooks.

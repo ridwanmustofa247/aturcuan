@@ -75,9 +75,9 @@ export async function GET() {
       canUseBusinessAccountType: quota.canUseBusinessAccountType,
       createBlockedReason: quota.canCreate
         ? null
-        : quota.maxOwned >= 3
-          ? 'contact_admin'
-          : 'upgrade_business',
+        : quota.maxOwned !== null && quota.maxOwned <= 1
+          ? 'upgrade_business'
+          : 'contact_admin',
       support: {
         email: siteConfig.email,
         phone: siteConfig.phone,

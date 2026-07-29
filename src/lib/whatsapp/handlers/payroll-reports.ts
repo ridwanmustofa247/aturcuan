@@ -22,7 +22,7 @@ import {
 } from '@/lib/payroll-server';
 import { prisma } from '@/lib/prisma';
 import { requireAccountWritable } from '@/lib/subscription/resource-lock';
-import { getPlanLimits } from '@/lib/subscription/plans';
+import { getConfiguredPlanLimits } from '@/lib/subscription/plan-entitlements';
 import { countMonthlyTransactions, getEffectivePlanForCompany } from '@/lib/subscription/service';
 import { getDebtTransactionIds, whereOperatingTransactionStrict } from '@/lib/transactions/filters';
 import type { WhatsAppActor } from '../auth';
@@ -427,7 +427,7 @@ export async function executePayrollAction(
     ]);
     if (!account) return { ok: false, reply: 'Rekening tidak valid.' };
     if (accountLock) return { ok: false, reply: accountLock.message };
-    const limit = getPlanLimits(plan).transactionsPerMonth;
+    const limit = (await getConfiguredPlanLimits(plan)).transactionsPerMonth;
     if (limit !== null && txCount + payable.length > limit) {
       return { ok: false, reply: `Butuh ${payable.length} transaksi gaji, sisa kuota ${Math.max(0, limit - txCount)}.` };
     }

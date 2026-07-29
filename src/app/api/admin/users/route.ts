@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import { prisma } from '@/lib/prisma';
-import { requireSuperAdmin } from '@/lib/admin';
+import { requireAdminPermission } from '@/lib/admin';
 import { resolveEffectivePlan } from '@/lib/subscription/trial';
 import { PLAN_LABELS, normalizePlan } from '@/lib/subscription/plans';
 import { getPasswordPolicyError } from '@/lib/password-policy';
@@ -69,6 +69,8 @@ function serializeUser(user: {
   email: string;
   avatar: string | null;
   isSuperAdmin: boolean;
+  adminRole: string | null;
+  adminAccessEnabled: boolean;
   password: string | null;
   createdAt: Date;
   members: Array<Parameters<typeof serializeMembership>[0]>;
@@ -79,6 +81,10 @@ function serializeUser(user: {
     email: user.email,
     avatar: user.avatar,
     isSuperAdmin: user.isSuperAdmin,
+    isAdmin: Boolean(
+      user.isSuperAdmin || (user.adminRole && user.adminAccessEnabled)
+    ),
+    adminRole: user.adminRole,
     hasPassword: Boolean(user.password),
     createdAt: user.createdAt,
     memberships: user.members.map(serializeMembership),
@@ -105,7 +111,7 @@ const userInclude = {
 
 export async function GET() {
   try {
-    const auth = await requireSuperAdmin();
+    const auth = await requireAdminPermission('users.read');
     if (auth.error) {
       return NextResponse.json({ error: auth.error }, { status: auth.status });
     }
@@ -124,7 +130,7 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
-    const auth = await requireSuperAdmin();
+    const auth = await requireAdminPermission('users.manage');
     if (auth.error) {
       return NextResponse.json({ error: auth.error }, { status: auth.status });
     }
@@ -133,7 +139,6 @@ export async function POST(req: Request) {
     const name = typeof body.name === 'string' ? body.name.trim() : '';
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
     const password = typeof body.password === 'string' ? body.password : '';
-    const isSuperAdmin = Boolean(body.isSuperAdmin);
 
     if (!name || name.length < 2) {
       return NextResponse.json({ error: 'Nama minimal 2 karakter' }, { status: 400 });
@@ -168,7 +173,6 @@ export async function POST(req: Request) {
           name,
           email,
           password: hashedPassword,
-          isSuperAdmin,
           emailVerified: new Date(),
         },
         include: userInclude,
@@ -178,7 +182,7 @@ export async function POST(req: Request) {
         targetType: 'USER',
         targetId: created.id,
         summary: `Membuat user ${created.email}`,
-        changes: { name, email, isSuperAdmin },
+        changes: { name, email },
       });
       return created;
     });

@@ -17,6 +17,7 @@ const { PrismaPg } = require('@prisma/adapter-pg');
 
 const BOOLEAN_FIELDS = new Set([
   'isSuperAdmin',
+  'adminAccessEnabled',
   'twoFactorEnabled',
 ]);
 

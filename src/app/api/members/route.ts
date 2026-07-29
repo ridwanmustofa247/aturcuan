@@ -7,7 +7,6 @@ import {
   requireMemberLimit,
   subscriptionError,
 } from '@/lib/subscription/enforce';
-import { getPlanLimits } from '@/lib/subscription/plans';
 import { sendMail, getAppBaseUrl } from '@/lib/email-verification';
 import {
   emailButton,
@@ -105,7 +104,7 @@ export async function GET() {
       getSubscriptionUsage(companyId),
     ]);
 
-    const limits = getPlanLimits(usage.effectivePlan);
+    const limits = usage.planLimits;
 
     return NextResponse.json({
       members,

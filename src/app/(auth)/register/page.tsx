@@ -1,7 +1,7 @@
 'use client';
 
-import { useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { Suspense, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import AuthShell from '@/components/AuthShell';
 import GoogleSignInButton from '@/components/GoogleSignInButton';
@@ -14,10 +14,31 @@ const STRENGTH_META = {
 } as const;
 
 export default function RegisterPage() {
+  return (
+    <Suspense
+      fallback={
+        <AuthShell
+          title="Daftar AturCuan"
+          subtitle="Menyiapkan formulir pendaftaran..."
+        >
+          <div className="admin-empty">Memuat...</div>
+        </AuthShell>
+      }
+    >
+      <RegisterForm />
+    </Suspense>
+  );
+}
+
+function RegisterForm() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const adminInviteToken = searchParams.get('adminInvite')?.trim() || '';
+  const invitedEmail = searchParams.get('email')?.trim().toLowerCase() || '';
+  const hasAdminInvitation = Boolean(adminInviteToken);
   const [formData, setFormData] = useState({
     name: '',
-    email: '',
+    email: invitedEmail,
     password: '',
     confirmPassword: '',
   });
@@ -60,6 +81,7 @@ export default function RegisterPage() {
           password: formData.password,
           confirmPassword: formData.confirmPassword,
           accountType: 'INDIVIDUAL',
+          adminInviteToken,
         }),
       });
 
@@ -78,16 +100,22 @@ export default function RegisterPage() {
       }
 
       router.push(`/verify-email?email=${encodeURIComponent(formData.email)}`);
-    } catch (err: any) {
-      setError(err.message || 'Terjadi kesalahan yang tidak terduga');
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error ? err.message : 'Terjadi kesalahan yang tidak terduga'
+      );
       setIsLoading(false);
     }
   };
 
   return (
     <AuthShell
-      title="Daftar AturCuan"
-      subtitle="Buat akun dan mulai kelola keuangan usaha atau pribadi"
+      title={hasAdminInvitation ? 'Terima Undangan Admin' : 'Daftar AturCuan'}
+      subtitle={
+        hasAdminInvitation
+          ? 'Buat akun untuk bergabung dengan Tim Admin AturCuan'
+          : 'Buat akun dan mulai kelola keuangan usaha atau pribadi'
+      }
     >
       {error && (
         <div className="alert alert-danger" style={{ marginBottom: '20px' }}>
@@ -95,9 +123,18 @@ export default function RegisterPage() {
         </div>
       )}
 
-      <GoogleSignInButton label="Daftar dengan Google" />
+      {hasAdminInvitation ? (
+        <div className="alert alert-info" style={{ marginBottom: '20px' }}>
+          Anda membuka undangan Tim Admin. Daftar menggunakan email yang tercantum
+          pada undangan agar role dapat diberikan otomatis.
+        </div>
+      ) : (
+        <>
+          <GoogleSignInButton label="Daftar dengan Google" />
 
-      <div className="auth-divider">atau daftar dengan email</div>
+          <div className="auth-divider">atau daftar dengan email</div>
+        </>
+      )}
 
       <form className="auth-form" onSubmit={handleSubmit}>
         <div className="form-group">
@@ -126,8 +163,14 @@ export default function RegisterPage() {
             value={formData.email}
             onChange={handleChange}
             placeholder="nama@email.com"
+            readOnly={hasAdminInvitation}
             required
           />
+          {hasAdminInvitation ? (
+            <small className="admin-cell-sub">
+              Email dikunci sesuai penerima undangan.
+            </small>
+          ) : null}
         </div>
 
         <div className="form-group">

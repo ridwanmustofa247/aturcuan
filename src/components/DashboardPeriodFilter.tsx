@@ -10,6 +10,7 @@ import {
   buildDashboardPeriodQuery,
 } from '@/lib/dashboard-period';
 import { formatDate } from '@/lib/utils';
+import { useSubscriptionCapabilities } from '@/components/SubscriptionCapabilitiesProvider';
 
 const STORAGE_KEY = 'dashboard-period';
 
@@ -51,6 +52,8 @@ export default function DashboardPeriodFilter({
   value: DashboardPeriodInput;
   onChange: (next: DashboardPeriodInput) => void;
 }) {
+  const { features } = useSubscriptionCapabilities();
+  const allowCustom = features.custom_dashboard_period;
   const [open, setOpen] = useState(false);
   const [customStart, setCustomStart] = useState(value.startDate || '');
   const [customEnd, setCustomEnd] = useState(value.endDate || '');
@@ -83,7 +86,9 @@ export default function DashboardPeriodFilter({
   }, [open]);
 
   const current =
-    DASHBOARD_PERIOD_OPTIONS.find((option) => option.value === value.preset) ??
+    DASHBOARD_PERIOD_OPTIONS.find(
+      (option) => option.value === value.preset && (allowCustom || option.value !== 'custom')
+    ) ??
     DASHBOARD_PERIOD_OPTIONS[3];
 
   const triggerLabel =
@@ -136,7 +141,9 @@ export default function DashboardPeriodFilter({
 
       {open && (
         <div className="dashboard-period-menu" role="listbox">
-          {DASHBOARD_PERIOD_OPTIONS.map((option) => {
+          {DASHBOARD_PERIOD_OPTIONS.filter(
+            (option) => allowCustom || option.value !== 'custom'
+          ).map((option) => {
             const isActive = value.preset === option.value;
             return (
               <button
@@ -153,7 +160,7 @@ export default function DashboardPeriodFilter({
             );
           })}
 
-          <div className="dashboard-period-custom">
+          {allowCustom ? <div className="dashboard-period-custom">
             <div className="dashboard-period-custom-title">Rentang custom</div>
             <div className="dashboard-period-custom-fields">
               <input
@@ -181,7 +188,7 @@ export default function DashboardPeriodFilter({
             >
               Terapkan
             </button>
-          </div>
+          </div> : null}
         </div>
       )}
     </div>

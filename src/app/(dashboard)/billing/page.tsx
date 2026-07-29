@@ -17,16 +17,21 @@ import {
   X,
   ArrowRight,
 } from 'lucide-react';
-import { ALL_PLANS, PLAN_LABELS, planAtLeast } from '@/lib/subscription/plans';
+import {
+  ALL_PLANS,
+  PLAN_LABELS,
+  PLAN_LIMITS,
+  planAtLeast,
+} from '@/lib/subscription/plans';
 import {
   PAID_PLANS,
   PLAN_PRICES_IDR,
   PLAN_PRICES_YEARLY_IDR,
   type BillingInterval,
+  type PlanLimits,
+  type SubscriptionFeature,
   type SubscriptionPlan,
 } from '@/lib/subscription/types';
-
-const RECOMMENDED_PLAN: SubscriptionPlan = 'PRO';
 
 type BillingData = {
   effectivePlan: SubscriptionPlan;
@@ -43,15 +48,27 @@ type BillingData = {
     customCategories: number;
     allocationCategories: number;
   };
-  limits: {
-    transactionsPerMonth: number | null;
-    maxAccounts: number | null;
-    maxMembers: number | null;
-    maxCustomCategories: number | null;
-    maxAllocationCategories: number | null;
-  };
+  limits: PlanLimits;
   prices: typeof PLAN_PRICES_IDR;
   pricesYearly?: typeof PLAN_PRICES_YEARLY_IDR;
+  planPresentations?: Array<{
+    id: string | null;
+    plan: SubscriptionPlan;
+    displayName: string;
+    tagline: string;
+    badge: string | null;
+    features: string[];
+    isVisible: boolean;
+    isFeatured: boolean;
+    sortOrder: number;
+    updatedAt: string | null;
+  }>;
+  planEntitlements?: Array<{
+    id: string | null;
+    plan: SubscriptionPlan;
+    limits: PlanLimits;
+    updatedAt: string | null;
+  }>;
   trialDaysRemaining: number | null;
   canStartTrial: boolean;
   xenditConfigured: boolean;
@@ -77,24 +94,6 @@ function limitLabel(used: number, max: number | null) {
   if (max == null) return `${used} / ∞`;
   return `${used} / ${max}`;
 }
-
-const COMPARE_ROWS: { label: string; values: Record<SubscriptionPlan, string> }[] = [
-  {
-    label: 'Transaksi',
-    values: { FREE: '100/bln', BASIC: '500/bln', PRO: 'Unlimited', BUSINESS: 'Unlimited' },
-  },
-  { label: 'Rekening', values: { FREE: '2', BASIC: '5', PRO: '10', BUSINESS: 'Unlimited' } },
-  { label: 'Anggota tim', values: { FREE: '1', BASIC: '1', PRO: '3', BUSINESS: 'Unlimited' } },
-  { label: 'Kategori custom', values: { FREE: '4', BASIC: '10', PRO: 'Unlimited', BUSINESS: 'Unlimited' } },
-  { label: 'Kantong alokasi', values: { FREE: '3', BASIC: '4', PRO: '5', BUSINESS: 'Unlimited' } },
-  { label: 'Export laporan', values: { FREE: '—', BASIC: 'Ya', PRO: 'Ya', BUSINESS: 'Ya' } },
-  { label: 'Utang & piutang', values: { FREE: '—', BASIC: '—', PRO: 'Ya', BUSINESS: 'Ya' } },
-  { label: 'Gaji karyawan', values: { FREE: '—', BASIC: '—', PRO: 'Ya', BUSINESS: 'Ya' } },
-  { label: 'Chatbot WhatsApp', values: { FREE: '—', BASIC: '—', PRO: 'Ya', BUSINESS: 'Ya' } },
-  { label: 'Logo / branding', values: { FREE: '—', BASIC: '—', PRO: 'Ya', BUSINESS: 'Ya' } },
-  { label: 'Marketplace', values: { FREE: '—', BASIC: '—', PRO: '1 toko', BUSINESS: 'Multi-toko' } },
-  { label: 'Workspace', values: { FREE: '1', BASIC: '1', PRO: '1', BUSINESS: 'Hingga 3' } },
-];
 
 export default function BillingPage() {
   const { data: session, update } = useSession();
@@ -123,7 +122,8 @@ export default function BillingPage() {
   }, []);
 
   useEffect(() => {
-    loadBilling();
+    const timer = window.setTimeout(() => void loadBilling(), 0);
+    return () => window.clearTimeout(timer);
   }, [loadBilling]);
 
   useEffect(() => {
@@ -162,9 +162,11 @@ export default function BillingPage() {
     };
 
     if (canceled) {
-      setError('Pembayaran dibatalkan.');
-      cleanUrl();
-      return;
+      const timer = window.setTimeout(() => {
+        setError('Pembayaran dibatalkan.');
+        cleanUrl();
+      }, 0);
+      return () => window.clearTimeout(timer);
     }
 
     if (!orderId || !plan) {
@@ -275,6 +277,122 @@ export default function BillingPage() {
 
   const canTrial = isOwner && data.canStartTrial;
   const isTrialing = data.subscription.status === 'TRIALING';
+  const presentationByPlan = new Map(
+    (data.planPresentations || []).map((presentation) => [
+      presentation.plan,
+      presentation,
+    ])
+  );
+  const currentPresentation = presentationByPlan.get(data.effectivePlan);
+  const configuredPlans = (data.planPresentations || [])
+    .filter((presentation) => presentation.isVisible)
+    .sort((a, b) => a.sortOrder - b.sortOrder)
+    .map((presentation) => presentation.plan);
+  const hasConfiguredPresentations = Boolean(data.planPresentations?.length);
+  const displayedPlans: SubscriptionPlan[] = hasConfiguredPresentations
+    ? [...configuredPlans]
+    : [...ALL_PLANS];
+  if (!displayedPlans.includes(data.effectivePlan)) {
+    displayedPlans.unshift(data.effectivePlan);
+  }
+  const visiblePlanSet = new Set(
+    hasConfiguredPresentations ? configuredPlans : ALL_PLANS
+  );
+  const planDisplayName = (plan: SubscriptionPlan) =>
+    presentationByPlan.get(plan)?.displayName || PLAN_LABELS[plan];
+  const isRecommendedPlan = (plan: SubscriptionPlan) =>
+    presentationByPlan.get(plan)?.isFeatured ?? plan === 'PRO';
+  const entitlementByPlan = new Map(
+    (data.planEntitlements || []).map((entitlement) => [
+      entitlement.plan,
+      entitlement.limits,
+    ])
+  );
+  const entitlementFor = (plan: SubscriptionPlan) =>
+    entitlementByPlan.get(plan) || PLAN_LIMITS[plan];
+  const formatConfiguredLimit = (
+    value: number | null,
+    suffix = ''
+  ) => (value === null ? 'Unlimited' : `${value}${suffix}`);
+  const featureValue = (
+    plan: SubscriptionPlan,
+    feature: SubscriptionFeature
+  ) => (entitlementFor(plan).features[feature] ? 'Ya' : '—');
+  const comparisonRows: Array<{
+    label: string;
+    value: (plan: SubscriptionPlan) => string;
+  }> = [
+    {
+      label: 'Transaksi',
+      value: (plan) =>
+        formatConfiguredLimit(entitlementFor(plan).transactionsPerMonth, '/bln'),
+    },
+    {
+      label: 'Rekening',
+      value: (plan) => formatConfiguredLimit(entitlementFor(plan).maxAccounts),
+    },
+    {
+      label: 'Anggota tim',
+      value: (plan) => formatConfiguredLimit(entitlementFor(plan).maxMembers),
+    },
+    {
+      label: 'Kategori custom',
+      value: (plan) =>
+        formatConfiguredLimit(entitlementFor(plan).maxCustomCategories),
+    },
+    {
+      label: 'Kantong alokasi',
+      value: (plan) =>
+        formatConfiguredLimit(entitlementFor(plan).maxAllocationCategories),
+    },
+    {
+      label: 'Periode dashboard custom',
+      value: (plan) => featureValue(plan, 'custom_dashboard_period'),
+    },
+    {
+      label: 'Export laporan',
+      value: (plan) => featureValue(plan, 'export_reports'),
+    },
+    {
+      label: 'Tipe akun bisnis',
+      value: (plan) => featureValue(plan, 'business_account_type'),
+    },
+    {
+      label: 'Logo / branding',
+      value: (plan) => featureValue(plan, 'company_branding'),
+    },
+    {
+      label: 'Utang & piutang',
+      value: (plan) => featureValue(plan, 'debts'),
+    },
+    {
+      label: 'Invoice',
+      value: (plan) => featureValue(plan, 'invoicing'),
+    },
+    {
+      label: 'Gaji karyawan',
+      value: (plan) => featureValue(plan, 'payroll'),
+    },
+    {
+      label: 'Chatbot WhatsApp',
+      value: (plan) => featureValue(plan, 'whatsapp'),
+    },
+    {
+      label: 'Marketplace',
+      value: (plan) =>
+        entitlementFor(plan).features.marketplace
+          ? formatConfiguredLimit(
+              entitlementFor(plan).maxMarketplaceConnections,
+              ' toko'
+            )
+          : '—',
+    },
+    {
+      label: 'Workspace',
+      value: (plan) =>
+        formatConfiguredLimit(entitlementFor(plan).maxCompaniesOwned),
+    },
+  ];
   const planAccent =
     data.effectivePlan === 'FREE'
       ? 'free'
@@ -360,21 +478,20 @@ export default function BillingPage() {
         <div className="billing-hero-main">
           <span className="billing-hero-eyebrow">Plan aktif</span>
           <div className="billing-hero-title-row">
-            <h2 className="billing-hero-plan">{PLAN_LABELS[data.effectivePlan]}</h2>
+            <h2 className="billing-hero-plan">
+              {planDisplayName(data.effectivePlan)}
+            </h2>
             {isTrialing && data.trialDaysRemaining != null && (
               <span className="billing-hero-trial">Trial {data.trialDaysRemaining}h</span>
             )}
           </div>
           <p className="billing-hero-desc">
-            {data.effectivePlan === 'FREE'
-              ? 'Batas transaksi & fitur dasar berlaku. Naik plan untuk kapasitas dan fitur lebih lengkap.'
-              : data.effectivePlan === 'BASIC'
-                ? 'Kapasitas lebih besar + export laporan. Upgrade ke Pro untuk marketplace, utang, dan gaji.'
-                : isTrialing
-                  ? `Trial Pro aktif · sisa ${data.trialDaysRemaining ?? 0} hari. Setelah trial, limit mengikuti plan Free kecuali Anda upgrade.`
-                  : data.effectivePlan === 'PRO'
-                    ? 'Transaksi unlimited, marketplace, utang, gaji, dan branding aktif di workspace ini.'
-                    : 'Semua fitur Pro plus multi-toko, tim tanpa batas, dan hingga 3 workspace.'}
+            {isTrialing
+              ? `Trial ${planDisplayName('PRO')} aktif · sisa ${
+                  data.trialDaysRemaining ?? 0
+                } hari. Setelah trial, limit mengikuti plan Free kecuali Anda upgrade.`
+              : currentPresentation?.tagline ||
+                'Plan aktif dan siap digunakan di workspace ini.'}
           </p>
           <dl className="billing-hero-meta">
             <div>
@@ -394,7 +511,7 @@ export default function BillingPage() {
 
         <div className="billing-hero-actions">
           {!isOwner && <p className="billing-owner-hint">Hanya owner yang dapat mengubah plan.</p>}
-          {isOwner && canTrial && (
+          {isOwner && canTrial && visiblePlanSet.has('PRO') && (
             <button
               type="button"
               className="btn btn-primary"
@@ -406,7 +523,7 @@ export default function BillingPage() {
               ) : (
                 <Sparkles size={16} />
               )}
-              Coba Pro 30 hari
+              Coba {planDisplayName('PRO')} 30 hari
             </button>
           )}
           {isOwner && data.effectivePlan === 'FREE' && !canTrial && (
@@ -420,7 +537,7 @@ export default function BillingPage() {
               Lihat paket & upgrade
             </button>
           )}
-          {isOwner && data.effectivePlan === 'BASIC' && (
+          {isOwner && data.effectivePlan === 'BASIC' && visiblePlanSet.has('PRO') && (
             <button
               type="button"
               className="btn btn-primary"
@@ -428,10 +545,12 @@ export default function BillingPage() {
               onClick={() => handleCheckout('PRO')}
             >
               {actionLoading === 'PRO' ? <Loader2 size={16} className="spin" /> : <Zap size={16} />}
-              Upgrade ke Pro
+              Upgrade ke {planDisplayName('PRO')}
             </button>
           )}
-          {isOwner && (data.effectivePlan === 'PRO' || isTrialing) && (
+          {isOwner &&
+            (data.effectivePlan === 'PRO' || isTrialing) &&
+            visiblePlanSet.has('BUSINESS') && (
             <button
               type="button"
               className="btn btn-primary"
@@ -443,7 +562,7 @@ export default function BillingPage() {
               ) : (
                 <Crown size={16} />
               )}
-              Naik ke Business
+              Naik ke {planDisplayName('BUSINESS')}
             </button>
           )}
           {isOwner && data.effectivePlan === 'BUSINESS' && !isTrialing && (
@@ -465,7 +584,7 @@ export default function BillingPage() {
       <section className="billing-usage-strip">
         <div className="billing-section-row">
           <h2>Penggunaan bulan ini</h2>
-          <p>Kuota mengikuti plan {PLAN_LABELS[data.effectivePlan]}</p>
+          <p>Kuota mengikuti plan {planDisplayName(data.effectivePlan)}</p>
         </div>
         <div className="billing-usage-tiles">
           {usageTiles.map((tile) => {
@@ -557,9 +676,10 @@ export default function BillingPage() {
                   <thead>
                     <tr>
                       <th scope="col">Fitur</th>
-                      {ALL_PLANS.map((plan) => {
+                      {displayedPlans.map((plan) => {
                         const isCurrent = data.effectivePlan === plan;
-                        const isRecommended = plan === RECOMMENDED_PLAN;
+                        const isRecommended = isRecommendedPlan(plan);
+                        const presentation = presentationByPlan.get(plan);
                         const monthly = plan === 'FREE' ? 0 : data.prices[plan];
                         const yearly =
                           plan === 'FREE'
@@ -590,7 +710,7 @@ export default function BillingPage() {
                               ) : (
                                 <Sparkles size={14} />
                               )}
-                              <span>{PLAN_LABELS[plan]}</span>
+                              <span>{planDisplayName(plan)}</span>
                               {isCurrent ? (
                                 <em className="billing-compare-active">Aktif</em>
                               ) : isRecommended ? (
@@ -607,34 +727,65 @@ export default function BillingPage() {
                                 /bln
                               </div>
                             )}
+                            {presentation?.tagline ? (
+                              <p className="billing-compare-tagline">
+                                {presentation.tagline}
+                              </p>
+                            ) : null}
                           </th>
                         );
                       })}
                     </tr>
                   </thead>
                   <tbody>
-                    {COMPARE_ROWS.map((row) => (
-                      <tr key={row.label}>
-                        <th scope="row">{row.label}</th>
-                        {ALL_PLANS.map((plan) => (
+                    <tr className="billing-compare-feature-summary">
+                      <th scope="row">Fitur utama</th>
+                      {displayedPlans.map((plan) => {
+                        const presentation = presentationByPlan.get(plan);
+                        return (
                           <td
                             key={plan}
                             className={[
                               data.effectivePlan === plan ? 'is-current' : '',
-                              plan === RECOMMENDED_PLAN ? 'is-recommended' : '',
+                              isRecommendedPlan(plan) ? 'is-recommended' : '',
                               `billing-col-${plan.toLowerCase()}`,
                             ]
                               .filter(Boolean)
                               .join(' ')}
                           >
-                            {row.values[plan] === 'Ya' ? (
+                            <ul>
+                              {(presentation?.features || []).map((feature) => (
+                                <li key={feature}>
+                                  <Check size={13} /> {feature}
+                                </li>
+                              ))}
+                            </ul>
+                          </td>
+                        );
+                      })}
+                    </tr>
+                    {comparisonRows.map((row) => (
+                      <tr key={row.label}>
+                        <th scope="row">{row.label}</th>
+                        {displayedPlans.map((plan) => (
+                          <td
+                            key={plan}
+                            className={[
+                              data.effectivePlan === plan ? 'is-current' : '',
+                              isRecommendedPlan(plan) ? 'is-recommended' : '',
+                              `billing-col-${plan.toLowerCase()}`,
+                            ]
+                              .filter(Boolean)
+                              .join(' ')}
+                          >
+                            {row.value(plan) === 'Ya' ? (
                               <span className="billing-yes" aria-label="Ya">
                                 <Check size={14} />
                               </span>
-                            ) : row.values[plan] === '—' ? (
+                            ) : row.value(plan) === '—' ? (
                               <span className="billing-no">—</span>
                             ) : (
-                              row.values[plan]
+                              row.value(plan)
                             )}
                           </td>
                         ))}
@@ -644,15 +795,15 @@ export default function BillingPage() {
                   <tfoot>
                     <tr>
                       <td />
-                      {ALL_PLANS.map((plan) => {
+                      {displayedPlans.map((plan) => {
                         const isCurrent = data.effectivePlan === plan;
                         const isLower = !isCurrent && planAtLeast(data.effectivePlan, plan);
                         const isHigher = !isCurrent && !planAtLeast(data.effectivePlan, plan);
-                        const isRecommended = plan === RECOMMENDED_PLAN;
+                        const isRecommended = isRecommendedPlan(plan);
                         const ctaLabel =
                           billingInterval === 'yearly'
-                            ? `Bayar ${PLAN_LABELS[plan]}/thn`
-                            : `Upgrade ${PLAN_LABELS[plan]}`;
+                            ? `Bayar ${planDisplayName(plan)}/thn`
+                            : `Upgrade ${planDisplayName(plan)}`;
                         return (
                           <td
                             key={plan}

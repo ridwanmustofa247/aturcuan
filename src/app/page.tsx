@@ -19,6 +19,7 @@ import LandingReveal from '@/components/LandingReveal';
 import LandingShowcase from '@/components/LandingShowcase';
 import SiteFooter from '@/components/SiteFooter';
 import { getActivePlanPrices } from '@/lib/plan-pricing';
+import { getPlanPresentations } from '@/lib/plan-presentation';
 
 export const dynamic = 'force-dynamic';
 
@@ -107,7 +108,11 @@ function formatIDR(amount: number) {
 }
 
 export default async function LandingPage() {
-  const activePrices = await getActivePlanPrices();
+  const [activePrices, planPresentations] = await Promise.all([
+    getActivePlanPrices(),
+    getPlanPresentations(),
+  ]);
+  const visiblePlans = planPresentations.filter((plan) => plan.isVisible);
   return (
     <div className="landing-page lp-root">
       <a className="lp-skip-link" href="#konten-utama">
@@ -268,132 +273,53 @@ export default async function LandingPage() {
         </div>
         </LandingReveal>
         <div className="lp-pricing">
-          <LandingReveal as="article" className="lp-price-card" delay={0}>
-            <h3>Free</h3>
-            <p className="lp-price-tagline">Mulai catat belanja &amp; sisihkan tabungan</p>
-            <p className="lp-price-amount">
-              Rp 0<span>/bulan</span>
-            </p>
-            <ul>
-              <li>
-                <Check size={16} /> 100 transaksi/bulan
-              </li>
-              <li>
-                <Check size={16} /> 2 rekening · 1 anggota
-              </li>
-              <li>
-                <Check size={16} /> 4 kategori custom
-              </li>
-              <li>
-                <Check size={16} /> 3 kantong alokasi
-              </li>
-              <li>
-                <Check size={16} /> Transfer antar rekening
-              </li>
-            </ul>
-            <Link href="/register" className="btn btn-secondary lp-btn-block">
-              Mulai gratis
-            </Link>
-          </LandingReveal>
-
-          <LandingReveal as="article" className="lp-price-card" delay={70}>
-            <h3>Starter</h3>
-            <p className="lp-price-tagline">Lebih longgar untuk pribadi &amp; usaha kecil</p>
-            <p className="lp-price-amount">
-              Rp {formatIDR(activePrices.BASIC.monthlyAmount)}
-              <span>/bulan</span>
-            </p>
-            <ul>
-              <li>
-                <Check size={16} /> 500 transaksi/bulan
-              </li>
-              <li>
-                <Check size={16} /> 5 rekening · 1 anggota
-              </li>
-              <li>
-                <Check size={16} /> 10 kategori custom
-              </li>
-              <li>
-                <Check size={16} /> 4 kantong alokasi
-              </li>
-              <li>
-                <Check size={16} /> Export laporan
-              </li>
-              <li>
-                <Check size={16} /> Periode dashboard custom
-              </li>
-            </ul>
-            <Link href="/register" className="btn btn-secondary lp-btn-block">
-              Pilih Starter
-            </Link>
-          </LandingReveal>
-
-          <LandingReveal as="article" className="lp-price-card lp-price-card-featured" delay={140}>
-            <p className="lp-price-badge">
-              <Sparkles size={14} /> Paling populer
-            </p>
-            <h3>Pro</h3>
-            <p className="lp-price-tagline">Untuk UMKM aktif yang butuh laba marketplace</p>
-            <p className="lp-price-amount">
-              Rp {formatIDR(activePrices.PRO.monthlyAmount)}
-              <span>/bulan</span>
-            </p>
-            <ul>
-              <li>
-                <Check size={16} /> Transaksi unlimited
-              </li>
-              <li>
-                <Check size={16} /> 10 rekening · 3 anggota
-              </li>
-              <li>
-                <Check size={16} /> Utang &amp; piutang
-              </li>
-              <li>
-                <Check size={16} /> Gaji karyawan &amp; absensi
-              </li>
-              <li>
-                <Check size={16} /> 1 toko marketplace &amp; laporan laba
-              </li>
-              <li>
-                <Check size={16} /> Export, branding &amp; tipe bisnis
-              </li>
-              <li>
-                <Check size={16} /> Coba gratis 30 hari
-              </li>
-            </ul>
-            <Link href="/register" className="btn btn-primary lp-btn-brand lp-btn-block">
-              Coba Pro gratis
-            </Link>
-          </LandingReveal>
-
-          <LandingReveal as="article" className="lp-price-card" delay={210}>
-            <h3>Business</h3>
-            <p className="lp-price-tagline">Multi workspace untuk beberapa usaha</p>
-            <p className="lp-price-amount">
-              Rp {formatIDR(activePrices.BUSINESS.monthlyAmount)}
-              <span>/bulan</span>
-            </p>
-            <ul>
-              <li>
-                <Check size={16} /> Semua fitur Pro
-              </li>
-              <li>
-                <Check size={16} /> Rekening & anggota unlimited
-              </li>
-              <li>
-                <Check size={16} /> Kantong alokasi unlimited
-              </li>
-              <li>
-                <Check size={16} /> Hingga 3 workspace
-              </li>
-              <li>
-                <Check size={16} /> Multi-toko marketplace &amp; prioritas support
-              </li>
-            </ul>
-            <Link href="/register" className="btn btn-secondary lp-btn-block">
-              Pilih Business
-            </Link>
-          </LandingReveal>
+          {visiblePlans.map((plan, index) => {
+            const monthlyAmount =
+              plan.plan === 'FREE' ? 0 : activePrices[plan.plan].monthlyAmount;
+            const cta =
+              plan.plan === 'FREE'
+                ? 'Mulai gratis'
+                : plan.plan === 'PRO'
+                  ? `Coba ${plan.displayName} gratis`
+                  : `Pilih ${plan.displayName}`;
+            return (
+              <LandingReveal
+                as="article"
+                className={`lp-price-card ${
+                  plan.isFeatured ? 'lp-price-card-featured' : ''
+                }`}
+                delay={index * 70}
+                key={plan.plan}
+              >
+                {plan.badge ? (
+                  <p className="lp-price-badge">
+                    <Sparkles size={14} /> {plan.badge}
+                  </p>
+                ) : null}
+                <h3>{plan.displayName}</h3>
+                <p className="lp-price-tagline">{plan.tagline}</p>
+                <p className="lp-price-amount">
+                  Rp {formatIDR(monthlyAmount)}
+                  <span>/bulan</span>
+                </p>
+                <ul>
+                  {plan.features.map((feature) => (
+                    <li key={feature}>
+                      <Check size={16} /> {feature}
+                    </li>
+                  ))}
+                </ul>
+                <Link
+                  href="/register"
+                  className={`btn ${
+                    plan.isFeatured ? 'btn-primary lp-btn-brand' : 'btn-secondary'
+                  } lp-btn-block`}
+                >
+                  {cta}
+                </Link>
+              </LandingReveal>
+            );
+          })}
         </div>
       </section>
 

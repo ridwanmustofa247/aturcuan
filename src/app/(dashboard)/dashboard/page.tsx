@@ -37,6 +37,7 @@ import DashboardPeriodFilter, {
 } from '@/components/DashboardPeriodFilter';
 import type { DashboardPeriodInput } from '@/lib/dashboard-period';
 import ProductTour from '@/components/ProductTour';
+import { useSubscriptionCapabilities } from '@/components/SubscriptionCapabilitiesProvider';
 
 interface DashboardData {
   company: {
@@ -137,6 +138,7 @@ function DashboardChartTooltip({
 }
 
 export default function DashboardPage() {
+  const { loading: capabilitiesLoading, features } = useSubscriptionCapabilities();
   const [data, setData] = useState<DashboardData | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
@@ -147,6 +149,24 @@ export default function DashboardPage() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setPeriod(loadStoredPeriod());
   }, []);
+
+  useEffect(() => {
+    if (
+      !capabilitiesLoading &&
+      !features.custom_dashboard_period &&
+      period?.preset === 'custom'
+    ) {
+      const fallback = { preset: 'this_month' as const };
+      // Reconcile a stored custom range after live plan capabilities finish loading.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setPeriod(fallback);
+      try {
+        localStorage.setItem('dashboard-period', JSON.stringify(fallback));
+      } catch {
+        // Ignore browser storage restrictions.
+      }
+    }
+  }, [capabilitiesLoading, features.custom_dashboard_period, period?.preset]);
 
   const fetchDashboard = useCallback(async () => {
     if (!period) return;

@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { requireSuperAdmin } from '@/lib/admin';
+import { requireAdminPermission } from '@/lib/admin';
 import { writeAdminAuditLog } from '@/lib/admin-audit';
 import { prisma } from '@/lib/prisma';
 
@@ -8,7 +8,9 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const auth = await requireSuperAdmin();
+    const auth = await requireAdminPermission('user_security.manage', {
+      requireTwoFactor: true,
+    });
     if (auth.error || !auth.actor) {
       return NextResponse.json({ error: auth.error }, { status: auth.status });
     }

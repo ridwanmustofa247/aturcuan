@@ -335,6 +335,8 @@ export function mapUserToSession(
     name: user.name,
     image: user.avatar,
     isSuperAdmin: user.isSuperAdmin,
+    adminRole: user.adminRole,
+    adminAccessEnabled: user.adminAccessEnabled,
     companyId: membership?.companyId || null,
     companyName: membership?.company?.name || null,
     companyLogo: membership?.company?.logo || null,

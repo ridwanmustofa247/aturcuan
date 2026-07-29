@@ -20,6 +20,9 @@
     "postinstall": "prisma generate",
     "db:push": "prisma db push",
     "db:seed:plans": "node scripts/seed-plan-prices.js",
+    "db:seed:plan-presentations": "node scripts/seed-plan-presentations.js",
+    "db:seed:plan-entitlements": "node scripts/seed-plan-entitlements.js",
+    "db:seed:admin-roles": "node scripts/seed-admin-roles.js",
     "db:migrate:sqlite": "node scripts/migrate-sqlite-to-postgres.js",
     "db:cutover:checklist": "node scripts/cutover-checklist.js",
     "db:verify:migrate": "node scripts/verify-migrate-local.js"

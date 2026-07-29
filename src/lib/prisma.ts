@@ -2,7 +2,7 @@ import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 
 /** Bump when adding models so HMR drops a stale PrismaClient. */
-const PRISMA_SCHEMA_VERSION = 16;
+const PRISMA_SCHEMA_VERSION = 20;
 
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
@@ -51,7 +51,17 @@ function getPrismaClient() {
       cached as
         | { planPriceVersion?: { findMany?: unknown } }
         | undefined
-    )?.planPriceVersion?.findMany === 'function';
+    )?.planPriceVersion?.findMany === 'function' &&
+    typeof (
+      cached as
+        | { planPresentation?: { findMany?: unknown } }
+        | undefined
+    )?.planPresentation?.findMany === 'function' &&
+    typeof (
+      cached as
+        | { planEntitlementConfig?: { findMany?: unknown } }
+        | undefined
+    )?.planEntitlementConfig?.findMany === 'function';
 
   if (
     cached &&

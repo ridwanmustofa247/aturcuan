@@ -13,33 +13,66 @@ import {
   LayoutDashboard,
   Store,
   Tags,
+  UserCog,
   Users,
   X,
 } from 'lucide-react';
 import BrandLogo from '@/components/BrandLogo';
 import UserAccountMenu from '@/components/UserAccountMenu';
 import MobileDashboardHeader from '@/components/MobileDashboardHeader';
+import {
+  AdminAccessProvider,
+  type AdminAccessValue,
+} from '@/components/AdminAccessProvider';
+import type { AdminPermission } from '@/lib/admin-permissions';
+
+type AdminAccess = AdminAccessValue;
+type AdminNavItem = {
+  name: string;
+  path: string;
+  icon: typeof Gauge;
+  exact: boolean;
+  permission?: AdminPermission;
+};
+
+function permissionForAdminPath(pathname: string): AdminPermission {
+  if (pathname.startsWith('/admin/team')) return 'admin_team.manage';
+  if (pathname.startsWith('/admin/users')) return 'users.read';
+  if (pathname.startsWith('/admin/subscriptions')) return 'subscriptions.manage';
+  if (pathname.startsWith('/admin/companies')) return 'companies.read';
+  if (pathname.startsWith('/admin/plans')) return 'plans.read';
+  if (pathname.startsWith('/admin/marketplace')) return 'marketplace.read';
+  if (pathname.startsWith('/admin/analytics')) return 'analytics.read';
+  if (pathname.startsWith('/admin/audit-logs')) return 'audit.read';
+  return 'overview.read';
+}
 
 function AdminSidebar({
   isOpen,
   setIsOpen,
+  access,
 }: {
   isOpen: boolean;
   setIsOpen: (val: boolean) => void;
+  access: AdminAccess;
 }) {
   const pathname = usePathname();
 
-  const navItems = [
-    { name: 'Ringkasan', path: '/admin', icon: Gauge, exact: true },
-    { name: 'Kelola User', path: '/admin/users', icon: Users, exact: false },
-    { name: 'Perusahaan', path: '/admin/companies', icon: Building2, exact: false },
-    { name: 'Kelola Langganan', path: '/admin/subscriptions', icon: CreditCard, exact: false },
-    { name: 'Plan & Harga', path: '/admin/plans', icon: Tags, exact: false },
-    { name: 'Marketplace', path: '/admin/marketplace', icon: Store, exact: false },
-    { name: 'Analitik', path: '/admin/analytics', icon: BarChart3, exact: false },
-    { name: 'Audit Log', path: '/admin/audit-logs', icon: ClipboardList, exact: false },
+  const allNavItems: AdminNavItem[] = [
+    { name: 'Ringkasan', path: '/admin', icon: Gauge, exact: true, permission: 'overview.read' },
+    { name: 'Kelola User', path: '/admin/users', icon: Users, exact: false, permission: 'users.read' },
+    { name: 'Perusahaan', path: '/admin/companies', icon: Building2, exact: false, permission: 'companies.read' },
+    { name: 'Kelola Langganan', path: '/admin/subscriptions', icon: CreditCard, exact: false, permission: 'subscriptions.manage' },
+    { name: 'Plan & Harga', path: '/admin/plans', icon: Tags, exact: false, permission: 'plans.read' },
+    { name: 'Marketplace', path: '/admin/marketplace', icon: Store, exact: false, permission: 'marketplace.read' },
+    { name: 'Analitik', path: '/admin/analytics', icon: BarChart3, exact: false, permission: 'analytics.read' },
+    { name: 'Audit Log', path: '/admin/audit-logs', icon: ClipboardList, exact: false, permission: 'audit.read' },
+    { name: 'Tim Admin', path: '/admin/team', icon: UserCog, exact: false, permission: 'admin_team.manage' },
     { name: 'Kembali ke App', path: '/dashboard', icon: LayoutDashboard, exact: true },
   ];
+  const navItems = allNavItems.filter(
+    (item) => !item.permission || access.permissions.includes(item.permission)
+  );
 
   return (
     <>
@@ -87,6 +120,10 @@ function AdminSidebar({
         </div>
 
         <div className="sidebar-footer">
+          <div className="admin-role-indicator">
+            <span>Hak akses</span>
+            <strong>{access.roleLabel}</strong>
+          </div>
           <UserAccountMenu isCollapsed={false} onNavigate={() => setIsOpen(false)} />
         </div>
       </div>
@@ -99,17 +136,24 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const router = useRouter();
   const pathname = usePathname();
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const [access, setAccess] = useState<AdminAccess | null>(null);
+  const [accessLoading, setAccessLoading] = useState(true);
   const adminUser = session?.user as
     | {
         name?: string | null;
         email?: string | null;
         image?: string | null;
         isSuperAdmin?: boolean;
+        adminRole?: string | null;
+        adminAccessEnabled?: boolean;
         twoFactorEnabled?: boolean;
         twoFactorVerified?: boolean;
       }
     | undefined;
-  const isSuperAdmin = Boolean(adminUser?.isSuperAdmin);
+  const hasSessionAdminAccess = Boolean(
+    adminUser?.isSuperAdmin ||
+      (adminUser?.adminAccessEnabled && adminUser.adminRole)
+  );
   const needsTwoFactor = Boolean(
     adminUser?.twoFactorEnabled && adminUser.twoFactorVerified === false
   );
@@ -125,12 +169,51 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         return;
       }
     }
-    if (status === 'authenticated' && !isSuperAdmin) {
+    if (status === 'authenticated' && !hasSessionAdminAccess) {
       router.replace('/dashboard');
     }
-  }, [isSuperAdmin, needsTwoFactor, router, session?.user, status]);
+  }, [hasSessionAdminAccess, needsTwoFactor, router, session?.user, status]);
 
-  if (status === 'loading') {
+  useEffect(() => {
+    if (
+      status !== 'authenticated' ||
+      !hasSessionAdminAccess ||
+      needsTwoFactor
+    ) {
+      return;
+    }
+
+    let active = true;
+    void fetch('/api/admin/access')
+      .then(async (response) => {
+        if (!response.ok) throw new Error(String(response.status));
+        return response.json() as Promise<AdminAccess>;
+      })
+      .then((nextAccess) => {
+        if (active) setAccess(nextAccess);
+      })
+      .catch(() => {
+        if (active) router.replace('/dashboard');
+      })
+      .finally(() => {
+        if (active) setAccessLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [hasSessionAdminAccess, needsTwoFactor, router, status]);
+
+  useEffect(() => {
+    if (
+      access &&
+      !access.permissions.includes(permissionForAdminPath(pathname))
+    ) {
+      router.replace('/admin');
+    }
+  }, [access, pathname, router]);
+
+  if (status === 'loading' || accessLoading) {
     return (
       <div style={{ height: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         <BrandLogo variant="mark" size={40} style={{ animation: 'pulse 1.5s infinite' }} />
@@ -146,17 +229,23 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     return null;
   }
 
-  if (status === 'unauthenticated' || !isSuperAdmin) {
+  if (status === 'unauthenticated' || !hasSessionAdminAccess || !access) {
     return null;
   }
 
   return (
     <div className="dashboard-shell" style={{ display: 'flex' }}>
-      <AdminSidebar isOpen={isSidebarOpen} setIsOpen={setIsSidebarOpen} />
+      <AdminSidebar
+        isOpen={isSidebarOpen}
+        setIsOpen={setIsSidebarOpen}
+        access={access}
+      />
 
       <div className="dashboard-main">
         <MobileDashboardHeader pathname={pathname} onMenuClick={() => setIsSidebarOpen(true)} />
-        <main className="main-content">{children}</main>
+        <main className="main-content">
+          <AdminAccessProvider value={access}>{children}</AdminAccessProvider>
+        </main>
       </div>
     </div>
   );

@@ -51,7 +51,10 @@ export async function middleware(req: NextRequest) {
   }
 
   if (pathname === '/admin' || pathname.startsWith('/admin/')) {
-    if (!token.isSuperAdmin) {
+    const hasAdminAccess =
+      Boolean(token.isSuperAdmin) ||
+      (Boolean(token.adminAccessEnabled) && typeof token.adminRole === 'string');
+    if (!hasAdminAccess) {
       const dash = req.nextUrl.clone();
       dash.pathname = '/dashboard';
       dash.search = '';

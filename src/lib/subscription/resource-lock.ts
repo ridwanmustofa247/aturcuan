@@ -1,7 +1,10 @@
 import { prisma } from '@/lib/prisma';
 import { DEFAULT_CATEGORY_NAMES } from '@/lib/bootstrap-company';
 import type { SubscriptionPlan } from './types';
-import { PLAN_LIMITS } from './plans';
+import {
+  findUpgradePlanForLimit,
+  getConfiguredPlanLimits,
+} from './plan-entitlements';
 import { getEffectivePlanForCompany } from './service';
 import type { SubscriptionViolation } from './enforce';
 
@@ -62,7 +65,7 @@ export async function getActiveResourceIds(
 
 export async function getAccountLockState(companyId: string) {
   const plan = await getEffectivePlanForCompany(companyId);
-  const limit = PLAN_LIMITS[plan].maxAccounts;
+  const limit = (await getConfiguredPlanLimits(plan)).maxAccounts;
   const accounts = await prisma.account.findMany({
     where: { companyId },
     orderBy: { id: 'asc' },
@@ -109,7 +112,10 @@ export async function requireAccountWritable(
   if (limit == null) return null;
   if (lockedIds.size === 0) return null;
   if (activeIds.has(accountId)) return null;
-  return resourceLockedViolation('Rekening ini', nextUpgradePlan(plan));
+  return resourceLockedViolation(
+    'Rekening ini',
+    await findUpgradePlanForLimit(plan, 'maxAccounts', activeIds.size)
+  );
 }
 
 export async function requireAccountsWritable(
@@ -139,7 +145,7 @@ export async function requireCategoryWritable(
   categoryId: string
 ): Promise<SubscriptionViolation | null> {
   const plan = await getEffectivePlanForCompany(companyId);
-  const limit = PLAN_LIMITS[plan].maxCustomCategories;
+  const limit = (await getConfiguredPlanLimits(plan)).maxCustomCategories;
   if (limit == null) return null;
 
   const category = await prisma.category.findFirst({
@@ -151,7 +157,10 @@ export async function requireCategoryWritable(
 
   const activeIds = await getActiveResourceIds(companyId, 'custom_categories', limit);
   if (activeIds.has(categoryId)) return null;
-  return resourceLockedViolation('Kategori custom ini', nextUpgradePlan(plan));
+  return resourceLockedViolation(
+    'Kategori custom ini',
+    await findUpgradePlanForLimit(plan, 'maxCustomCategories', activeIds.size)
+  );
 }
 
 export async function requireAllocationWritable(
@@ -159,12 +168,19 @@ export async function requireAllocationWritable(
   allocationCategoryId: string
 ): Promise<SubscriptionViolation | null> {
   const plan = await getEffectivePlanForCompany(companyId);
-  const limit = PLAN_LIMITS[plan].maxAllocationCategories;
+  const limit = (await getConfiguredPlanLimits(plan)).maxAllocationCategories;
   if (limit == null) return null;
 
   const activeIds = await getActiveResourceIds(companyId, 'allocation_categories', limit);
   if (activeIds.has(allocationCategoryId)) return null;
-  return resourceLockedViolation('Kantong alokasi ini', nextUpgradePlan(plan));
+  return resourceLockedViolation(
+    'Kantong alokasi ini',
+    await findUpgradePlanForLimit(
+      plan,
+      'maxAllocationCategories',
+      activeIds.size
+    )
+  );
 }
 
 export function nextUpgradePlan(plan: SubscriptionPlan): SubscriptionPlan {

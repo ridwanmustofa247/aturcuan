@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { NextResponse } from 'next/server';
-import { requireSuperAdmin } from '@/lib/admin';
+import { requireAdminPermission } from '@/lib/admin';
 import { paginationPayload, parseAdminPagination } from '@/lib/admin-api';
 import { prisma } from '@/lib/prisma';
 import { PLAN_LABELS, normalizePlan } from '@/lib/subscription/plans';
@@ -12,7 +12,7 @@ const ACCOUNT_TYPES = ['BUSINESS', 'INDIVIDUAL'] as const;
 
 export async function GET(req: Request) {
   try {
-    const auth = await requireSuperAdmin();
+    const auth = await requireAdminPermission('companies.read');
     if (auth.error) {
       return NextResponse.json({ error: auth.error }, { status: auth.status });
     }

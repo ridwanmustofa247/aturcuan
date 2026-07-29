@@ -3,6 +3,7 @@
 import { Suspense } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useSession } from 'next-auth/react';
+import { useSubscriptionCapabilities } from '@/components/SubscriptionCapabilitiesProvider';
 import { FileText } from 'lucide-react';
 import UpgradePrompt from '@/components/UpgradePrompt';
 import InvoicesView from '@/components/invoices/InvoicesView';
@@ -39,15 +40,14 @@ function parseTab(value: string | null): InvoicingTab {
 }
 
 function InvoicesPageInner() {
-  const { data: session, status: sessionStatus } = useSession();
+  const { status: sessionStatus } = useSession();
   const searchParams = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
   const activeTab = parseTab(searchParams.get('tab'));
 
-  const effectivePlan =
-    (session?.user as { effectivePlan?: string } | undefined)?.effectivePlan ?? 'FREE';
-  const canUseInvoicing = effectivePlan === 'PRO' || effectivePlan === 'BUSINESS';
+  const { loading: capabilitiesLoading, features } = useSubscriptionCapabilities();
+  const canUseInvoicing = features.invoicing;
 
   const switchTab = (tab: InvoicingTab) => {
     const params = new URLSearchParams(searchParams.toString());
@@ -60,7 +60,7 @@ function InvoicesPageInner() {
     router.replace(q ? `${pathname}?${q}` : pathname, { scroll: false });
   };
 
-  if (sessionStatus !== 'loading' && !canUseInvoicing) {
+  if (sessionStatus !== 'loading' && !capabilitiesLoading && !canUseInvoicing) {
     return (
       <div>
         <div className="page-header">
@@ -69,7 +69,7 @@ function InvoicesPageInner() {
             <p className="page-subtitle">Pantau penagihan dan pembayaran pelanggan</p>
           </div>
         </div>
-        <UpgradePrompt message="Fitur invoicing tersedia di paket Pro dan Business untuk membuat invoice, mencatat pembayaran, dan mengirim pengingat." />
+        <UpgradePrompt message="Fitur invoicing belum aktif pada plan ini. Upgrade ke plan yang menyediakan akses untuk membuat invoice, mencatat pembayaran, dan mengirim pengingat." />
         <div className="glass-card feature-locked-preview">
           <div className="feature-locked-preview-icon" aria-hidden="true">
             <FileText size={28} />
