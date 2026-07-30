@@ -1,8 +1,13 @@
 import { NextResponse } from 'next/server';
-import { requireAdminPermission } from '@/lib/admin';
+import { adminAuthErrorBody, requireAdminPermission } from '@/lib/admin';
 import { writeAdminAuditLog } from '@/lib/admin-audit';
+import {
+  serializePlanPresentation,
+  validatePlanPresentationInput,
+} from '@/lib/plan-presentation';
 import { prisma } from '@/lib/prisma';
 import {
+  describePlanEntitlements,
   planLimitsToDatabaseData,
   serializePlanEntitlement,
   validatePlanEntitlementInput,
@@ -19,7 +24,7 @@ export async function PUT(
       requireTwoFactor: true,
     });
     if (auth.error || !auth.actor) {
-      return NextResponse.json({ error: auth.error }, { status: auth.status });
+      return NextResponse.json(adminAuthErrorBody(auth), { status: auth.status });
     }
 
     const { plan: rawPlan } = await params;
@@ -31,42 +36,131 @@ export async function PUT(
       );
     }
 
-    const validation = validatePlanEntitlementInput(await req.json());
-    if (!validation.ok) {
+    const body: unknown = await req.json();
+    const entitlementValidation = validatePlanEntitlementInput(body);
+    if (!entitlementValidation.ok) {
       return NextResponse.json(
-        { error: validation.error, code: validation.code },
+        { error: entitlementValidation.error, code: entitlementValidation.code },
         { status: 400 }
       );
     }
-    const limits = validation.value;
+    const limits = entitlementValidation.value;
+    const automaticFeatures = describePlanEntitlements(limits);
+    const presentationInput =
+      body && typeof body === 'object' && !Array.isArray(body)
+        ? (body as Record<string, unknown>).presentation
+        : null;
+    const presentationFields =
+      presentationInput &&
+      typeof presentationInput === 'object' &&
+      !Array.isArray(presentationInput)
+        ? presentationInput
+        : {};
+    const presentationValidation = validatePlanPresentationInput({
+      ...presentationFields,
+      features: automaticFeatures,
+    });
+    if (!presentationValidation.ok) {
+      return NextResponse.json(
+        { error: presentationValidation.error, code: presentationValidation.code },
+        { status: 400 }
+      );
+    }
+    const presentationInputValue = presentationValidation.value;
     const data = planLimitsToDatabaseData(limits);
 
     const saved = await prisma.$transaction(async (tx) => {
-      const previous = await tx.planEntitlementConfig.findUnique({ where: { plan } });
+      const [previousEntitlement, previousPresentation] = await Promise.all([
+        tx.planEntitlementConfig.findUnique({ where: { plan } }),
+        tx.planPresentation.findUnique({ where: { plan } }),
+      ]);
+      if (presentationInputValue.isFeatured) {
+        await tx.planPresentation.updateMany({
+          where: { plan: { not: plan }, isFeatured: true },
+          data: { isFeatured: false, updatedById: auth.userId },
+        });
+      }
       const entitlement = await tx.planEntitlementConfig.upsert({
         where: { plan },
         update: { ...data, updatedById: auth.userId },
         create: { plan, ...data, updatedById: auth.userId },
       });
-
-      await writeAdminAuditLog(tx, auth.actor, {
-        action: 'PLAN_ENTITLEMENTS_UPDATED',
-        targetType: 'PLAN_ENTITLEMENT',
-        targetId: entitlement.id,
-        summary: `Memperbarui batas penggunaan dan akses sistem plan ${plan}`,
-        changes: {
-          before: previous ? serializePlanEntitlement(previous).limits : null,
-          after: limits,
+      const presentation = await tx.planPresentation.upsert({
+        where: { plan },
+        update: {
+          displayName: presentationInputValue.displayName,
+          tagline: presentationInputValue.tagline,
+          badge: presentationInputValue.badge,
+          isVisible: presentationInputValue.isVisible,
+          isFeatured: presentationInputValue.isFeatured,
+          sortOrder: presentationInputValue.sortOrder,
+          updatedById: auth.userId,
+        },
+        create: {
+          plan,
+          displayName: presentationInputValue.displayName,
+          tagline: presentationInputValue.tagline,
+          badge: presentationInputValue.badge,
+          featuresJson: JSON.stringify(automaticFeatures),
+          isVisible: presentationInputValue.isVisible,
+          isFeatured: presentationInputValue.isFeatured,
+          sortOrder: presentationInputValue.sortOrder,
+          updatedById: auth.userId,
         },
       });
-      return entitlement;
+
+      await writeAdminAuditLog(tx, auth.actor, {
+        action: 'PLAN_CONFIGURATION_UPDATED',
+        targetType: 'PLAN_CONFIGURATION',
+        targetId: entitlement.id,
+        summary: `Memperbarui tampilan, batas penggunaan, dan akses sistem plan ${plan}`,
+        changes: {
+          before: {
+            limits: previousEntitlement
+              ? serializePlanEntitlement(previousEntitlement).limits
+              : null,
+            presentation: previousPresentation
+              ? {
+                  displayName: previousPresentation.displayName,
+                  tagline: previousPresentation.tagline,
+                  badge: previousPresentation.badge,
+                  isVisible: previousPresentation.isVisible,
+                  isFeatured: previousPresentation.isFeatured,
+                  sortOrder: previousPresentation.sortOrder,
+                }
+              : null,
+          },
+          after: {
+            limits,
+            presentation: {
+              displayName: presentationInputValue.displayName,
+              tagline: presentationInputValue.tagline,
+              badge: presentationInputValue.badge,
+              isVisible: presentationInputValue.isVisible,
+              isFeatured: presentationInputValue.isFeatured,
+              sortOrder: presentationInputValue.sortOrder,
+            },
+          },
+        },
+      });
+      return { entitlement, presentation };
     });
 
-    return NextResponse.json(serializePlanEntitlement(saved));
+    return NextResponse.json({
+      entitlement: serializePlanEntitlement(saved.entitlement),
+      presentation: serializePlanPresentation(
+        saved.presentation,
+        undefined,
+        automaticFeatures
+      ),
+    });
   } catch (error) {
     console.error('PUT /api/admin/plans/[plan]/entitlements', error);
     return NextResponse.json(
-      { error: 'Gagal menyimpan batas dan akses plan', code: 'PLAN_ENTITLEMENTS_UPDATE_FAILED' },
+      {
+        error: 'Gagal menyimpan konfigurasi plan',
+        code: 'PLAN_CONFIGURATION_UPDATE_FAILED',
+      },
       { status: 500 }
     );
   }

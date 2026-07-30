@@ -3,7 +3,7 @@ import { getSubscriptionUsage } from '@/lib/subscription/enforce';
 import { PLAN_LABELS } from '@/lib/subscription/plans';
 import { getPlanEntitlements } from '@/lib/subscription/plan-entitlements';
 import { getTrialDaysRemaining, canStartTrial } from '@/lib/subscription/trial';
-import { isXenditConfigured } from '@/lib/billing/xendit';
+import { isMidtransConfigured } from '@/lib/billing/midtrans';
 import { requireCompanyAccess } from '@/lib/api-auth';
 import { getActivePlanPrices } from '@/lib/plan-pricing';
 import { getPlanPresentations } from '@/lib/plan-presentation';
@@ -54,7 +54,7 @@ export async function GET() {
       planEntitlements,
       trialDaysRemaining,
       canStartTrial: canStartTrial(subscription),
-      xenditConfigured: isXenditConfigured(),
+      midtransConfigured: isMidtransConfigured(),
       role,
       overLimit,
       hasOverLimit,

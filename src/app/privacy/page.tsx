@@ -5,6 +5,7 @@ import { siteConfig } from '@/lib/site-config';
 export const metadata: Metadata = {
   title: 'Kebijakan Privasi — AturCuan',
   description: 'Kebijakan privasi dan perlindungan data pengguna AturCuan.',
+  alternates: { canonical: '/privacy' },
 };
 
 const updatedAt = '14 Juli 2026';
@@ -51,7 +52,7 @@ export default function PrivacyPage() {
         <section>
           <h2>Pasal 4 — Berbagi Data dengan Pihak Ketiga</h2>
           <p>
-            Kami dapat membagikan data terbatas kepada penyedia layanan penting, seperti gateway pembayaran (Xendit)
+            Kami dapat membagikan data terbatas kepada penyedia layanan penting, seperti gateway pembayaran (Midtrans)
             untuk memproses transaksi langganan, dan penyedia email untuk notifikasi akun.
           </p>
         </section>

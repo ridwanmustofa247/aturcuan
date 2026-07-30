@@ -142,7 +142,7 @@ model BillingEntitlement {
   id                    String    @id @default(cuid())
   ownerUserId           String
   companyId             String
-  source                String // XENDIT | APPLE_APP_STORE | GOOGLE_PLAY | TRIAL | MANUAL
+  source                String // MIDTRANS | APPLE_APP_STORE | GOOGLE_PLAY | TRIAL | MANUAL
   externalId            String    @unique
   originalTransactionId String?
   productId             String?
@@ -288,7 +288,7 @@ model PlanEntitlementConfig {
   @@index([updatedById])
 }
 
-/// Server-side snapshot used to validate Xendit confirmations and webhooks.
+/// Server-side snapshot used to validate web checkout confirmations and webhooks.
 model BillingCheckoutSession {
   id               String           @id @default(cuid())
   orderId          String           @unique

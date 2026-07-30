@@ -154,6 +154,9 @@ export async function proxy(req: NextRequest) {
   if (pathname.startsWith('/api/')) {
     response.headers.set('Cache-Control', 'no-store');
   }
+  if (pathname.startsWith('/api/') || isProtectedPath(pathname)) {
+    response.headers.set('X-Robots-Tag', 'noindex, nofollow, noarchive');
+  }
   return response;
 }
 

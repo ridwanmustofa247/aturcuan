@@ -1,4 +1,5 @@
 import { addMonths, addYears } from 'date-fns';
+import { randomUUID } from 'crypto';
 import type { BillingInterval, SubscriptionPlan } from '@/lib/subscription/types';
 import { PAID_PLANS } from '@/lib/subscription/types';
 
@@ -15,10 +16,13 @@ export function buildOrderId(
   plan: string,
   interval: BillingInterval = 'monthly'
 ) {
-  const suffix = Date.now().toString(36);
+  const suffix = `${Date.now().toString(36)}-${randomUUID().slice(0, 8)}`;
   const intervalTag = interval === 'yearly' ? 'Y' : 'M';
-  // Full companyId so webhook can resolve workspace without gateway custom fields.
-  return `AC-${companyId}-${plan}-${intervalTag}-${suffix}`.replace(/[^a-zA-Z0-9-]/g, '');
+  // Midtrans Snap caps order_id at 50 chars. The full mapping lives in BillingCheckoutSession.
+  return `AC-${companyId.slice(0, 8)}-${plan}-${intervalTag}-${suffix}`.replace(
+    /[^a-zA-Z0-9-]/g,
+    ''
+  );
 }
 
 export function parseIntervalFromOrderId(orderId: string): BillingInterval {

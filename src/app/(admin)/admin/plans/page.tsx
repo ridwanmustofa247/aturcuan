@@ -7,8 +7,6 @@ import {
   Eye,
   EyeOff,
   History,
-  ListChecks,
-  Pencil,
   Plus,
   ShieldCheck,
   SlidersHorizontal,
@@ -18,6 +16,7 @@ import {
 } from 'lucide-react';
 import { formatDate } from '@/lib/utils';
 import { useAdminAccess } from '@/components/AdminAccessProvider';
+import { useGuardedFetch } from '@/components/TwoFactorSensitiveProvider';
 
 type PriceVersion = {
   id: string;
@@ -46,7 +45,6 @@ type PlanPresentation = {
   displayName: string;
   tagline: string;
   badge: string | null;
-  features: string[];
   isVisible: boolean;
   isFeatured: boolean;
   sortOrder: number;
@@ -176,6 +174,7 @@ function formatLimit(value: number | null) {
 
 export default function AdminPlansPage() {
   const { hasPermission } = useAdminAccess();
+  const guardedFetch = useGuardedFetch();
   const canManagePlans = hasPermission('plans.manage');
   const [data, setData] = useState<PlanResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -189,7 +188,6 @@ export default function AdminPlansPage() {
   const [effectiveFrom, setEffectiveFrom] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const [contentEditing, setContentEditing] = useState<PlanPresentation | null>(null);
   const [displayName, setDisplayName] = useState('');
   const [tagline, setTagline] = useState('');
   const [badge, setBadge] = useState('');
@@ -263,7 +261,7 @@ export default function AdminPlansPage() {
     setSaving(true);
     setError('');
     try {
-      const res = await fetch(`/api/admin/plans/${editing.plan}/prices`, {
+      const res = await guardedFetch(`/api/admin/plans/${editing.plan}/prices`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -298,7 +296,7 @@ export default function AdminPlansPage() {
     ) {
       return;
     }
-    const res = await fetch(`/api/admin/plans/${plan.plan}/prices/${version.id}`, {
+    const res = await guardedFetch(`/api/admin/plans/${plan.plan}/prices/${version.id}`, {
       method: 'DELETE',
     });
     const json = await res.json();
@@ -310,50 +308,17 @@ export default function AdminPlansPage() {
     await load();
   };
 
-  const openContentForm = (presentation: PlanPresentation) => {
-    setContentEditing(presentation);
-    setDisplayName(presentation.displayName);
-    setTagline(presentation.tagline);
-    setBadge(presentation.badge || '');
-    setIsVisible(presentation.isVisible);
-    setIsFeatured(presentation.isFeatured);
-    setSortOrder(String(presentation.sortOrder + 1));
-    setError('');
-  };
-
-  const savePresentation = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!contentEditing) return;
-    setSaving(true);
-    setError('');
-    try {
-      const res = await fetch(`/api/admin/plans/${contentEditing.plan}/presentation`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          displayName,
-          tagline,
-          badge,
-          features: contentEditing.features,
-          isVisible,
-          isFeatured,
-          sortOrder: Number(sortOrder) - 1,
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Gagal menyimpan tampilan plan');
-      setContentEditing(null);
-      setFeedback(`Tampilan plan ${displayName.trim()} berhasil diperbarui.`);
-      await load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal menyimpan tampilan plan');
-    } finally {
-      setSaving(false);
-    }
-  };
-
   const openEntitlementForm = (entitlement: PlanEntitlement) => {
+    const presentation = data?.presentations.find(
+      (item) => item.plan === entitlement.plan
+    );
     setEntitlementEditing(entitlement);
+    setDisplayName(presentation?.displayName || entitlement.plan);
+    setTagline(presentation?.tagline || '');
+    setBadge(presentation?.badge || '');
+    setIsVisible(presentation?.isVisible ?? true);
+    setIsFeatured(presentation?.isFeatured ?? false);
+    setSortOrder(String((presentation?.sortOrder ?? 0) + 1));
     setLimitValues(
       Object.fromEntries(
         LIMIT_FIELDS.map(({ key }) => [
@@ -404,7 +369,7 @@ export default function AdminPlansPage() {
     setSaving(true);
     setError('');
     try {
-      const response = await fetch(
+      const response = await guardedFetch(
         `/api/admin/plans/${entitlementEditing.plan}/entitlements`,
         {
           method: 'PUT',
@@ -412,24 +377,26 @@ export default function AdminPlansPage() {
           body: JSON.stringify({
             limits: nextLimits,
             features: featureAccess,
+            presentation: {
+              displayName,
+              tagline,
+              badge,
+              isVisible,
+              isFeatured,
+              sortOrder: Number(sortOrder) - 1,
+            },
           }),
         }
       );
       const json = await response.json();
       if (!response.ok) {
-        throw new Error(json.error || 'Gagal menyimpan batas dan akses sistem');
+        throw new Error(json.error || 'Gagal menyimpan konfigurasi plan');
       }
-      const label =
-        data?.presentations.find(
-          (presentation) => presentation.plan === entitlementEditing.plan
-        )?.displayName || entitlementEditing.plan;
       setEntitlementEditing(null);
-      setFeedback(`Batas dan akses sistem ${label} berhasil diperbarui.`);
+      setFeedback(`Plan ${displayName.trim()} berhasil diperbarui.`);
       await load();
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : 'Gagal menyimpan batas dan akses sistem'
-      );
+      setError(err instanceof Error ? err.message : 'Gagal menyimpan konfigurasi plan');
     } finally {
       setSaving(false);
     }
@@ -465,87 +432,6 @@ export default function AdminPlansPage() {
         <div className="glass-card-static admin-empty">Memuat plan...</div>
       ) : (
         <>
-          <section className="admin-plan-content-section">
-            <div className="admin-section-heading admin-plan-content-heading">
-              <div>
-                <ListChecks size={18} />
-                <div>
-                  <h2>Tampilan plan</h2>
-                  <p>
-                    Atur nama, deskripsi, badge, dan urutan. Daftar fitur dibuat
-                    otomatis dari batas & akses sistem.
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            <div className="admin-plan-content-grid">
-              {data?.presentations.map((presentation) => (
-                <article
-                  className={[
-                    'glass-card-static',
-                    'admin-plan-content-card',
-                    presentation.isFeatured ? 'is-featured' : '',
-                    !presentation.isVisible ? 'is-hidden' : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' ')}
-                  key={presentation.plan}
-                >
-                  <div className="admin-plan-content-card-top">
-                    <div>
-                      <span className="admin-plan-code">{presentation.plan}</span>
-                      <h3>{presentation.displayName}</h3>
-                    </div>
-                    <span
-                      className={`badge ${
-                        presentation.isVisible ? 'badge-emerald' : 'badge-gray'
-                      }`}
-                    >
-                      {presentation.isVisible ? (
-                        <>
-                          <Eye size={12} /> Tampil
-                        </>
-                      ) : (
-                        <>
-                          <EyeOff size={12} /> Disembunyikan
-                        </>
-                      )}
-                    </span>
-                  </div>
-
-                  {presentation.badge ? (
-                    <span className="admin-plan-marketing-badge">
-                      <Sparkles size={13} /> {presentation.badge}
-                    </span>
-                  ) : null}
-                  <p className="admin-plan-tagline">{presentation.tagline}</p>
-                  <span className="admin-plan-auto-feature-label">
-                    Fitur otomatis dari aturan sistem
-                  </span>
-                  <ul className="admin-plan-feature-preview">
-                    {presentation.features.map((feature) => (
-                      <li key={feature}>{feature}</li>
-                    ))}
-                  </ul>
-                  <div className="admin-plan-content-meta">
-                    <span>Urutan {presentation.sortOrder + 1}</span>
-                    {presentation.isFeatured ? <span>Plan unggulan</span> : null}
-                  </div>
-                  {canManagePlans ? (
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      onClick={() => openContentForm(presentation)}
-                    >
-                      <Pencil size={15} /> Atur tampilan
-                    </button>
-                  ) : null}
-                </article>
-              ))}
-            </div>
-          </section>
-
           <section className="admin-plan-entitlement-section">
             <div className="admin-section-heading admin-plan-content-heading">
               <div>
@@ -553,8 +439,8 @@ export default function AdminPlansPage() {
                 <div>
                   <h2>Batas & akses sistem</h2>
                   <p>
-                    Pengaturan ini benar-benar dipakai untuk mengizinkan atau menolak
-                    tindakan pengguna. Menurunkan batas tidak menghapus data lama.
+                    Satu pengaturan untuk tampilan plan, kuota, dan akses fitur.
+                    Landing page serta Billing mengikuti perubahan ini secara otomatis.
                   </p>
                 </div>
               </div>
@@ -570,7 +456,14 @@ export default function AdminPlansPage() {
                 ).length;
                 return (
                   <article
-                    className="glass-card-static admin-plan-entitlement-card"
+                    className={[
+                      'glass-card-static',
+                      'admin-plan-entitlement-card',
+                      presentation?.isFeatured ? 'is-featured' : '',
+                      presentation && !presentation.isVisible ? 'is-hidden' : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
                     key={entitlement.plan}
                   >
                     <div className="admin-plan-content-card-top">
@@ -578,9 +471,35 @@ export default function AdminPlansPage() {
                         <span className="admin-plan-code">{entitlement.plan}</span>
                         <h3>{presentation?.displayName || entitlement.plan}</h3>
                       </div>
-                      <span className="badge badge-blue">
-                        {activeFeatures}/{FEATURE_FIELDS.length} fitur
+                      <span
+                        className={`badge ${
+                          presentation?.isVisible ? 'badge-emerald' : 'badge-gray'
+                        }`}
+                      >
+                        {presentation?.isVisible ? (
+                          <>
+                            <Eye size={12} /> Tampil
+                          </>
+                        ) : (
+                          <>
+                            <EyeOff size={12} /> Disembunyikan
+                          </>
+                        )}
                       </span>
+                    </div>
+
+                    {presentation?.badge ? (
+                      <span className="admin-plan-marketing-badge">
+                        <Sparkles size={13} /> {presentation.badge}
+                      </span>
+                    ) : null}
+                    <p className="admin-plan-tagline">
+                      {presentation?.tagline || 'Belum ada deskripsi plan.'}
+                    </p>
+                    <div className="admin-plan-content-meta">
+                      <span>{activeFeatures}/{FEATURE_FIELDS.length} fitur aktif</span>
+                      <span>Urutan {(presentation?.sortOrder ?? 0) + 1}</span>
+                      {presentation?.isFeatured ? <span>Plan unggulan</span> : null}
                     </div>
 
                     <dl className="admin-plan-limit-summary">
@@ -618,7 +537,7 @@ export default function AdminPlansPage() {
                         className="btn btn-primary"
                         onClick={() => openEntitlementForm(entitlement)}
                       >
-                        <SlidersHorizontal size={15} /> Atur batas & akses
+                        <SlidersHorizontal size={15} /> Atur plan
                       </button>
                     ) : null}
                   </article>
@@ -811,128 +730,6 @@ export default function AdminPlansPage() {
         </div>
       ) : null}
 
-      {contentEditing ? (
-        <div className="modal-overlay" onClick={() => setContentEditing(null)}>
-          <form
-            className="modal-content admin-plan-content-modal"
-            onSubmit={savePresentation}
-            onClick={(event) => event.stopPropagation()}
-          >
-            <div className="modal-header">
-              <div>
-                <h2>Atur tampilan plan {contentEditing.displayName}</h2>
-                <p>
-                  Daftar fitur dibuat otomatis dari batas & akses sistem dan tidak
-                  perlu ditulis ulang di sini.
-                </p>
-              </div>
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                onClick={() => setContentEditing(null)}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            <div className="admin-plan-form-grid">
-              <label className="form-group">
-                <span>Nama yang ditampilkan</span>
-                <input
-                  className="form-input"
-                  value={displayName}
-                  maxLength={40}
-                  onChange={(event) => setDisplayName(event.target.value)}
-                  required
-                />
-              </label>
-              <label className="form-group">
-                <span>Badge (opsional)</span>
-                <input
-                  className="form-input"
-                  value={badge}
-                  maxLength={40}
-                  placeholder="Contoh: Paling populer"
-                  onChange={(event) => setBadge(event.target.value)}
-                />
-              </label>
-            </div>
-
-            <label className="form-group">
-              <span>Deskripsi singkat</span>
-              <textarea
-                className="form-input admin-plan-tagline-input"
-                value={tagline}
-                maxLength={180}
-                rows={3}
-                onChange={(event) => setTagline(event.target.value)}
-                required
-              />
-              <small>{tagline.length}/180 karakter</small>
-            </label>
-
-            <div className="admin-plan-form-grid admin-plan-settings">
-              <label className="form-group">
-                <span>Urutan tampil</span>
-                <input
-                  className="form-input"
-                  type="number"
-                  min="1"
-                  max="100"
-                  value={sortOrder}
-                  onChange={(event) => setSortOrder(event.target.value)}
-                  required
-                />
-                <small>Angka 1 tampil paling awal.</small>
-              </label>
-              <div className="admin-plan-toggle-stack">
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={isVisible}
-                    onChange={(event) => {
-                      setIsVisible(event.target.checked);
-                      if (!event.target.checked) setIsFeatured(false);
-                    }}
-                  />
-                  <span>
-                    <strong>Tampilkan plan</strong>
-                    <small>Muncul di landing page dan pilihan Billing.</small>
-                  </span>
-                </label>
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={isFeatured}
-                    onChange={(event) => {
-                      setIsFeatured(event.target.checked);
-                      if (event.target.checked) setIsVisible(true);
-                    }}
-                  />
-                  <span>
-                    <strong>Jadikan plan unggulan</strong>
-                    <small>Memberi sorotan visual dan badge rekomendasi.</small>
-                  </span>
-                </label>
-              </div>
-            </div>
-
-            <div className="modal-footer">
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => setContentEditing(null)}
-              >
-                Batal
-              </button>
-              <button className="btn btn-primary" disabled={saving}>
-                {saving ? 'Menyimpan...' : 'Simpan tampilan'}
-              </button>
-            </div>
-          </form>
-        </div>
-      ) : null}
-
       {entitlementEditing ? (
         <div className="modal-overlay" onClick={() => setEntitlementEditing(null)}>
           <form
@@ -942,13 +739,11 @@ export default function AdminPlansPage() {
           >
             <div className="modal-header">
               <div>
-                <h2>
-                  Batas & akses{' '}
-                  {data?.presentations.find(
-                    (presentation) => presentation.plan === entitlementEditing.plan
-                  )?.displayName || entitlementEditing.plan}
-                </h2>
-                <p>Perubahan berlaku langsung untuk seluruh workspace pada plan ini.</p>
+                <h2>Atur plan {displayName || entitlementEditing.plan}</h2>
+                <p>
+                  Tampilan pelanggan, batas penggunaan, dan akses fitur disimpan
+                  bersama.
+                </p>
               </div>
               <button
                 type="button"
@@ -958,6 +753,91 @@ export default function AdminPlansPage() {
                 <X size={18} />
               </button>
             </div>
+
+            <fieldset className="admin-plan-feature-editor admin-entitlement-fieldset">
+              <legend>Tampilan di landing page &amp; Billing</legend>
+              <div className="admin-plan-form-grid">
+                <label className="form-group">
+                  <span>Nama plan</span>
+                  <input
+                    className="form-input"
+                    value={displayName}
+                    maxLength={40}
+                    onChange={(event) => setDisplayName(event.target.value)}
+                    required
+                  />
+                </label>
+                <label className="form-group">
+                  <span>Badge (opsional)</span>
+                  <input
+                    className="form-input"
+                    value={badge}
+                    maxLength={40}
+                    placeholder="Contoh: Paling populer"
+                    onChange={(event) => setBadge(event.target.value)}
+                  />
+                </label>
+              </div>
+
+              <label className="form-group">
+                <span>Deskripsi singkat</span>
+                <textarea
+                  className="form-input admin-plan-tagline-input"
+                  value={tagline}
+                  maxLength={180}
+                  rows={2}
+                  onChange={(event) => setTagline(event.target.value)}
+                  required
+                />
+                <small>{tagline.length}/180 karakter</small>
+              </label>
+
+              <div className="admin-plan-form-grid admin-plan-settings">
+                <label className="form-group">
+                  <span>Urutan tampil</span>
+                  <input
+                    className="form-input"
+                    type="number"
+                    min="1"
+                    max="100"
+                    value={sortOrder}
+                    onChange={(event) => setSortOrder(event.target.value)}
+                    required
+                  />
+                  <small>Angka 1 tampil paling awal.</small>
+                </label>
+                <div className="admin-plan-toggle-stack">
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={isVisible}
+                      onChange={(event) => {
+                        setIsVisible(event.target.checked);
+                        if (!event.target.checked) setIsFeatured(false);
+                      }}
+                    />
+                    <span>
+                      <strong>Tampilkan plan</strong>
+                      <small>Muncul di landing page dan Billing.</small>
+                    </span>
+                  </label>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={isFeatured}
+                      onChange={(event) => {
+                        setIsFeatured(event.target.checked);
+                        if (event.target.checked) setIsVisible(true);
+                      }}
+                    />
+                    <span>
+                      <strong>Plan unggulan</strong>
+                      <small>Memberi sorotan dan rekomendasi.</small>
+                    </span>
+                  </label>
+                </div>
+              </div>
+            </fieldset>
 
             <div className="admin-entitlement-warning">
               <ShieldCheck size={18} />
@@ -1050,7 +930,7 @@ export default function AdminPlansPage() {
                 Batal
               </button>
               <button className="btn btn-primary" disabled={saving}>
-                {saving ? 'Menyimpan...' : 'Terapkan ke sistem'}
+                {saving ? 'Menyimpan...' : 'Simpan plan'}
               </button>
             </div>
           </form>

@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import {
   ArrowRight,
@@ -22,6 +23,30 @@ import { getActivePlanPrices } from '@/lib/plan-pricing';
 import { getPlanPresentations } from '@/lib/plan-presentation';
 
 export const dynamic = 'force-dynamic';
+
+export const metadata: Metadata = {
+  title: 'AturCuan - Aplikasi Keuangan untuk UMKM & Pribadi',
+  description:
+    'Catat pemasukan, pengeluaran, saldo rekening, alokasi dana, dan laporan keuangan UMKM atau pribadi dalam satu aplikasi.',
+  alternates: {
+    canonical: '/',
+  },
+  openGraph: {
+    type: 'website',
+    locale: 'id_ID',
+    url: '/',
+    siteName: 'AturCuan',
+    title: 'AturCuan - Aplikasi Keuangan untuk UMKM & Pribadi',
+    description:
+      'Kelola arus kas, rekening, alokasi dana, dan laporan keuangan tanpa spreadsheet yang rumit.',
+  },
+  twitter: {
+    card: 'summary',
+    title: 'AturCuan - Aplikasi Keuangan untuk UMKM & Pribadi',
+    description:
+      'Kelola arus kas, rekening, alokasi dana, dan laporan keuangan tanpa spreadsheet yang rumit.',
+  },
+};
 
 const STEPS = [
   {

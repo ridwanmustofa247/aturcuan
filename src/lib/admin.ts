@@ -7,6 +7,23 @@ import {
   resolveAdminRole,
   type AdminPermission,
 } from '@/lib/admin-permissions';
+import {
+  TWO_FACTOR_SENSITIVE_REQUIRED,
+  TWO_FACTOR_SENSITIVE_REQUIRED_MESSAGE,
+} from '@/lib/two-factor-constants';
+
+export function adminAuthErrorBody(auth: {
+  error: string | null;
+  status: number;
+}) {
+  return {
+    error: auth.error,
+    ...(auth.status === 403 &&
+    auth.error === TWO_FACTOR_SENSITIVE_REQUIRED_MESSAGE
+      ? { code: TWO_FACTOR_SENSITIVE_REQUIRED }
+      : {}),
+  };
+}
 
 export function getSuperAdminEmails(): string[] {
   return (process.env.SUPER_ADMIN_EMAILS || '')
@@ -156,7 +173,7 @@ export async function requireAdminPermission(
     (!dbUser.twoFactorSensitiveUntil || dbUser.twoFactorSensitiveUntil <= new Date())
   ) {
     return {
-      error: 'Konfirmasi ulang autentikasi dua langkah diperlukan untuk tindakan sensitif ini',
+      error: TWO_FACTOR_SENSITIVE_REQUIRED_MESSAGE,
       status: 403 as const,
       session: null,
       userId: null,

@@ -53,7 +53,8 @@ PWA, konfigurasi deployment, secret, dan dependency langsung.
 - Cron yang mengubah state hanya menerima `POST`.
 - Login web/mobile memakai dummy bcrypt untuk mengurangi user enumeration lewat
   timing; password dibatasi maksimal 128 karakter.
-- URL pembayaran Xendit dibatasi ke HTTPS pada domain `xendit.co`.
+- URL redirect pembayaran dibatasi ke host dan path resmi Midtrans; aktivasi plan memerlukan signature,
+  order, mata uang, dan nominal yang cocok dengan snapshot checkout server.
 - Webhook deployment membatasi body, menolak replay delivery, memvalidasi secret,
   port, dan branch, serta mengunci deploy sampai proses selesai.
 - SheetJS npm 0.18.5 diganti dengan rilis resmi 0.20.3 dari CDN otoritatif

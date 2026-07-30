@@ -34,6 +34,8 @@ import SyncDateRangePicker, {
   type SyncDateRange,
 } from '@/components/marketplace/SyncDateRangePicker';
 import CurrencyInput from '@/components/CurrencyInput';
+import UpgradePrompt from '@/components/UpgradePrompt';
+import { useSubscriptionCapabilities } from '@/components/SubscriptionCapabilitiesProvider';
 import { formatCurrency, parseInputCurrency } from '@/lib/utils';
 
 type Tab = 'overview' | 'orders' | 'fulfillment' | 'products' | 'ads' | 'integrations';
@@ -299,6 +301,8 @@ type SyncSummary = {
 
 export default function MarketplacePage() {
   const { data: session } = useSession();
+  const { loading: capabilitiesLoading, features } = useSubscriptionCapabilities();
+  const canUseMarketplace = features.marketplace;
   const isSuperAdmin = Boolean(
     (session?.user as { isSuperAdmin?: boolean } | undefined)?.isSuperAdmin
   );
@@ -503,22 +507,35 @@ export default function MarketplacePage() {
   );
 
   useEffect(() => {
+    if (capabilitiesLoading || !canUseMarketplace) return;
     // Data loading is intentionally tied to the selected accounting period.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadData();
-  }, [loadData]);
+  }, [canUseMarketplace, capabilitiesLoading, loadData]);
 
   useEffect(() => {
+    if (capabilitiesLoading || !canUseMarketplace) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void loadOrders();
-  }, [loadOrders]);
+  }, [canUseMarketplace, capabilitiesLoading, loadOrders]);
 
   useEffect(() => {
-    if (tab === 'fulfillment' && isSuperAdmin) {
+    if (
+      !capabilitiesLoading &&
+      canUseMarketplace &&
+      tab === 'fulfillment' &&
+      isSuperAdmin
+    ) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       void loadFulfillment();
     }
-  }, [isSuperAdmin, loadFulfillment, tab]);
+  }, [
+    canUseMarketplace,
+    capabilitiesLoading,
+    isSuperAdmin,
+    loadFulfillment,
+    tab,
+  ]);
 
   useEffect(() => {
     const nextSearch = orderSearchInput.trim();
@@ -937,6 +954,59 @@ export default function MarketplacePage() {
     });
     setBusy(null);
   };
+
+  if (capabilitiesLoading) {
+    return (
+      <div className="marketplace-page">
+        <div className="page-header marketplace-header">
+          <div>
+            <h1 className="page-title">Marketplace</h1>
+            <p className="page-subtitle">Memeriksa akses plan Anda…</p>
+          </div>
+        </div>
+        <div className="glass-card feature-locked-preview">
+          <Loader2 size={28} className="spin" aria-label="Memuat" />
+        </div>
+      </div>
+    );
+  }
+
+  if (!canUseMarketplace) {
+    return (
+      <div className="marketplace-page">
+        <div className="page-header marketplace-header">
+          <div>
+            <h1 className="page-title">Marketplace</h1>
+            <p className="page-subtitle">
+              Pantau penjualan, biaya, dan laba toko online dari satu tempat.
+            </p>
+          </div>
+        </div>
+
+        <UpgradePrompt
+          message="Marketplace terkunci pada plan Free. Upgrade ke Pro atau Business untuk menghubungkan toko dan menyinkronkan data penjualan."
+          upgradePlan="PRO"
+        />
+
+        <div className="glass-card feature-locked-preview">
+          <div className="feature-locked-preview-icon" aria-hidden="true">
+            <ShoppingBag size={28} />
+          </div>
+          <h2>Buka analisis Marketplace</h2>
+          <p>
+            Hubungkan toko online Anda untuk melihat laba bersih setelah biaya
+            marketplace, HPP, dan iklan.
+          </p>
+          <ul>
+            <li>Integrasi TikTok Shop dan Shopee</li>
+            <li>Sinkronisasi pesanan, produk, biaya, dan iklan</li>
+            <li>Perhitungan laba bersih dan margin otomatis</li>
+            <li>Analisis tren penjualan dan ekspor laporan</li>
+          </ul>
+        </div>
+      </div>
+    );
+  }
 
   const totals = overview?.totals ?? EMPTY_TOTALS;
   const totalSales = Math.max(0, totals.grossSales - totals.sellerDiscount);

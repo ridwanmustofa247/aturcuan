@@ -5,6 +5,7 @@ import { siteConfig } from '@/lib/site-config';
 export const metadata: Metadata = {
   title: 'Syarat & Ketentuan — AturCuan',
   description: 'Syarat dan ketentuan penggunaan layanan AturCuan.',
+  alternates: { canonical: '/terms' },
 };
 
 const updatedAt = '14 Juli 2026';
@@ -52,7 +53,7 @@ export default function TermsPage() {
               <strong>Transaksi</strong> adalah pembayaran langganan yang dilakukan Pembeli melalui Payment Gateway.
             </li>
             <li>
-              <strong>Payment Gateway</strong> adalah penyedia layanan pembayaran (Xendit) yang memproses
+              <strong>Payment Gateway</strong> adalah penyedia layanan pembayaran (Midtrans) yang memproses
               pembayaran atas nama Penjual.
             </li>
             <li>
@@ -121,18 +122,18 @@ export default function TermsPage() {
           <h2>Pasal 5 — Pembayaran</h2>
           <ol>
             <li>
-              Pembayaran langganan diproses melalui <strong>Xendit</strong> sebagai Payment Gateway resmi Penjual.
+              Pembayaran langganan diproses melalui <strong>Midtrans</strong> sebagai Payment Gateway resmi Penjual.
             </li>
             <li>
               Metode pembayaran yang tersedia meliputi antara lain: Virtual Account, transfer bank, kartu kredit,
-              QRIS, dan e-wallet lain sesuai ketersediaan di Xendit.
+              QRIS, dan e-wallet lain sesuai ketersediaan di Midtrans.
             </li>
             <li>
               Pembeli wajib menyelesaikan pembayaran sesuai instruksi hingga muncul konfirmasi transaksi berhasil.
             </li>
             <li>
               Penjual tidak menyimpan data kartu kredit Pembeli. Seluruh data pembayaran sensitif diproses oleh
-              Xendit.
+              Midtrans.
             </li>
             <li>
               Bukti transaksi disimpan oleh Penjual minimal 24 bulan sejak tanggal transaksi untuk keperluan

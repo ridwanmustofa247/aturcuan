@@ -140,10 +140,10 @@ Semua route di bawah ini memanggil `requireFeature(companyId, 'debts')`.
 | Method | Path | Keterangan |
 |--------|------|------------|
 | GET | `/api/billing` | Plan efektif, usage, harga, trial flags |
-| POST | `/api/billing/checkout` | BODY `{ plan, interval }` → DOKU `paymentUrl` |
+| POST | `/api/billing/checkout` | BODY `{ plan, interval }` → URL hosted checkout Midtrans |
 | POST | `/api/billing/trial` | Mulai trial Pro 30 hari |
-| POST | `/api/billing/confirm` | Verifikasi status DOKU setelah return |
-| POST | `/api/billing/webhook` | Callback DOKU (HMAC Signature) |
+| POST | `/api/billing/confirm` | Verifikasi status setelah kembali dari Midtrans |
+| POST | `/api/billing/webhook` | Notifikasi Midtrans (SHA-512 signature) |
 | POST | `/api/billing/cron/expire-trials` | Header `x-cron-secret` |
 
 ---
@@ -197,7 +197,7 @@ Gate: `requireSuperAdmin()` di `src/lib/admin.ts`.
 | POST | `/api/admin/cron/cleanup-audit-logs` | Hapus Audit Log >365 hari; header `x-cron-secret` |
 
 Mutation admin sensitif menulis `AdminAuditLog` yang disanitasi dalam transaksi database
-yang sama. Harga web dipilih dari `PlanPriceVersion`; checkout Xendit divalidasi terhadap
+yang sama. Harga web dipilih dari `PlanPriceVersion`; checkout Midtrans divalidasi terhadap
 snapshot `BillingCheckoutSession`, bukan terhadap harga terbaru.
 
 ---
@@ -206,6 +206,6 @@ snapshot `BillingCheckoutSession`, bukan terhadap harga terbaru.
 
 1. Pastikan cookie session terkirim (same-origin fetch dari dashboard biasanya ok).
 2. Baca `code` + `upgradePlan` pada 403 subscription.
-3. Untuk DOKU: log webhook di server, cek Signature header & `order.invoice_number`.
+3. Untuk Midtrans: log webhook di server, cek `signature_key` & `order_id`.
 4. Untuk email: log `[email] sendMail failed:` / `[members] Undangan…`.
 5. Restart `next dev` setelah ubah `.env`.

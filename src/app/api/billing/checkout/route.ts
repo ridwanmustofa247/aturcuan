@@ -1,7 +1,10 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { buildOrderId, normalizeBillingInterval } from '@/lib/billing/common';
-import { createXenditPaymentSession, isXenditConfigured } from '@/lib/billing/xendit';
+import {
+  createSnapTransaction,
+  isMidtransConfigured,
+} from '@/lib/billing/midtrans';
 import { PAID_PLANS, type SubscriptionPlan } from '@/lib/subscription/types';
 import { requireCompanyAccess } from '@/lib/api-auth';
 import { amountForInterval, getActivePlanPrice } from '@/lib/plan-pricing';
@@ -14,9 +17,9 @@ export async function POST(req: Request) {
   try {
     const authResult = await requireCompanyAccess({ write: true, roles: ['OWNER'] });
     if (!authResult.ok) return authResult.response;
-    const { companyId } = authResult.auth;
+    const { companyId, session } = authResult.auth;
 
-    if (!isXenditConfigured()) {
+    if (!isMidtransConfigured()) {
       return NextResponse.json(
         { error: 'Pembayaran belum dikonfigurasi. Hubungi admin.' },
         { status: 503 }
@@ -63,22 +66,19 @@ export async function POST(req: Request) {
       },
     });
 
-    const checkout = await createXenditPaymentSession({
+    const checkout = await createSnapTransaction({
       orderId,
       plan,
       interval,
       companyId,
+      companyName: company.name,
+      customerEmail: session.user?.email || '',
+      customerName: session.user?.name || 'Customer',
       amount,
-      priceVersionId: priceVersion.id,
-    });
-    await prisma.billingCheckoutSession.update({
-      where: { orderId },
-      data: { paymentSessionId: checkout.paymentSessionId },
     });
 
     return NextResponse.json({
-      paymentUrl: checkout.paymentUrl,
-      paymentSessionId: checkout.paymentSessionId,
+      redirectUrl: checkout.redirectUrl,
       orderId,
       plan,
       interval,

@@ -24,6 +24,7 @@ import {
   AdminAccessProvider,
   type AdminAccessValue,
 } from '@/components/AdminAccessProvider';
+import TwoFactorSensitiveProvider from '@/components/TwoFactorSensitiveProvider';
 import type { AdminPermission } from '@/lib/admin-permissions';
 
 type AdminAccess = AdminAccessValue;
@@ -244,7 +245,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       <div className="dashboard-main">
         <MobileDashboardHeader pathname={pathname} onMenuClick={() => setIsSidebarOpen(true)} />
         <main className="main-content">
-          <AdminAccessProvider value={access}>{children}</AdminAccessProvider>
+          <TwoFactorSensitiveProvider>
+            <AdminAccessProvider value={access}>{children}</AdminAccessProvider>
+          </TwoFactorSensitiveProvider>
         </main>
       </div>
     </div>

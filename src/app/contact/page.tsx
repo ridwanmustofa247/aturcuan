@@ -6,6 +6,7 @@ import { siteConfig } from '@/lib/site-config';
 export const metadata: Metadata = {
   title: 'Kontak — AturCuan',
   description: 'Hubungi tim AturCuan untuk dukungan, penjualan, dan pertanyaan langganan.',
+  alternates: { canonical: '/contact' },
 };
 
 export default function ContactPage() {

@@ -2,16 +2,36 @@ import type { Metadata, Viewport } from 'next';
 import './globals.css';
 import Providers from '@/components/Providers';
 import { ThemeProvider } from '@/components/ThemeProvider';
+import { siteConfig } from '@/lib/site-config';
 
 // Nonce-based CSP requires request-time rendering so Next can apply the
 // per-request nonce to every framework script.
 export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
+  metadataBase: new URL(siteConfig.website),
   title: 'AturCuan - Keuangan Usaha & Pribadi',
   description:
     'Atur keuangan UMKM dan pribadi dalam satu platform. Catat pemasukan & pengeluaran, sisihkan tabungan lewat kantong dana, pantau rekening, dan unduh laporan.',
   applicationName: 'AturCuan',
+  keywords: [
+    'aplikasi keuangan UMKM',
+    'pencatatan keuangan usaha',
+    'aplikasi keuangan pribadi',
+    'laporan keuangan UMKM',
+    'pencatatan pemasukan dan pengeluaran',
+    'AturCuan',
+  ],
+  authors: [{ name: siteConfig.name, url: '/' }],
+  creator: siteConfig.name,
+  publisher: siteConfig.legalName,
+  category: 'finance',
+  verification: {
+    google: process.env.GOOGLE_SITE_VERIFICATION || undefined,
+    other: process.env.BING_SITE_VERIFICATION
+      ? { 'msvalidate.01': process.env.BING_SITE_VERIFICATION }
+      : undefined,
+  },
   manifest: '/site.webmanifest',
   appleWebApp: {
     capable: true,

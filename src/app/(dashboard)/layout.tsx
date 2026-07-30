@@ -139,7 +139,7 @@ function DashboardSidebar({
           name: 'Marketplace',
           path: '/marketplace',
           icon: ShoppingBag,
-          badge: canUseMarketplace ? undefined : 'Upgrade',
+          badge: canUseMarketplace ? undefined : 'Pro',
         },
       ],
     },

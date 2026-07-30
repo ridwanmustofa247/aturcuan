@@ -5,6 +5,7 @@ import { siteConfig } from '@/lib/site-config';
 export const metadata: Metadata = {
   title: 'Kebijakan Pengembalian Dana — AturCuan',
   description: 'Kebijakan pengembalian dana dan pembatalan langganan AturCuan.',
+  alternates: { canonical: '/refund' },
 };
 
 const updatedAt = '14 Juli 2026';
@@ -42,10 +43,10 @@ export default function RefundPage() {
               <strong>Pembatalan (Cancellation)</strong> adalah penghentian langganan berbayar oleh Pembeli.
             </li>
             <li>
-              <strong>Transaksi</strong> adalah pembayaran langganan yang diproses melalui Xendit.
+              <strong>Transaksi</strong> adalah pembayaran langganan yang diproses melalui Midtrans.
             </li>
             <li>
-              <strong>Order ID</strong> adalah nomor identifikasi transaksi yang diterbitkan oleh Xendit/Penjual.
+              <strong>Order ID</strong> adalah nomor identifikasi transaksi yang diterbitkan oleh Midtrans/Penjual.
             </li>
           </ul>
         </section>
@@ -91,7 +92,7 @@ export default function RefundPage() {
             </li>
             <li>
               <strong>Kesalahan nominal:</strong> Jika terjadi kesalahan nominal transaksi yang dibuktikan melalui
-              bukti pembayaran resmi dari Xendit.
+              bukti pembayaran resmi dari Midtrans.
             </li>
           </ol>
           <p>Pengembalian dana <strong>tidak berlaku</strong> untuk:</p>
@@ -114,14 +115,14 @@ export default function RefundPage() {
               <ul>
                 <li>Nama lengkap dan email akun terdaftar</li>
                 <li>Nama workspace/perusahaan</li>
-                <li>Order ID / ID transaksi Xendit</li>
+                <li>Order ID / ID transaksi Midtrans</li>
                 <li>Tanggal dan nominal pembayaran</li>
                 <li>Alasan permohonan refund</li>
               </ul>
             </li>
             <li>Tim kami akan meninjau permohonan dalam 3–5 hari kerja.</li>
             <li>
-              Jika disetujui, dana dikembalikan ke metode pembayaran asal melalui Xendit dalam 7–14 hari kerja,
+              Jika disetujui, dana dikembalikan ke metode pembayaran asal melalui Midtrans dalam 7–14 hari kerja,
               tergantung kebijakan bank/penyedia pembayaran.
             </li>
           </ol>

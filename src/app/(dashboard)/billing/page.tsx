@@ -71,7 +71,7 @@ type BillingData = {
   }>;
   trialDaysRemaining: number | null;
   canStartTrial: boolean;
-  xenditConfigured: boolean;
+  midtransConfigured: boolean;
   role: string;
   overLimit?: {
     accounts: boolean;
@@ -127,85 +127,70 @@ export default function BillingPage() {
   }, [loadBilling]);
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
-    const canceled = params.get('canceled') === '1';
-    const paid = params.get('paid') === '1';
+    if (params.get('midtrans') !== 'return') return;
+
     const orderId = params.get('orderId') || '';
-    const plan = params.get('plan') || '';
-    const interval = params.get('interval') || '';
-    const storageKey = orderId ? `xendit-payment-session:${orderId}` : '';
-    let paymentSessionId = '';
-    if (storageKey) {
-      try {
-        const stored = window.sessionStorage.getItem(storageKey);
-        if (stored) {
-          const parsed = JSON.parse(stored) as { paymentSessionId?: unknown };
-          if (typeof parsed.paymentSessionId === 'string') paymentSessionId = parsed.paymentSessionId;
-        }
-      } catch {
-        // The signed webhook remains the fallback if session storage is unavailable.
-      }
-    }
-
-    if (!canceled && !paid) return;
-
-    const cleanUrl = () => {
-      const url = new URL(window.location.href);
-      url.searchParams.delete('canceled');
-      url.searchParams.delete('paid');
-      url.searchParams.delete('orderId');
-      url.searchParams.delete('plan');
-      url.searchParams.delete('interval');
-      window.history.replaceState({}, '', `${url.pathname}${url.search}`);
-      if (storageKey) window.sessionStorage.removeItem(storageKey);
+    let cancelled = false;
+    const clearReturnParams = () => {
+      const cleanUrl = new URL(window.location.href);
+      cleanUrl.searchParams.delete('midtrans');
+      cleanUrl.searchParams.delete('orderId');
+      window.history.replaceState(
+        window.history.state,
+        '',
+        `${cleanUrl.pathname}${cleanUrl.search}${cleanUrl.hash}`
+      );
     };
 
-    if (canceled) {
-      const timer = window.setTimeout(() => {
-        setError('Pembayaran dibatalkan.');
-        cleanUrl();
-      }, 0);
-      return () => window.clearTimeout(timer);
-    }
-
-    if (!orderId || !plan) {
-      cleanUrl();
-      return;
-    }
-
-    let cancelled = false;
-    (async () => {
-      setActionLoading('confirm');
-      setError('');
-      setMessage('');
-      try {
-        const confirmRes = await fetch('/api/billing/confirm', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ orderId, plan, interval, paymentSessionId }),
-        });
-        const confirmJson = await confirmRes.json().catch(() => ({}));
+    const timer = window.setTimeout(() => {
+      void (async () => {
         if (cancelled) return;
-        if (!confirmRes.ok) {
-          throw new Error(confirmJson.error || 'Pembayaran berhasil, tapi aktivasi plan gagal');
-        }
-        setMessage(confirmJson.message || 'Pembayaran berhasil. Plan Anda sudah diperbarui.');
-        await update();
-        await loadBilling();
-      } catch (e) {
-        if (!cancelled) {
-          setError(e instanceof Error ? e.message : 'Gagal mengaktifkan plan setelah pembayaran');
+        setActionLoading('confirm');
+        setError('');
+        setMessage('');
+
+        try {
+          if (!orderId) throw new Error('Order pembayaran Midtrans tidak ditemukan.');
+          const res = await fetch('/api/billing/confirm', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ orderId }),
+          });
+          const json = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            throw new Error(json.error || 'Gagal memeriksa status pembayaran Midtrans');
+          }
+          if (cancelled) return;
+
+          setMessage(
+            json.message ||
+              (json.pending
+                ? 'Pembayaran masih diproses oleh Midtrans.'
+                : 'Pembayaran berhasil. Plan Anda sudah diperbarui.')
+          );
+          if (!json.pending) await update();
           await loadBilling();
+        } catch (returnError) {
+          if (cancelled) return;
+          setError(
+            returnError instanceof Error
+              ? returnError.message
+              : 'Gagal memeriksa status pembayaran Midtrans'
+          );
+          await loadBilling();
+        } finally {
+          if (!cancelled) {
+            clearReturnParams();
+            setActionLoading(null);
+          }
         }
-      } finally {
-        if (!cancelled) setActionLoading(null);
-        cleanUrl();
-      }
-    })();
+      })();
+    }, 0);
 
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
   }, [loadBilling, update]);
 
@@ -239,20 +224,12 @@ export default function BillingPage() {
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || 'Gagal membuat checkout');
-      if (!json.paymentUrl || typeof json.paymentUrl !== 'string') {
-        throw new Error('URL pembayaran tidak diterima dari server');
+      if (!json.redirectUrl || typeof json.redirectUrl !== 'string') {
+        throw new Error('URL pembayaran Midtrans tidak diterima dari server');
       }
-      if (!json.paymentSessionId || typeof json.paymentSessionId !== 'string') {
-        throw new Error('Sesi pembayaran tidak diterima dari server');
-      }
-
-      window.sessionStorage.setItem(
-        `xendit-payment-session:${json.orderId}`,
-        JSON.stringify({ paymentSessionId: json.paymentSessionId })
-      );
 
       setCompareOpen(false);
-      window.location.assign(json.paymentUrl);
+      window.location.assign(json.redirectUrl);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Gagal checkout');
       setActionLoading(null);
@@ -504,7 +481,7 @@ export default function BillingPage() {
             </div>
             <div>
               <dt>Pembayaran</dt>
-              <dd>Xendit</dd>
+              <dd>Midtrans</dd>
             </div>
           </dl>
         </div>
@@ -530,7 +507,7 @@ export default function BillingPage() {
             <button
               type="button"
               className="btn btn-primary"
-              disabled={!!actionLoading || !data.xenditConfigured}
+              disabled={!!actionLoading || !data.midtransConfigured}
               onClick={() => setCompareOpen(true)}
             >
               {actionLoading ? <Loader2 size={16} className="spin" /> : <Zap size={16} />}
@@ -541,7 +518,7 @@ export default function BillingPage() {
             <button
               type="button"
               className="btn btn-primary"
-              disabled={!!actionLoading || !data.xenditConfigured}
+              disabled={!!actionLoading || !data.midtransConfigured}
               onClick={() => handleCheckout('PRO')}
             >
               {actionLoading === 'PRO' ? <Loader2 size={16} className="spin" /> : <Zap size={16} />}
@@ -554,7 +531,7 @@ export default function BillingPage() {
             <button
               type="button"
               className="btn btn-primary"
-              disabled={!!actionLoading || !data.xenditConfigured}
+              disabled={!!actionLoading || !data.midtransConfigured}
               onClick={() => handleCheckout('BUSINESS')}
             >
               {actionLoading === 'BUSINESS' ? (
@@ -629,7 +606,7 @@ export default function BillingPage() {
               <div>
                 <h2 id="billing-compare-title">Bandingkan paket</h2>
                 <p className="billing-compare-modal-sub">
-                  Xendit · QRIS, VA, e-wallet, kartu
+                  Midtrans · QRIS, VA, e-wallet, kartu
                   {billingInterval === 'yearly' ? ' · Hemat 2 bulan' : ''}
                 </p>
               </div>
@@ -738,32 +715,6 @@ export default function BillingPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    <tr className="billing-compare-feature-summary">
-                      <th scope="row">Fitur utama</th>
-                      {displayedPlans.map((plan) => {
-                        const presentation = presentationByPlan.get(plan);
-                        return (
-                          <td
-                            key={plan}
-                            className={[
-                              data.effectivePlan === plan ? 'is-current' : '',
-                              isRecommendedPlan(plan) ? 'is-recommended' : '',
-                              `billing-col-${plan.toLowerCase()}`,
-                            ]
-                              .filter(Boolean)
-                              .join(' ')}
-                          >
-                            <ul>
-                              {(presentation?.features || []).map((feature) => (
-                                <li key={feature}>
-                                  <Check size={13} /> {feature}
-                                </li>
-                              ))}
-                            </ul>
-                          </td>
-                        );
-                      })}
-                    </tr>
                     {comparisonRows.map((row) => (
                       <tr key={row.label}>
                         <th scope="row">{row.label}</th>
@@ -827,13 +778,13 @@ export default function BillingPage() {
                               <button
                                 type="button"
                                 className={`btn btn-sm ${isRecommended ? 'btn-primary' : 'btn-secondary'}`}
-                                disabled={!!actionLoading || !data.xenditConfigured}
+                                disabled={!!actionLoading || !data.midtransConfigured}
                                 onClick={() => handleCheckout(plan)}
                               >
                                 {actionLoading === plan ? (
                                   <Loader2 size={14} className="spin" />
                                 ) : null}
-                                {data.xenditConfigured ? ctaLabel : 'Belum siap'}
+                                {data.midtransConfigured ? ctaLabel : 'Belum siap'}
                               </button>
                             ) : (
                               <span className="billing-owner-hint">Owner only</span>
