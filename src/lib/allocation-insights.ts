@@ -5,8 +5,14 @@ import {
   getPocketBalances,
   type PocketBalance,
 } from '@/lib/allocation-pockets';
+import {
+  buildIncomeTransferRecommendations,
+  type TransferRecommendation,
+} from '@/lib/allocation-transfer-recommendations';
 import { prisma } from '@/lib/prisma';
 import { whereOperatingTransaction } from '@/lib/transactions/filters';
+
+export type { TransferRecommendation } from '@/lib/allocation-transfer-recommendations';
 
 export type AllocationRow = {
   id: string;
@@ -38,17 +44,6 @@ export type AccountAllocationSummary = {
   pocketTotal: number;
   difference: number;
   linkedAllocations: { name: string; amount: number; color: string | null }[];
-};
-
-export type TransferRecommendation = {
-  fromAccountId: string;
-  fromAccountName: string;
-  fromAccountColor: string | null;
-  toAccountId: string;
-  toAccountName: string;
-  toAccountColor: string | null;
-  amount: number;
-  reason: string;
 };
 
 export type AllocationInsights = {
@@ -285,71 +280,4 @@ export async function computeAllocationInsights(companyId: string): Promise<Allo
     recommendations,
     pockets,
   };
-}
-
-/**
- * Suggest remaining transfers for period income after subtracting transfers already done.
- * Hanya income biasa (tanpa allocationCategoryId) yang perlu dipecah antar rekening.
- * Income di rekening yang belum tertaut kantong tidak memicu saran transfer.
- */
-function buildIncomeTransferRecommendations(params: {
-  pockets: {
-    accountId: string;
-    accountName: string;
-    accountColor: string | null;
-    percentage: number;
-  }[];
-  incomeByAccount: Map<string, number>;
-  transferByPair: Map<string, number>;
-  accounts: { id: string; name: string; color: string | null; balance: number }[];
-}): TransferRecommendation[] {
-  const uniquePocketAccounts = new Set(params.pockets.map((p) => p.accountId));
-  if (uniquePocketAccounts.size <= 1) return [];
-
-  const pctTotal = params.pockets.reduce((s, p) => s + p.percentage, 0);
-  if (pctTotal <= EPS) return [];
-
-  const accountMeta = new Map(params.accounts.map((a) => [a.id, a]));
-  const agg = new Map<string, TransferRecommendation>();
-
-  for (const [fromId, incomeAmt] of params.incomeByAccount) {
-    if (incomeAmt <= EPS) continue;
-    // Rekening tanpa kantong: income diabaikan untuk saran transfer
-    if (!uniquePocketAccounts.has(fromId)) continue;
-    const fromMeta = accountMeta.get(fromId);
-    if (!fromMeta) continue;
-
-    for (const pocket of params.pockets) {
-      if (pocket.accountId === fromId) continue;
-
-      const needed = incomeAmt * (pocket.percentage / 100);
-      if (needed <= EPS) continue;
-
-      const key = `${fromId}→${pocket.accountId}`;
-      const already = params.transferByPair.get(key) || 0;
-      const remaining = needed - already;
-      if (remaining <= EPS) continue;
-
-      const existing = agg.get(key);
-      if (existing) {
-        existing.amount += remaining;
-      } else {
-        agg.set(key, {
-          fromAccountId: fromId,
-          fromAccountName: fromMeta.name,
-          fromAccountColor: fromMeta.color,
-          toAccountId: pocket.accountId,
-          toAccountName: pocket.accountName,
-          toAccountColor: pocket.accountColor,
-          amount: remaining,
-          reason: `Income di ${fromMeta.name} — alokasikan ${pocket.percentage}% ke ${pocket.accountName}`,
-        });
-      }
-    }
-  }
-
-  return Array.from(agg.values())
-    .map((r) => ({ ...r, amount: Math.round(r.amount) }))
-    .filter((r) => r.amount > EPS)
-    .sort((a, b) => b.amount - a.amount);
 }
