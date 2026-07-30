@@ -13855,3 +13855,495 @@ select option:checked {
     justify-content: center;
   }
 }
+
+/* ===== Allocation recommendation details & history ===== */
+.allocation-recommendation-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.85rem 1rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid color-mix(in srgb, var(--amber, #f59e0b) 16%, var(--border));
+  border-radius: 12px;
+  background: var(--bg-secondary);
+}
+
+.allocation-recommendation-main {
+  min-width: 0;
+}
+
+.allocation-recommendation-route {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.allocation-recommendation-amount {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: 8px;
+  color: var(--amber, #f59e0b);
+  font-weight: 750;
+}
+
+.allocation-recommendation-reason {
+  margin-top: 0.45rem;
+  color: var(--text-secondary);
+  font-size: 0.79rem;
+}
+
+.allocation-calculation-toggle,
+.allocation-history-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  margin-top: 0.55rem;
+  padding: 0;
+  border: 0;
+  color: var(--blue);
+  background: transparent;
+  font: inherit;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.allocation-calculation-toggle svg,
+.allocation-history-toggle svg {
+  transition: transform 0.18s ease;
+}
+
+.allocation-calculation-toggle svg.is-open,
+.allocation-history-toggle svg.is-open {
+  transform: rotate(180deg);
+}
+
+.allocation-calculation-panel {
+  grid-column: 1 / -1;
+  padding: 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bg-primary) 65%, var(--bg-secondary));
+}
+
+.allocation-calculation-summary,
+.allocation-calculation-formula,
+.allocation-calculation-breakdown > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.allocation-calculation-summary {
+  padding-bottom: 0.7rem;
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+}
+
+.allocation-calculation-summary strong {
+  color: var(--text-primary);
+}
+
+.allocation-calculation-accounts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.7rem;
+}
+
+.allocation-calculation-accounts > div {
+  padding: 0.75rem;
+  border-radius: 9px;
+  background: var(--bg-secondary);
+}
+
+.allocation-calculation-accounts > div > strong {
+  display: block;
+  margin-bottom: 0.45rem;
+  font-size: 0.82rem;
+}
+
+.allocation-calculation-accounts dl {
+  display: grid;
+  gap: 0.32rem;
+  margin: 0;
+}
+
+.allocation-calculation-accounts dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.6rem;
+  color: var(--text-secondary);
+  font-size: 0.73rem;
+}
+
+.allocation-calculation-accounts dt,
+.allocation-calculation-accounts dd {
+  margin: 0;
+}
+
+.allocation-calculation-accounts dd {
+  color: var(--text-primary);
+  font-weight: 650;
+}
+
+.allocation-calculation-formula {
+  align-items: flex-start;
+  margin-top: 0.7rem;
+  padding: 0.7rem;
+  border-radius: 9px;
+  color: var(--text-secondary);
+  background: color-mix(in srgb, var(--amber, #f59e0b) 8%, transparent);
+  font-size: 0.75rem;
+  line-height: 1.55;
+}
+
+.allocation-calculation-formula strong {
+  flex-shrink: 0;
+  color: var(--amber, #f59e0b);
+}
+
+.allocation-calculation-breakdown {
+  margin-top: 0.7rem;
+  color: var(--text-secondary);
+  font-size: 0.73rem;
+}
+
+.allocation-calculation-breakdown > span {
+  display: block;
+  margin-bottom: 0.35rem;
+  font-weight: 650;
+}
+
+.allocation-calculation-breakdown > div {
+  padding: 0.25rem 0;
+  border-bottom: 1px dashed var(--border);
+}
+
+.allocation-transfer-linked-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid color-mix(in srgb, var(--blue) 25%, var(--border));
+  border-radius: 9px;
+  color: var(--text-secondary);
+  background: var(--blue-bg);
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.allocation-transfer-linked-note svg {
+  flex-shrink: 0;
+  color: var(--blue);
+}
+
+.allocation-transfer-label {
+  display: inline-flex;
+  margin-left: 0.45rem;
+  padding: 0.15rem 0.38rem;
+  border-radius: 999px;
+  color: var(--emerald);
+  background: var(--emerald-bg);
+  font-size: 0.62rem;
+  font-weight: 750;
+  text-transform: uppercase;
+}
+
+.allocation-history-view {
+  display: grid;
+  gap: 1rem;
+}
+
+.allocation-history-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.8rem;
+}
+
+.allocation-history-stat {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.7rem;
+  padding: 0.95rem 1rem;
+}
+
+.allocation-history-stat > svg {
+  flex-shrink: 0;
+  color: var(--blue);
+}
+
+.allocation-history-stat div {
+  display: grid;
+  gap: 0.18rem;
+}
+
+.allocation-history-stat span,
+.allocation-history-stat small {
+  color: var(--text-secondary);
+  font-size: 0.7rem;
+}
+
+.allocation-history-stat strong {
+  font-size: 1.05rem;
+}
+
+.allocation-history-stat--pending > svg,
+.allocation-history-stat--pending strong {
+  color: var(--amber, #f59e0b);
+}
+
+.allocation-history-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  padding: 0.8rem 0.95rem;
+  border: 1px solid color-mix(in srgb, var(--emerald) 24%, var(--border));
+  border-radius: 12px;
+  color: var(--text-secondary);
+  background: color-mix(in srgb, var(--emerald) 7%, var(--bg-secondary));
+  font-size: 0.8rem;
+  line-height: 1.55;
+}
+
+.allocation-history-note svg {
+  flex-shrink: 0;
+  color: var(--emerald);
+}
+
+.allocation-history-note p {
+  margin: 0;
+}
+
+.allocation-history-list {
+  overflow: hidden;
+}
+
+.allocation-history-list > .accounts-section-header {
+  margin: 0;
+  padding: 1rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.allocation-history-timeline {
+  display: grid;
+}
+
+.allocation-history-item {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr);
+  gap: 0.75rem;
+  padding: 1rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.allocation-history-item:last-child {
+  border-bottom: 0;
+}
+
+.allocation-history-icon {
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  color: var(--emerald);
+  background: var(--emerald-bg);
+}
+
+.allocation-history-icon--transfer {
+  color: var(--blue);
+  background: var(--blue-bg);
+}
+
+.allocation-history-main {
+  min-width: 0;
+}
+
+.allocation-history-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.allocation-history-head span {
+  color: var(--text-tertiary);
+  font-size: 0.66rem;
+}
+
+.allocation-history-head h3 {
+  margin: 0.15rem 0 0;
+  font-size: 0.86rem;
+}
+
+.allocation-status {
+  flex-shrink: 0;
+  padding: 0.2rem 0.45rem;
+  border-radius: 999px;
+  font-size: 0.62rem !important;
+  font-weight: 750;
+}
+
+.allocation-status--locked,
+.allocation-status--completed {
+  color: var(--emerald) !important;
+  background: var(--emerald-bg);
+}
+
+.allocation-status--partial {
+  color: var(--amber, #f59e0b) !important;
+  background: color-mix(in srgb, var(--amber, #f59e0b) 12%, transparent);
+}
+
+.allocation-status--legacy {
+  color: var(--text-secondary) !important;
+  background: var(--bg-tertiary);
+}
+
+.allocation-history-route,
+.allocation-history-income {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-top: 0.65rem;
+}
+
+.allocation-history-route > strong,
+.allocation-history-income > strong {
+  margin-left: auto;
+}
+
+.allocation-history-main > p,
+.allocation-history-main > small {
+  display: block;
+  margin: 0.45rem 0 0;
+  color: var(--text-secondary);
+  font-size: 0.73rem;
+}
+
+.allocation-history-targets {
+  display: grid;
+  gap: 0.35rem;
+  margin-top: 0.65rem;
+  padding: 0.7rem;
+  border-radius: 9px;
+  background: var(--bg-secondary);
+}
+
+.allocation-history-targets > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  font-size: 0.75rem;
+}
+
+.allocation-history-targets span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.allocation-history-targets i {
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  border-radius: 50%;
+}
+
+.allocation-history-targets p,
+.allocation-history-empty {
+  margin: 0;
+  padding: 2rem;
+  color: var(--text-secondary);
+  text-align: center;
+  font-size: 0.82rem;
+}
+
+@media (max-width: 768px) {
+  .accounts-page-tabs {
+    overflow-x: auto;
+  }
+
+  .accounts-page-tabs .tab {
+    min-width: max-content;
+    padding-inline: 0.8rem;
+    font-size: 0.78rem;
+  }
+
+  .allocation-history-summary {
+    grid-template-columns: 1fr;
+  }
+
+  .allocation-history-stat {
+    align-items: center;
+  }
+}
+
+@media (max-width: 560px) {
+  .allocation-recommendation-card {
+    grid-template-columns: 1fr;
+    padding: 0.8rem;
+  }
+
+  .allocation-recommendation-transfer {
+    width: 100%;
+  }
+
+  .allocation-calculation-panel {
+    grid-column: auto;
+    padding: 0.75rem;
+  }
+
+  .allocation-calculation-accounts {
+    grid-template-columns: 1fr;
+  }
+
+  .allocation-calculation-formula {
+    display: block;
+  }
+
+  .allocation-calculation-formula strong {
+    display: block;
+    margin-top: 0.25rem;
+  }
+
+  .allocation-history-note {
+    font-size: 0.75rem;
+  }
+
+  .allocation-history-item {
+    grid-template-columns: 28px minmax(0, 1fr);
+    gap: 0.55rem;
+    padding: 0.85rem;
+  }
+
+  .allocation-history-icon {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+  }
+
+  .allocation-history-head {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 0.4rem;
+  }
+
+  .allocation-history-route > strong,
+  .allocation-history-income > strong {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .allocation-history-targets > div {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 0.2rem;
+  }
+}

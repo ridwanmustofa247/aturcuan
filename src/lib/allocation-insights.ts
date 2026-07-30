@@ -9,6 +9,10 @@ import {
   buildIncomeTransferRecommendations,
   type TransferRecommendation,
 } from '@/lib/allocation-transfer-recommendations';
+import {
+  ALLOCATION_TRANSFER_PURPOSE,
+  loadTrackedAllocationPositions,
+} from '@/lib/allocation-tracking';
 import { prisma } from '@/lib/prisma';
 import { whereOperatingTransaction } from '@/lib/transactions/filters';
 
@@ -77,6 +81,12 @@ export async function loadPeriodIncomeAndTransfers(
       where: {
         companyId,
         date: { gte: periodStart, lte: periodEnd },
+        purpose: {
+          in: [
+            ALLOCATION_TRANSFER_PURPOSE.RECOMMENDATION,
+            ALLOCATION_TRANSFER_PURPOSE.LEGACY,
+          ],
+        },
       },
       select: { fromAccountId: true, toAccountId: true, amount: true },
     }),
@@ -97,13 +107,9 @@ export async function loadPeriodIncomeAndTransfers(
     }
   }
 
-  /** transfers from→to aggregated */
-  const transferByPair = new Map<string, number>();
   const transferInByAccount = new Map<string, number>();
   const transferOutByAccount = new Map<string, number>();
   for (const t of transfers) {
-    const key = `${t.fromAccountId}→${t.toAccountId}`;
-    transferByPair.set(key, (transferByPair.get(key) || 0) + t.amount);
     transferOutByAccount.set(
       t.fromAccountId,
       (transferOutByAccount.get(t.fromAccountId) || 0) + t.amount
@@ -120,7 +126,6 @@ export async function loadPeriodIncomeAndTransfers(
   return {
     incomeByAccount,
     splitIncomeByAccount,
-    transferByPair,
     transferInByAccount,
     transferOutByAccount,
     totalIncome,
@@ -147,6 +152,7 @@ export async function computeAllocationInsights(companyId: string): Promise<Allo
 
   const period = format(new Date(), 'yyyy-MM');
   const accountBalances = await computeAccountBalances(companyId);
+  const trackedPositions = await loadTrackedAllocationPositions(companyId, accountBalances);
   const balanceByAccountId = new Map(accountBalances.map((a) => [a.id, a]));
   const balanceMap = new Map(accountBalances.map((a) => [a.id, a.balance]));
 
@@ -161,7 +167,6 @@ export async function computeAllocationInsights(companyId: string): Promise<Allo
 
   const {
     splitIncomeByAccount,
-    transferByPair,
     transferInByAccount,
     transferOutByAccount,
     totalIncome,
@@ -253,16 +258,7 @@ export async function computeAllocationInsights(companyId: string): Promise<Allo
   );
 
   const recommendations = buildIncomeTransferRecommendations({
-    pockets: pockets
-      .filter((p) => p.accountId && p.percentage > 0)
-      .map((p) => ({
-        accountId: p.accountId!,
-        accountName: p.accountName || balanceByAccountId.get(p.accountId!)?.name || 'Rekening',
-        accountColor: p.accountColor || balanceByAccountId.get(p.accountId!)?.color || null,
-        percentage: p.percentage,
-      })),
-    incomeByAccount: splitIncomeByAccount,
-    transferByPair,
+    positions: trackedPositions,
     accounts: accountBalances,
   });
 

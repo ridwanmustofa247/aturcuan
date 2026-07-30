@@ -1,4 +1,8 @@
+import type { Prisma } from '@prisma/client';
 import { computeAccountBalances } from '@/lib/accounts';
+import { computeAllocationInsights } from '@/lib/allocation-insights';
+import { ALLOCATION_TRANSFER_PURPOSE } from '@/lib/allocation-tracking';
+import type { TransferRecommendation } from '@/lib/allocation-transfer-recommendations';
 import { prisma } from '@/lib/prisma';
 import { requireAccountsWritable } from '@/lib/subscription/resource-lock';
 import { formatCurrency } from '@/lib/utils';
@@ -11,6 +15,7 @@ export type CreateTransferInput = {
   description?: string | null;
   fromAccountId: string;
   toAccountId: string;
+  recommendationId?: string | null;
 };
 
 export type TransferServiceResult<T> =
@@ -51,6 +56,33 @@ export async function createAccountTransfer(
     return { ok: false, error: 'Rekening tidak valid', status: 400 };
   }
 
+  let recommendation: TransferRecommendation | null = null;
+  if (input.recommendationId) {
+    const insights = await computeAllocationInsights(input.companyId);
+    recommendation =
+      insights.recommendations.find((item) => item.id === input.recommendationId) ?? null;
+    if (
+      !recommendation ||
+      recommendation.fromAccountId !== input.fromAccountId ||
+      recommendation.toAccountId !== input.toAccountId
+    ) {
+      return {
+        ok: false,
+        error: 'Saran transfer sudah berubah. Muat ulang lalu pilih saran terbaru.',
+        status: 409,
+        code: 'ALLOCATION_RECOMMENDATION_STALE',
+      };
+    }
+    if (Math.round(amount) > Math.round(recommendation.amount)) {
+      return {
+        ok: false,
+        error: `Nominal melebihi saran terbaru (${formatCurrency(recommendation.amount)})`,
+        status: 409,
+        code: 'ALLOCATION_RECOMMENDATION_EXCEEDED',
+      };
+    }
+  }
+
   const balances = await computeAccountBalances(input.companyId);
   const fromBalance = balances.find((account) => account.id === input.fromAccountId)?.balance ?? 0;
   if (Math.round(amount) > Math.round(fromBalance)) {
@@ -64,13 +96,21 @@ export async function createAccountTransfer(
   const transfer = await createTransferRecord({
     ...input,
     amount,
+    recommendation,
     description:
-      input.description?.trim() || `Transfer ${fromAccount.name} → ${toAccount.name}`,
+      input.description?.trim() ||
+      recommendation?.reason ||
+      `Transfer ${fromAccount.name} → ${toAccount.name}`,
   });
   return { ok: true, value: transfer };
 }
 
-async function createTransferRecord(input: CreateTransferInput & { description: string }) {
+async function createTransferRecord(
+  input: CreateTransferInput & {
+    description: string;
+    recommendation: TransferRecommendation | null;
+  }
+) {
   return prisma.accountTransfer.create({
     data: {
       date: new Date(input.date),
@@ -80,6 +120,14 @@ async function createTransferRecord(input: CreateTransferInput & { description: 
       toAccountId: input.toAccountId,
       companyId: input.companyId,
       createdById: input.userId,
+      purpose: input.recommendation
+        ? ALLOCATION_TRANSFER_PURPOSE.RECOMMENDATION
+        : ALLOCATION_TRANSFER_PURPOSE.GENERAL,
+      recommendationId: input.recommendation?.id ?? null,
+      recommendationAmount: input.recommendation?.amount ?? null,
+      recommendationDetails: input.recommendation
+        ? (input.recommendation.calculation as unknown as Prisma.InputJsonValue)
+        : undefined,
     },
     include: {
       fromAccount: { select: { id: true, name: true, color: true } },

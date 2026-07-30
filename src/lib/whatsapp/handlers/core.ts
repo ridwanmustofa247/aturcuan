@@ -595,6 +595,7 @@ export async function executeCoreAction(
       description: item.reason,
       fromAccountId: item.fromAccountId,
       toAccountId: item.toAccountId,
+      recommendationId: item.id,
     });
     return result.ok
       ? { ok: true, reply: `Saran dijalankan: ${formatRp(item.amount)} ✅`, resourceId: result.value.id }
@@ -615,6 +616,7 @@ export async function executeCoreAction(
         description: item.reason,
         fromAccountId: item.fromAccountId,
         toAccountId: item.toAccountId,
+        recommendationId: item.id,
       });
       if (!result.ok) {
         return {

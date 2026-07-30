@@ -15,6 +15,9 @@ import {
   FolderOpen,
   Copy,
   Check,
+  Calculator,
+  ChevronDown,
+  LockKeyhole,
 } from 'lucide-react';
 import { formatCurrency, formatDate, getAccountTypeLabel } from '@/lib/utils';
 import CurrencyInput from '@/components/CurrencyInput';
@@ -50,6 +53,8 @@ interface Transfer {
   description: string;
   fromAccount: { id: string; name: string; color: string };
   toAccount: { id: string; name: string; color: string };
+  purpose?: string | null;
+  recommendationAmount?: number | null;
 }
 
 interface AllocationRow {
@@ -77,6 +82,7 @@ interface AccountAllocationSummary {
 }
 
 interface TransferRecommendation {
+  id: string;
   fromAccountId: string;
   fromAccountName: string;
   fromAccountColor: string | null;
@@ -85,6 +91,30 @@ interface TransferRecommendation {
   toAccountColor: string | null;
   amount: number;
   reason: string;
+  status: 'PENDING';
+  calculation: {
+    trackedIncomeTotal: number;
+    from: RecommendationAccountCalculation & {
+      availableBalance: number;
+      surplus: number;
+    };
+    to: RecommendationAccountCalculation & {
+      deficit: number;
+    };
+    suggestedAmount: number;
+  };
+}
+
+interface RecommendationAccountCalculation {
+  accountId: string;
+  accountName: string;
+  targetAmount: number;
+  incomeReceived: number;
+  allocationTransferIn: number;
+  allocationTransferOut: number;
+  actualAmount: number;
+  difference: number;
+  targetBreakdown: { pocketName: string; amount: number }[];
 }
 
 interface AllocationInsights {
@@ -135,8 +165,10 @@ export default function AccountsView() {
     toAccountId: '',
     amount: '',
     description: '',
+    recommendationId: '',
   });
   const [copiedRecKey, setCopiedRecKey] = useState<string | null>(null);
+  const [expandedRecommendations, setExpandedRecommendations] = useState<Set<string>>(new Set());
 
   async function copyRecommendationAmount(amount: number, key: string) {
     const plain = String(Math.round(amount));
@@ -209,6 +241,7 @@ export default function AccountsView() {
     toAccountId?: string;
     amount?: number;
     description?: string;
+    recommendationId?: string;
   }) => {
     setTransferForm({
       date: new Date().toISOString().split('T')[0],
@@ -216,6 +249,7 @@ export default function AccountsView() {
       toAccountId: prefills?.toAccountId || '',
       amount: prefills?.amount != null ? String(Math.round(prefills.amount)) : '',
       description: prefills?.description || '',
+      recommendationId: prefills?.recommendationId || '',
     });
     setIsTransferModalOpen(true);
   };
@@ -357,11 +391,16 @@ export default function AccountsView() {
           toAccountId: '',
           amount: '',
           description: '',
+          recommendationId: '',
         });
         fetchData();
       } else {
         const data = await res.json();
         alert(data.error || 'Gagal melakukan transfer');
+        if (data.code?.startsWith('ALLOCATION_RECOMMENDATION_')) {
+          setIsTransferModalOpen(false);
+          fetchData();
+        }
       }
     } catch (error) {
       console.error('Error transferring:', error);
@@ -587,91 +626,150 @@ export default function AccountsView() {
             <h3 style={{ margin: 0, fontSize: '1.05rem' }}>Rekomendasi Perpindahan Dana</h3>
           </div>
           <p style={{ margin: '0 0 16px', fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
-            Ada sisa alokasi income yang belum dipindah ke rekening kantong terkait. Setelah transfer
-            dicatat di sini, saran ini akan hilang.
+            Ada alokasi income yang belum dipindah. Transfer dari tombol saran dicatat khusus;
+            jika hanya sebagian, sisanya tetap muncul dan dibawa ke bulan berikutnya.
           </p>
           <div style={{ display: 'grid', gap: '12px' }}>
-            {insights.recommendations.map((rec, i) => {
-              const recKey = `${rec.fromAccountId}-${rec.toAccountId}-${i}`;
+            {insights.recommendations.map((rec) => {
+              const recKey = rec.id;
               const copied = copiedRecKey === recKey;
+              const isExpanded = expandedRecommendations.has(rec.id);
               return (
-              <div
-                key={recKey}
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  gap: '16px',
-                  flexWrap: 'wrap',
-                  padding: '14px 16px',
-                  background: 'var(--bg-secondary)',
-                  borderRadius: '10px',
-                }}
-              >
-                <div style={{ flex: 1, minWidth: '220px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                    <span
-                      className="badge"
-                      style={{
-                        background: `${rec.fromAccountColor || '#64748b'}20`,
-                        color: rec.fromAccountColor || '#64748b',
-                      }}
-                    >
-                      {rec.fromAccountName}
-                    </span>
-                    <ArrowRightLeft size={14} style={{ color: 'var(--text-secondary)' }} />
-                    <span
-                      className="badge"
-                      style={{
-                        background: `${rec.toAccountColor || '#64748b'}20`,
-                        color: rec.toAccountColor || '#64748b',
-                      }}
-                    >
-                      {rec.toAccountName}
-                    </span>
+                <div className="allocation-recommendation-card" key={recKey}>
+                  <div className="allocation-recommendation-main">
+                    <div className="allocation-recommendation-route">
+                      <span
+                        className="badge"
+                        style={{
+                          background: `${rec.fromAccountColor || '#64748b'}20`,
+                          color: rec.fromAccountColor || '#64748b',
+                        }}
+                      >
+                        {rec.fromAccountName}
+                      </span>
+                      <ArrowRightLeft size={14} style={{ color: 'var(--text-secondary)' }} />
+                      <span
+                        className="badge"
+                        style={{
+                          background: `${rec.toAccountColor || '#64748b'}20`,
+                          color: rec.toAccountColor || '#64748b',
+                        }}
+                      >
+                        {rec.toAccountName}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn-ghost allocation-recommendation-amount"
+                        onClick={() => void copyRecommendationAmount(rec.amount, recKey)}
+                        title={copied ? 'Nominal disalin' : 'Salin nominal (angka murni)'}
+                        aria-label={
+                          copied
+                            ? 'Nominal sudah disalin'
+                            : `Salin nominal ${formatCurrency(rec.amount)}`
+                        }
+                      >
+                        <span className="currency">{formatCurrency(rec.amount)}</span>
+                        {copied ? <Check size={14} /> : <Copy size={14} />}
+                      </button>
+                      <span className="allocation-status allocation-status--partial">Tertunda</span>
+                    </div>
+                    <div className="allocation-recommendation-reason">
+                      {rec.reason}
+                      {copied ? ' · Nominal disalin' : ''}
+                    </div>
                     <button
                       type="button"
-                      className="btn-ghost"
-                      onClick={() => void copyRecommendationAmount(rec.amount, recKey)}
-                      title={copied ? 'Nominal disalin' : 'Salin nominal (angka murni)'}
-                      aria-label={
-                        copied
-                          ? 'Nominal sudah disalin'
-                          : `Salin nominal ${formatCurrency(rec.amount)}`
+                      className="allocation-calculation-toggle"
+                      onClick={() =>
+                        setExpandedRecommendations((current) => {
+                          const next = new Set(current);
+                          if (next.has(rec.id)) next.delete(rec.id);
+                          else next.add(rec.id);
+                          return next;
+                        })
                       }
-                      style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 6,
-                        padding: '4px 8px',
-                        borderRadius: 8,
-                        fontWeight: 700,
-                        color: copied ? 'var(--emerald)' : 'var(--amber, #f59e0b)',
-                      }}
+                      aria-expanded={isExpanded}
                     >
-                      <span className="currency">{formatCurrency(rec.amount)}</span>
-                      {copied ? <Check size={14} /> : <Copy size={14} />}
+                      <Calculator size={15} />
+                      {isExpanded ? 'Tutup perhitungan' : 'Lihat perhitungan'}
+                      <ChevronDown size={15} className={isExpanded ? 'is-open' : ''} />
                     </button>
                   </div>
-                  <div style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)', marginTop: '8px' }}>
-                    {rec.reason}
-                    {copied ? ' · Nominal disalin' : ''}
-                  </div>
+                  <button
+                    className="btn btn-secondary btn-sm allocation-recommendation-transfer"
+                    onClick={() =>
+                      openTransfer({
+                        fromAccountId: rec.fromAccountId,
+                        toAccountId: rec.toAccountId,
+                        amount: rec.amount,
+                        description: `Sesuai alokasi: ${rec.fromAccountName} → ${rec.toAccountName}`,
+                        recommendationId: rec.id,
+                      })
+                    }
+                  >
+                    Transfer
+                  </button>
+
+                  {isExpanded ? (
+                    <div className="allocation-calculation-panel">
+                      <div className="allocation-calculation-summary">
+                        <span>Total income yang masih dilacak</span>
+                        <strong className="currency">
+                          {formatCurrency(rec.calculation.trackedIncomeTotal)}
+                        </strong>
+                      </div>
+                      <div className="allocation-calculation-accounts">
+                        {[rec.calculation.from, rec.calculation.to].map((account) => (
+                          <div key={account.accountId}>
+                            <strong>{account.accountName}</strong>
+                            <dl>
+                              <div>
+                                <dt>Target</dt>
+                                <dd className="currency">{formatCurrency(account.targetAmount)}</dd>
+                              </div>
+                              <div>
+                                <dt>Income masuk</dt>
+                                <dd className="currency">{formatCurrency(account.incomeReceived)}</dd>
+                              </div>
+                              <div>
+                                <dt>Transfer alokasi bersih</dt>
+                                <dd className="currency">
+                                  {formatCurrency(
+                                    account.allocationTransferIn -
+                                      account.allocationTransferOut
+                                  )}
+                                </dd>
+                              </div>
+                              <div>
+                                <dt>Posisi sekarang</dt>
+                                <dd className="currency">{formatCurrency(account.actualAmount)}</dd>
+                              </div>
+                            </dl>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="allocation-calculation-formula">
+                        Saran = nilai terkecil dari kelebihan {rec.fromAccountName} (
+                        {formatCurrency(rec.calculation.from.surplus)}), kekurangan{' '}
+                        {rec.toAccountName} ({formatCurrency(rec.calculation.to.deficit)}), dan
+                        saldo yang tersedia ({formatCurrency(rec.calculation.from.availableBalance)})
+                        {' = '}
+                        <strong className="currency">{formatCurrency(rec.amount)}</strong>
+                      </div>
+                      {rec.calculation.to.targetBreakdown.length ? (
+                        <div className="allocation-calculation-breakdown">
+                          <span>Target {rec.toAccountName} berasal dari:</span>
+                          {rec.calculation.to.targetBreakdown.map((target) => (
+                            <div key={target.pocketName}>
+                              <span>{target.pocketName}</span>
+                              <strong className="currency">{formatCurrency(target.amount)}</strong>
+                            </div>
+                          ))}
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </div>
-                <button
-                  className="btn btn-secondary btn-sm"
-                  onClick={() =>
-                    openTransfer({
-                      fromAccountId: rec.fromAccountId,
-                      toAccountId: rec.toAccountId,
-                      amount: rec.amount,
-                      description: `Sesuai alokasi: ${rec.fromAccountName} → ${rec.toAccountName}`,
-                    })
-                  }
-                >
-                  Transfer
-                </button>
-              </div>
               );
             })}
           </div>
@@ -972,7 +1070,12 @@ export default function AccountsView() {
                         {t.toAccount.name}
                       </span>
                     </td>
-                    <td>{t.description}</td>
+                    <td>
+                      {t.description}
+                      {t.purpose === 'ALLOCATION_RECOMMENDATION' ? (
+                        <span className="allocation-transfer-label">Alokasi</span>
+                      ) : null}
+                    </td>
                     <td style={{ textAlign: 'right', fontWeight: 600 }} className="currency">
                       {formatCurrency(t.amount)}
                     </td>
@@ -1188,6 +1291,15 @@ export default function AccountsView() {
             </div>
             <form onSubmit={handleTransfer}>
               <div className="modal-body">
+                {transferForm.recommendationId ? (
+                  <div className="allocation-transfer-linked-note">
+                    <LockKeyhole size={17} />
+                    <span>
+                      Transfer ini tertaut ke saran alokasi. Rekening dikunci, tetapi nominal boleh
+                      diperkecil untuk transfer sebagian.
+                    </span>
+                  </div>
+                ) : null}
                 <div className="form-group">
                   <label className="form-label">Tanggal</label>
                   <input
@@ -1204,6 +1316,7 @@ export default function AccountsView() {
                     className="form-select"
                     value={transferForm.fromAccountId}
                     onChange={(e) => setTransferForm({ ...transferForm, fromAccountId: e.target.value })}
+                    disabled={!!transferForm.recommendationId}
                     required
                   >
                     <option value="">Pilih rekening asal</option>
@@ -1222,6 +1335,7 @@ export default function AccountsView() {
                     className="form-select"
                     value={transferForm.toAccountId}
                     onChange={(e) => setTransferForm({ ...transferForm, toAccountId: e.target.value })}
+                    disabled={!!transferForm.recommendationId}
                     required
                   >
                     <option value="">Pilih rekening tujuan</option>

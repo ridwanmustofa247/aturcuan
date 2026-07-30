@@ -2,6 +2,10 @@ import { endOfMonth, format, startOfMonth } from 'date-fns';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { ALLOCATION_KIND } from '@/lib/bootstrap-company';
+import {
+  ensureAllocationTracking,
+  ensureIncomeAllocationPlan,
+} from '@/lib/allocation-tracking';
 import { whereOperatingTransaction } from '@/lib/transactions/filters';
 
 type DbClient = PrismaClient | Prisma.TransactionClient;
@@ -97,45 +101,32 @@ export async function distributeIncomeToPockets(db: DbClient, tx: TxLike) {
 
   const note = tx.description ? `Alokasi dari: ${tx.description}` : null;
 
-  // Explicit pocket (utang/piutang): full amount to one kantong — no % split
-  if (tx.allocationCategoryId) {
-    await db.allocationLedger.create({
-      data: {
-        date: tx.date,
-        amount: tx.amount,
-        type: 'INCOME_ALLOC',
-        allocationCategoryId: tx.allocationCategoryId,
-        transactionId: tx.id,
-        companyId: tx.companyId,
-        note,
-      },
-    });
-    return;
-  }
+  // Reuse the frozen rule snapshot instead of reading the latest percentages.
+  const plan = await ensureIncomeAllocationPlan(db, tx);
+  if (!plan || plan.targets.length === 0) return;
 
-  const period = format(tx.date, 'yyyy-MM');
-  const rules = await getBudgetRules(db, tx.companyId, period);
-  if (rules.length === 0) return;
-
-  const percentRules = rules.filter((r) => r.percentage > 0);
-  if (percentRules.length === 0) return;
-
-  const entries: { allocationCategoryId: string; amount: number }[] = [];
-  for (const rule of percentRules) {
-    const share = tx.amount * (rule.percentage / 100);
-    if (share > EPS) {
-      entries.push({ allocationCategoryId: rule.allocationCategoryId, amount: share });
-    }
-  }
-
+  const categoryIds = plan.targets
+    .map((target) => target.allocationCategoryId)
+    .filter((id): id is string => !!id);
+  const currentCategories = await db.allocationCategory.findMany({
+    where: { companyId: tx.companyId, id: { in: categoryIds } },
+    select: { id: true },
+  });
+  const currentCategoryIds = new Set(currentCategories.map((category) => category.id));
+  const entries = plan.targets.filter(
+    (target) =>
+      !!target.allocationCategoryId &&
+      currentCategoryIds.has(target.allocationCategoryId) &&
+      target.amount > EPS
+  );
   if (entries.length === 0) return;
 
   await db.allocationLedger.createMany({
-    data: entries.map(({ allocationCategoryId, amount }) => ({
+    data: entries.map((target) => ({
       date: tx.date,
-      amount,
+      amount: target.amount,
       type: 'INCOME_ALLOC',
-      allocationCategoryId,
+      allocationCategoryId: target.allocationCategoryId!,
       transactionId: tx.id,
       companyId: tx.companyId,
       note,
@@ -289,7 +280,10 @@ export async function syncLedgerForTransaction(db: DbClient, tx: TxLike) {
   if (tx.type === 'INCOME') {
     await distributeIncomeToPockets(db, tx);
   } else if (tx.type === 'EXPENSE') {
+    await db.incomeAllocationPlan.deleteMany({ where: { transactionId: tx.id } });
     await applyExpenseToPocket(db, tx);
+  } else {
+    await db.incomeAllocationPlan.deleteMany({ where: { transactionId: tx.id } });
   }
 }
 
@@ -435,6 +429,8 @@ export async function getPocketBalances(
  * Does not create UNALLOCATED pockets.
  */
 export async function backfillLedgers(companyId: string, force = false) {
+  await ensureAllocationTracking(companyId);
+
   const [ledgerCount, txCount] = await Promise.all([
     prisma.allocationLedger.count({
       where: { companyId, type: { in: ['INCOME_ALLOC', 'EXPENSE'] } },
@@ -475,6 +471,8 @@ export async function backfillLedgers(companyId: string, force = false) {
 }
 
 export async function ensureLedgersBackfilled(companyId: string) {
+  await ensureAllocationTracking(companyId);
+
   const [ledgerCount, txCount] = await Promise.all([
     prisma.allocationLedger.count({
       where: { companyId, type: { in: ['INCOME_ALLOC', 'EXPENSE'] } },
@@ -515,6 +513,9 @@ export async function stripDebtAllocationLedgers(companyId: string) {
   if (ids.length === 0) return { removed: 0 };
 
   const result = await prisma.allocationLedger.deleteMany({
+    where: { companyId, transactionId: { in: ids } },
+  });
+  await prisma.incomeAllocationPlan.deleteMany({
     where: { companyId, transactionId: { in: ids } },
   });
   return { removed: result.count };

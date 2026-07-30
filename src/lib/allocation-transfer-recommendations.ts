@@ -1,4 +1,32 @@
+export type AllocationRecommendationAccountCalculation = {
+  accountId: string;
+  accountName: string;
+  targetAmount: number;
+  incomeReceived: number;
+  allocationTransferIn: number;
+  allocationTransferOut: number;
+  actualAmount: number;
+  difference: number;
+  targetBreakdown: {
+    pocketName: string;
+    amount: number;
+  }[];
+};
+
+export type TransferRecommendationCalculation = {
+  trackedIncomeTotal: number;
+  from: AllocationRecommendationAccountCalculation & {
+    availableBalance: number;
+    surplus: number;
+  };
+  to: AllocationRecommendationAccountCalculation & {
+    deficit: number;
+  };
+  suggestedAmount: number;
+};
+
 export type TransferRecommendation = {
+  id: string;
   fromAccountId: string;
   fromAccountName: string;
   fromAccountColor: string | null;
@@ -7,13 +35,22 @@ export type TransferRecommendation = {
   toAccountColor: string | null;
   amount: number;
   reason: string;
+  status: 'PENDING';
+  calculation: TransferRecommendationCalculation;
 };
 
-type AllocationPocketTarget = {
+export type AllocationRecommendationPosition = {
   accountId: string;
   accountName: string;
   accountColor: string | null;
-  percentage: number;
+  targetAmount: number;
+  incomeReceived: number;
+  allocationTransferIn: number;
+  allocationTransferOut: number;
+  targetBreakdown: {
+    pocketName: string;
+    amount: number;
+  }[];
 };
 
 type RecommendationAccount = {
@@ -24,125 +61,70 @@ type RecommendationAccount = {
 };
 
 type RecommendationPool = {
-  accountId: string;
-  accountName: string;
-  accountColor: string | null;
+  position: AllocationRecommendationPosition;
+  calculation: AllocationRecommendationAccountCalculation;
   amount: number;
-  targetPercentage: number;
 };
 
 const EPS = 1;
-const PAIR_SEPARATOR = '→';
+
+function accountCalculation(
+  position: AllocationRecommendationPosition
+): AllocationRecommendationAccountCalculation {
+  const actualAmount =
+    position.incomeReceived +
+    position.allocationTransferIn -
+    position.allocationTransferOut;
+  return {
+    accountId: position.accountId,
+    accountName: position.accountName,
+    targetAmount: position.targetAmount,
+    incomeReceived: position.incomeReceived,
+    allocationTransferIn: position.allocationTransferIn,
+    allocationTransferOut: position.allocationTransferOut,
+    actualAmount,
+    difference: actualAmount - position.targetAmount,
+    targetBreakdown: position.targetBreakdown,
+  };
+}
 
 /**
- * Balance current-period income across linked accounts.
+ * Balance all tracked income snapshots across linked accounts.
  *
- * The calculation is intentionally account-based instead of source→destination
- * based. This means a partial transfer and a later income are reconciled from
- * each account's current net position, without producing circular suggestions.
+ * Positions already contain frozen target amounts and only allocation-tagged
+ * transfers. Because the input is not month-scoped, unfinished deficits carry
+ * forward until a linked transfer settles them.
  */
 export function buildIncomeTransferRecommendations(params: {
-  pockets: AllocationPocketTarget[];
-  incomeByAccount: Map<string, number>;
-  transferByPair: Map<string, number>;
+  positions: AllocationRecommendationPosition[];
   accounts: RecommendationAccount[];
 }): TransferRecommendation[] {
   const accountMeta = new Map(params.accounts.map((account) => [account.id, account]));
-  const targets = new Map<
-    string,
-    {
-      accountId: string;
-      accountName: string;
-      accountColor: string | null;
-      percentage: number;
-    }
-  >();
-
-  for (const pocket of params.pockets) {
-    if (!pocket.accountId || pocket.percentage <= 0) continue;
-    const account = accountMeta.get(pocket.accountId);
-    const current = targets.get(pocket.accountId);
-    if (current) {
-      current.percentage += pocket.percentage;
-      continue;
-    }
-    targets.set(pocket.accountId, {
-      accountId: pocket.accountId,
-      accountName: pocket.accountName || account?.name || 'Rekening',
-      accountColor: pocket.accountColor ?? account?.color ?? null,
-      percentage: pocket.percentage,
-    });
-  }
-
-  if (targets.size <= 1) return [];
-
-  const totalPercentage = Array.from(targets.values()).reduce(
-    (sum, target) => sum + target.percentage,
+  const trackedIncomeTotal = params.positions.reduce(
+    (sum, position) => sum + position.incomeReceived,
     0
   );
-  if (totalPercentage <= EPS) return [];
-
-  // Preserve the existing rule: income received by an unlinked account does
-  // not participate in allocation transfer recommendations.
-  let totalIncome = 0;
-  const actualByAccount = new Map<string, number>();
-  for (const accountId of targets.keys()) {
-    const income = Math.max(0, params.incomeByAccount.get(accountId) || 0);
-    actualByAccount.set(accountId, income);
-    totalIncome += income;
-  }
-  if (totalIncome <= EPS) return [];
-
-  // Only movements between two allocation-linked accounts affect this
-  // reconciliation. Transfers to unrelated accounts keep their old behavior.
-  for (const [pair, amount] of params.transferByPair) {
-    if (amount <= EPS) continue;
-    const separatorIndex = pair.indexOf(PAIR_SEPARATOR);
-    if (separatorIndex <= 0) continue;
-    const fromAccountId = pair.slice(0, separatorIndex);
-    const toAccountId = pair.slice(separatorIndex + PAIR_SEPARATOR.length);
-    if (!targets.has(fromAccountId) || !targets.has(toAccountId)) continue;
-
-    actualByAccount.set(
-      fromAccountId,
-      (actualByAccount.get(fromAccountId) || 0) - amount
-    );
-    actualByAccount.set(
-      toAccountId,
-      (actualByAccount.get(toAccountId) || 0) + amount
-    );
-  }
+  if (trackedIncomeTotal <= EPS || params.positions.length <= 1) return [];
 
   const surpluses: RecommendationPool[] = [];
   const deficits: RecommendationPool[] = [];
 
-  for (const target of targets.values()) {
-    const targetAmount = totalIncome * (target.percentage / 100);
-    const actualAmount = actualByAccount.get(target.accountId) || 0;
-    const difference = actualAmount - targetAmount;
-
-    if (difference > EPS) {
+  for (const position of params.positions) {
+    const calculation = accountCalculation(position);
+    if (calculation.difference > EPS) {
       const availableBalance = Math.max(
         0,
-        accountMeta.get(target.accountId)?.balance ?? difference
+        accountMeta.get(position.accountId)?.balance ?? calculation.difference
       );
-      const actionableAmount = Math.min(difference, availableBalance);
+      const actionableAmount = Math.min(calculation.difference, availableBalance);
       if (actionableAmount > EPS) {
-        surpluses.push({
-          accountId: target.accountId,
-          accountName: target.accountName,
-          accountColor: target.accountColor,
-          amount: actionableAmount,
-          targetPercentage: target.percentage,
-        });
+        surpluses.push({ position, calculation, amount: actionableAmount });
       }
-    } else if (difference < -EPS) {
+    } else if (calculation.difference < -EPS) {
       deficits.push({
-        accountId: target.accountId,
-        accountName: target.accountName,
-        accountColor: target.accountColor,
-        amount: Math.abs(difference),
-        targetPercentage: target.percentage,
+        position,
+        calculation,
+        amount: Math.abs(calculation.difference),
       });
     }
   }
@@ -160,15 +142,39 @@ export function buildIncomeTransferRecommendations(params: {
     const amount = Math.min(from.amount, to.amount);
 
     if (amount > EPS) {
+      const roundedAmount = Math.round(amount);
+      const availableBalance = Math.max(
+        0,
+        accountMeta.get(from.position.accountId)?.balance ?? from.calculation.difference
+      );
       recommendations.push({
-        fromAccountId: from.accountId,
-        fromAccountName: from.accountName,
-        fromAccountColor: from.accountColor,
-        toAccountId: to.accountId,
-        toAccountName: to.accountName,
-        toAccountColor: to.accountColor,
-        amount,
-        reason: `Posisi income di ${from.accountName} berlebih — ${to.accountName} masih kurang dari target ${to.targetPercentage}%`,
+        id: `allocation:${from.position.accountId}:${to.position.accountId}`,
+        fromAccountId: from.position.accountId,
+        fromAccountName: from.position.accountName,
+        fromAccountColor: from.position.accountColor,
+        toAccountId: to.position.accountId,
+        toAccountName: to.position.accountName,
+        toAccountColor: to.position.accountColor,
+        amount: roundedAmount,
+        reason: `${from.position.accountName} berlebih ${Math.round(
+          Math.max(0, from.calculation.difference)
+        ).toLocaleString('id-ID')} — ${to.position.accountName} masih kurang ${Math.round(
+          Math.abs(Math.min(0, to.calculation.difference))
+        ).toLocaleString('id-ID')}`,
+        status: 'PENDING',
+        calculation: {
+          trackedIncomeTotal,
+          from: {
+            ...from.calculation,
+            availableBalance,
+            surplus: Math.max(0, from.calculation.difference),
+          },
+          to: {
+            ...to.calculation,
+            deficit: Math.abs(Math.min(0, to.calculation.difference)),
+          },
+          suggestedAmount: roundedAmount,
+        },
       });
       from.amount -= amount;
       to.amount -= amount;
@@ -178,10 +184,5 @@ export function buildIncomeTransferRecommendations(params: {
     if (to.amount <= EPS) deficitIndex += 1;
   }
 
-  return recommendations
-    .map((recommendation) => ({
-      ...recommendation,
-      amount: Math.round(recommendation.amount),
-    }))
-    .filter((recommendation) => recommendation.amount > EPS);
+  return recommendations.filter((recommendation) => recommendation.amount > EPS);
 }

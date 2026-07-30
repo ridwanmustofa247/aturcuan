@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { buildIncomeTransferRecommendations } from './allocation-transfer-recommendations';
+import {
+  buildIncomeTransferRecommendations,
+  type AllocationRecommendationPosition,
+} from './allocation-transfer-recommendations';
 
 const accounts = [
   { id: 'a', name: 'Seabank', color: '#f97316', balance: 10_000_000 },
@@ -8,26 +11,25 @@ const accounts = [
   { id: 'unlinked', name: 'Rekening Lain', color: null, balance: 10_000_000 },
 ];
 
-const pockets = [
-  {
-    accountId: 'a',
-    accountName: 'Seabank',
-    accountColor: '#f97316',
-    percentage: 50,
-  },
-  {
-    accountId: 'b',
-    accountName: 'Bank Jago',
-    accountColor: '#eab308',
-    percentage: 30,
-  },
-  {
-    accountId: 'c',
-    accountName: 'Krom Bank',
-    accountColor: '#a855f7',
-    percentage: 20,
-  },
-];
+function position(
+  accountId: string,
+  targetAmount: number,
+  incomeReceived = 0,
+  allocationTransferIn = 0,
+  allocationTransferOut = 0
+): AllocationRecommendationPosition {
+  const account = accounts.find((item) => item.id === accountId)!;
+  return {
+    accountId,
+    accountName: account.name,
+    accountColor: account.color,
+    targetAmount,
+    incomeReceived,
+    allocationTransferIn,
+    allocationTransferOut,
+    targetBreakdown: [{ pocketName: `Kantong ${account.name}`, amount: targetAmount }],
+  };
+}
 
 function summarize(
   recommendations: ReturnType<typeof buildIncomeTransferRecommendations>
@@ -40,13 +42,15 @@ function summarize(
 }
 
 describe('buildIncomeTransferRecommendations', () => {
-  it('membagi income pertama sesuai target 50/30/20', () => {
+  it('membagi income pertama sesuai target snapshot 50/30/20', () => {
     expect(
       summarize(
         buildIncomeTransferRecommendations({
-          pockets,
-          incomeByAccount: new Map([['a', 1_000_000]]),
-          transferByPair: new Map(),
+          positions: [
+            position('a', 500_000, 1_000_000),
+            position('b', 300_000),
+            position('c', 200_000),
+          ],
           accounts,
         })
       )
@@ -56,13 +60,15 @@ describe('buildIncomeTransferRecommendations', () => {
     ]);
   });
 
-  it('membawa kekurangan lama setelah hanya satu saran dijalankan', () => {
+  it('membawa kekurangan lama setelah satu saran dijalankan dan income baru masuk', () => {
     expect(
       summarize(
         buildIncomeTransferRecommendations({
-          pockets,
-          incomeByAccount: new Map([['a', 2_000_000]]),
-          transferByPair: new Map([['a→b', 300_000]]),
+          positions: [
+            position('a', 1_000_000, 2_000_000, 0, 300_000),
+            position('b', 600_000, 0, 300_000),
+            position('c', 400_000),
+          ],
           accounts,
         })
       )
@@ -76,12 +82,11 @@ describe('buildIncomeTransferRecommendations', () => {
     expect(
       summarize(
         buildIncomeTransferRecommendations({
-          pockets,
-          incomeByAccount: new Map([
-            ['a', 1_000_000],
-            ['b', 1_000_000],
-          ]),
-          transferByPair: new Map([['a→b', 300_000]]),
+          positions: [
+            position('a', 1_000_000, 1_000_000, 0, 300_000),
+            position('b', 600_000, 1_000_000, 300_000),
+            position('c', 400_000),
+          ],
           accounts,
         })
       )
@@ -95,44 +100,64 @@ describe('buildIncomeTransferRecommendations', () => {
     expect(
       summarize(
         buildIncomeTransferRecommendations({
-          pockets,
-          incomeByAccount: new Map([['a', 1_000_000]]),
-          transferByPair: new Map([['a→b', 500_000]]),
+          positions: [
+            position('a', 500_000, 1_000_000, 0, 500_000),
+            position('b', 300_000, 0, 500_000),
+            position('c', 200_000),
+          ],
           accounts,
         })
       )
     ).toEqual([{ from: 'b', to: 'c', amount: 200_000 }]);
   });
 
-  it('menggabungkan beberapa kantong yang tertaut ke rekening yang sama', () => {
+  it('mempertahankan gabungan target lama dan target baru saat persentase berubah', () => {
     expect(
       summarize(
         buildIncomeTransferRecommendations({
-          pockets: [
-            pockets[0],
-            { ...pockets[1], percentage: 10 },
-            { ...pockets[1], percentage: 20 },
-            pockets[2],
+          positions: [
+            position('a', 1_100_000, 2_000_000, 0, 300_000),
+            position('b', 550_000, 0, 300_000),
+            position('c', 350_000),
           ],
-          incomeByAccount: new Map([['a', 1_000_000]]),
-          transferByPair: new Map([['a→b', 100_000]]),
           accounts,
         })
       )
     ).toEqual([
-      { from: 'a', to: 'b', amount: 200_000 },
-      { from: 'a', to: 'c', amount: 200_000 },
+      { from: 'a', to: 'c', amount: 350_000 },
+      { from: 'a', to: 'b', amount: 250_000 },
     ]);
   });
 
-  it('mengabaikan income pada rekening tanpa kantong alokasi', () => {
+  it('mengabaikan income pada rekening tanpa target alokasi', () => {
     expect(
       buildIncomeTransferRecommendations({
-        pockets,
-        incomeByAccount: new Map([['unlinked', 1_000_000]]),
-        transferByPair: new Map(),
+        positions: [
+          position('a', 500_000),
+          position('b', 300_000),
+          position('c', 200_000),
+        ],
         accounts,
       })
     ).toEqual([]);
+  });
+
+  it('menyertakan rincian angka yang dipakai UI lihat perhitungan', () => {
+    const [recommendation] = buildIncomeTransferRecommendations({
+      positions: [
+        position('a', 500_000, 1_000_000),
+        position('b', 300_000),
+        position('c', 200_000),
+      ],
+      accounts,
+    });
+
+    expect(recommendation.id).toBe('allocation:a:b');
+    expect(recommendation.calculation).toMatchObject({
+      trackedIncomeTotal: 1_000_000,
+      from: { targetAmount: 500_000, actualAmount: 1_000_000, surplus: 500_000 },
+      to: { targetAmount: 300_000, actualAmount: 0, deficit: 300_000 },
+      suggestedAmount: 300_000,
+    });
   });
 });

@@ -336,6 +336,8 @@ model Company {
   accountGroups             AccountGroup[]
   transfers                 AccountTransfer[]
   allocationLedgers         AllocationLedger[]
+  allocationTrackingState   AllocationTrackingState?
+  incomeAllocationPlans     IncomeAllocationPlan[]
   subscription              Subscription?
   contacts                  Contact[]
   debts                     Debt[]
@@ -577,22 +579,29 @@ model Account {
 }
 
 model AccountTransfer {
-  id            String   @id @default(cuid())
-  date          DateTime
-  amount        Float
-  description   String
-  fromAccountId String
-  toAccountId   String
-  companyId     String
-  createdById   String
-  createdAt     DateTime @default(now())
-  fromAccount   Account  @relation("FromAccount", fields: [fromAccountId], references: [id])
-  toAccount     Account  @relation("ToAccount", fields: [toAccountId], references: [id])
-  company       Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  id                    String   @id @default(cuid())
+  date                  DateTime
+  amount                Float
+  description           String
+  fromAccountId         String
+  toAccountId           String
+  companyId             String
+  createdById           String
+  /// GENERAL | ALLOCATION_RECOMMENDATION | LEGACY_ALLOCATION
+  purpose               String?
+  recommendationId      String?
+  recommendationAmount  Float?
+  recommendationDetails Json?
+  createdAt             DateTime @default(now())
+  fromAccount           Account  @relation("FromAccount", fields: [fromAccountId], references: [id])
+  toAccount             Account  @relation("ToAccount", fields: [toAccountId], references: [id])
+  company               Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, purpose, date])
 }
 
 model Transaction {
-  id                   String              @id @default(cuid())
+  id                   String                @id @default(cuid())
   date                 DateTime
   amount               Float
   description          String
@@ -602,16 +611,66 @@ model Transaction {
   allocationCategoryId String?
   companyId            String
   createdById          String
-  createdAt            DateTime            @default(now())
-  category             Category            @relation(fields: [categoryId], references: [id])
-  account              Account?            @relation(fields: [accountId], references: [id])
-  allocationCategory   AllocationCategory? @relation(fields: [allocationCategoryId], references: [id], onDelete: SetNull)
-  company              Company             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  createdAt            DateTime              @default(now())
+  category             Category              @relation(fields: [categoryId], references: [id])
+  account              Account?              @relation(fields: [accountId], references: [id])
+  allocationCategory   AllocationCategory?   @relation(fields: [allocationCategoryId], references: [id], onDelete: SetNull)
+  company              Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
   ledgers              AllocationLedger[]
+  incomeAllocationPlan IncomeAllocationPlan?
   debtPayment          DebtPayment?
-  debtAsOpening        Debt?               @relation("DebtOpeningTransaction")
+  debtAsOpening        Debt?                 @relation("DebtOpeningTransaction")
   payrollItem          PayrollItem?
   invoicePayment       InvoicePayment?
+}
+
+/// Marks the one-time cutover from legacy monthly transfer inference.
+model AllocationTrackingState {
+  companyId         String   @id
+  initializedAt     DateTime @default(now())
+  legacyPeriodStart DateTime
+  company           Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+}
+
+/// Immutable allocation rule snapshot for one income transaction.
+model IncomeAllocationPlan {
+  id                String                   @id @default(cuid())
+  transactionId     String                   @unique
+  companyId         String
+  sourceAccountId   String?
+  sourceAccountName String?
+  date              DateTime
+  incomeAmount      Float
+  /// SPLIT | DIRECT
+  mode              String
+  /// Legacy rows before cutover stay visible in history but do not create old carry-over debt.
+  tracked           Boolean                  @default(true)
+  createdAt         DateTime                 @default(now())
+  updatedAt         DateTime                 @updatedAt
+  transaction       Transaction              @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  company           Company                  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  targets           IncomeAllocationTarget[]
+
+  @@index([companyId, tracked, date])
+}
+
+/// Frozen pocket percentage, target account, and amount for an income snapshot.
+model IncomeAllocationTarget {
+  id                   String               @id @default(cuid())
+  planId               String
+  allocationCategoryId String?
+  pocketName           String
+  pocketColor          String?
+  targetAccountId      String?
+  targetAccountName    String?
+  targetAccountColor   String?
+  percentage           Float
+  amount               Float
+  sortOrder            Int                  @default(0)
+  plan                 IncomeAllocationPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+
+  @@index([planId])
+  @@index([targetAccountId])
 }
 
 model Contact {

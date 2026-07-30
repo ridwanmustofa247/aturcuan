@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { computeAccountBalances } from '@/lib/accounts';
 import { ALLOCATION_KIND } from '@/lib/bootstrap-company';
 import { ensureLedgersBackfilled, getPocketBalances, backfillLedgers } from '@/lib/allocation-pockets';
+import { ensureAllocationTracking } from '@/lib/allocation-tracking';
 import { requireCompanyAccess } from '@/lib/api-auth';
 
 export async function GET(req: Request) {
@@ -78,6 +79,9 @@ export async function POST(req: Request) {
     if (!period || !Array.isArray(allocations)) {
       return NextResponse.json({ error: 'Data tidak valid' }, { status: 400 });
     }
+
+    // Freeze existing income rules before a percentage edit can rebuild ledgers.
+    await ensureAllocationTracking(companyId);
 
     const categoryIds = allocations
       .map((a: { allocationCategoryId?: string }) => a.allocationCategoryId)

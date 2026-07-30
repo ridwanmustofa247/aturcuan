@@ -41,6 +41,8 @@ export async function POST(req: Request) {
       description: body.description,
       fromAccountId: body.fromAccountId,
       toAccountId: body.toAccountId,
+      recommendationId:
+        typeof body.recommendationId === 'string' ? body.recommendationId : null,
     });
 
     if (!result.ok) {
