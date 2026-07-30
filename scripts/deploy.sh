@@ -25,6 +25,21 @@ git checkout "$BRANCH" 2>/dev/null || git checkout -B "$BRANCH" "origin/$BRANCH"
 git reset --hard "origin/$BRANCH"
 echo "-> git OK ($(git rev-parse --short HEAD))"
 
+if ! command -v node >/dev/null 2>&1; then
+  echo "ERROR: Node.js belum terpasang."
+  exit 1
+fi
+
+NODE_MAJOR="$(node -p "Number(process.versions.node.split('.')[0])")"
+case "$NODE_MAJOR" in
+  22|24) ;;
+  *)
+    echo "ERROR: Node.js 22 atau 24 LTS wajib digunakan (saat ini: $(node -v))."
+    exit 1
+    ;;
+esac
+echo "-> Node.js OK ($(node -v))"
+
 if [ ! -f .env ]; then
   echo "ERROR: file .env tidak ada di $APP_DIR"
   exit 1
