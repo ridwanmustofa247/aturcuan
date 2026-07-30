@@ -10433,7 +10433,12 @@ select option:checked {
 }
 
 .marketplace-fulfillment-toolbar .marketplace-order-filter:first-child {
-  flex-basis: 170px;
+  flex-basis: 280px;
+}
+
+.marketplace-fulfillment-range-filter .marketplace-sync-range-trigger {
+  justify-content: flex-start;
+  width: 100%;
 }
 
 .marketplace-fulfillment-refresh {

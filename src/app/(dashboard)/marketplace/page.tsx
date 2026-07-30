@@ -263,6 +263,16 @@ const localDateString = (date: Date) =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 const formatQuantity = (value: number) =>
   value.toLocaleString('id-ID', { maximumFractionDigits: 4 });
+const formatOrderDateRange = (range: SyncDateRange) =>
+  `${range.from.toLocaleDateString('id-ID', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  })}–${range.to.toLocaleDateString('id-ID', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  })}`;
 
 type OrdersPagination = { page: number; pageSize: number; total: number; pages: number };
 type OrderStatusOption = { value: string; count: number };
@@ -307,7 +317,6 @@ export default function MarketplacePage() {
   const [orderProfit, setOrderProfit] = useState('');
   const [orderPayment, setOrderPayment] = useState('');
   const [orderStatusOptions, setOrderStatusOptions] = useState<OrderStatusOption[]>([]);
-  const [fulfillmentDate, setFulfillmentDate] = useState(() => localDateString(new Date()));
   const [fulfillmentStatus, setFulfillmentStatus] =
     useState<FulfillmentStatusFilter>('all');
   const [fulfillmentSummary, setFulfillmentSummary] = useState<FulfillmentSummary | null>(null);
@@ -407,18 +416,9 @@ export default function MarketplacePage() {
   const loadFulfillment = useCallback(async () => {
     if (!isSuperAdmin) return;
 
-    const selectedDate = new Date(`${fulfillmentDate}T00:00:00`);
-    if (Number.isNaN(selectedDate.getTime())) {
-      setFulfillmentError('Tanggal rekap tidak valid');
-      return;
-    }
-
-    const endDate = new Date(selectedDate);
-    endDate.setHours(23, 59, 59, 999);
     const query = new URLSearchParams({
+      ...range,
       platform: selectedPlatform,
-      from: selectedDate.toISOString(),
-      to: endDate.toISOString(),
       statusFilter: fulfillmentStatus,
     });
 
@@ -438,7 +438,7 @@ export default function MarketplacePage() {
     } finally {
       setFulfillmentLoading(false);
     }
-  }, [fulfillmentDate, fulfillmentStatus, isSuperAdmin, selectedPlatform]);
+  }, [fulfillmentStatus, isSuperAdmin, range, selectedPlatform]);
 
   const refreshMarketplaceData = useCallback(async () => {
     await Promise.all([
@@ -943,14 +943,7 @@ export default function MarketplacePage() {
   const marketplaceCosts = totals.marketplaceFees + totals.shippingCosts;
   const marketplaceCostRate = totalSales > 0 ? (marketplaceCosts / totalSales) * 100 : null;
   const hppRate = totals.netRevenue > 0 ? (totals.costOfGoods / totals.netRevenue) * 100 : null;
-  const fulfillmentDateValue = new Date(`${fulfillmentDate}T12:00:00`);
-  const fulfillmentDateLabel = Number.isNaN(fulfillmentDateValue.getTime())
-    ? 'tanggal yang dipilih'
-    : fulfillmentDateValue.toLocaleDateString('id-ID', {
-        day: 'numeric',
-        month: 'long',
-        year: 'numeric',
-      });
+  const fulfillmentRangeLabel = formatOrderDateRange(syncRange);
   const fulfillmentStatusLabel =
     fulfillmentStatus === 'ready_to_ship'
       ? 'Siap Dikirim'
@@ -1348,19 +1341,21 @@ export default function MarketplacePage() {
               <span className="marketplace-super-admin-label">Khusus super admin</span>
               <h2>Hitung kebutuhan kiriman</h2>
               <p>
-                Menghitung pesanan berstatus Siap Dikirim dan Menunggu Kurir.
+                Mengikuti tanggal pesanan pada rentang data marketplace yang dipilih.
               </p>
             </div>
             <div className="marketplace-fulfillment-toolbar" aria-label="Filter hitung SKU">
-              <label className="marketplace-order-filter">
-                <span>Tanggal pesanan</span>
-                <input
-                  className="form-input"
-                  type="date"
-                  value={fulfillmentDate}
-                  onChange={(event) => setFulfillmentDate(event.target.value)}
+              <div className="marketplace-order-filter marketplace-fulfillment-range-filter">
+                <span>Rentang tanggal pesanan</span>
+                <SyncDateRangePicker
+                  value={syncRange}
+                  onChange={(next) => {
+                    setSyncRange(next);
+                    setOrdersPage(1);
+                  }}
+                  disabled={fulfillmentLoading}
                 />
-              </label>
+              </div>
               <label className="marketplace-order-filter">
                 <span>Status pesanan</span>
                 <select
@@ -1515,7 +1510,7 @@ export default function MarketplacePage() {
           ) : (
             <EmptyState
               title="Tidak ada pesanan untuk dihitung"
-              copy={`Belum ada pesanan ${platformLabel(selectedPlatform)} berstatus ${fulfillmentStatusLabel} pada ${fulfillmentDateLabel}.`}
+              copy={`Belum ada pesanan ${platformLabel(selectedPlatform)} berstatus ${fulfillmentStatusLabel} pada ${fulfillmentRangeLabel}.`}
             />
           )}
         </div>
