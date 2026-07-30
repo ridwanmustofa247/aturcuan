@@ -24,7 +24,15 @@ function createPrismaClient() {
     idleTimeoutMillis: 10_000,
     connectionTimeoutMillis: 10_000,
   });
-  return new PrismaClient({ adapter });
+  return new PrismaClient({
+    adapter,
+    transactionOptions: {
+      // Remote Supabase connections can briefly queue behind other marketplace
+      // writes. Prisma's 2s default maxWait is too short for that workload.
+      maxWait: 15_000,
+      timeout: 30_000,
+    },
+  });
 }
 
 function getPrismaClient() {

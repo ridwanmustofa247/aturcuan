@@ -22,8 +22,11 @@ const BACKFILL_DAYS = 90;
 const DATE_CHUNK_DAYS = 7;
 const MAX_DATE_CHUNKS_PER_RUN = 3;
 const MAX_FINANCE_CHUNKS_PER_RUN = 1;
-/** Keep database writes concurrent enough to reduce latency without exhausting the pool. */
-const SYNC_WRITE_CONCURRENCY = 4;
+/**
+ * Leave one connection available for sync metadata and lock updates when the
+ * production pool uses its default of three connections.
+ */
+const SYNC_WRITE_CONCURRENCY = 2;
 
 type Counters = { fetched: number; created: number; updated: number };
 type SyncResult = Counters & {
@@ -1017,16 +1020,24 @@ export async function syncMarketplaceConnection(input: {
     return result;
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Sinkronisasi marketplace gagal';
-    await prisma.$transaction([
-      prisma.marketplaceSyncLog.update({
+    // Do not open another transaction while handling a transaction/pool error.
+    // Best-effort metadata writes must never hide the original sync failure.
+    try {
+      await prisma.marketplaceSyncLog.update({
         where: { id: log.id },
         data: { status: 'FAILED', errorMessage: message.slice(0, 1000), finishedAt: new Date() },
-      }),
-      prisma.marketplaceConnection.update({
+      });
+    } catch (logError) {
+      console.error('Gagal mencatat kegagalan sinkronisasi marketplace', logError);
+    }
+    try {
+      await prisma.marketplaceConnection.update({
         where: { id: connection.id },
         data: { status: 'ERROR', lastSyncError: message.slice(0, 1000) },
-      }),
-    ]);
+      });
+    } catch (connectionError) {
+      console.error('Gagal memperbarui status koneksi marketplace', connectionError);
+    }
     throw error;
   } finally {
     await prisma.marketplaceConnection.updateMany({
