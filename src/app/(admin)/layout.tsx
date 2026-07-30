@@ -11,11 +11,14 @@ import {
   CreditCard,
   Gauge,
   LayoutDashboard,
+  PanelLeft,
+  PanelLeftClose,
   Store,
   Tags,
   UserCog,
   Users,
   X,
+  LifeBuoy,
 } from 'lucide-react';
 import BrandLogo from '@/components/BrandLogo';
 import UserAccountMenu from '@/components/UserAccountMenu';
@@ -26,6 +29,9 @@ import {
 } from '@/components/AdminAccessProvider';
 import TwoFactorSensitiveProvider from '@/components/TwoFactorSensitiveProvider';
 import type { AdminPermission } from '@/lib/admin-permissions';
+import SupportUnreadBadge from '@/components/SupportUnreadBadge';
+
+const ADMIN_SIDEBAR_COLLAPSE_KEY = 'aturcuan-admin-sidebar-collapsed';
 
 type AdminAccess = AdminAccessValue;
 type AdminNavItem = {
@@ -34,6 +40,7 @@ type AdminNavItem = {
   icon: typeof Gauge;
   exact: boolean;
   permission?: AdminPermission;
+  suffix?: React.ReactNode;
 };
 
 function permissionForAdminPath(pathname: string): AdminPermission {
@@ -43,6 +50,7 @@ function permissionForAdminPath(pathname: string): AdminPermission {
   if (pathname.startsWith('/admin/companies')) return 'companies.read';
   if (pathname.startsWith('/admin/plans')) return 'plans.read';
   if (pathname.startsWith('/admin/marketplace')) return 'marketplace.read';
+  if (pathname.startsWith('/admin/support')) return 'support_tickets.read';
   if (pathname.startsWith('/admin/analytics')) return 'analytics.read';
   if (pathname.startsWith('/admin/audit-logs')) return 'audit.read';
   return 'overview.read';
@@ -51,10 +59,14 @@ function permissionForAdminPath(pathname: string): AdminPermission {
 function AdminSidebar({
   isOpen,
   setIsOpen,
+  isCollapsed,
+  setIsCollapsed,
   access,
 }: {
   isOpen: boolean;
   setIsOpen: (val: boolean) => void;
+  isCollapsed: boolean;
+  setIsCollapsed: (val: boolean) => void;
   access: AdminAccess;
 }) {
   const pathname = usePathname();
@@ -66,6 +78,7 @@ function AdminSidebar({
     { name: 'Kelola Langganan', path: '/admin/subscriptions', icon: CreditCard, exact: false, permission: 'subscriptions.manage' },
     { name: 'Plan & Harga', path: '/admin/plans', icon: Tags, exact: false, permission: 'plans.read' },
     { name: 'Marketplace', path: '/admin/marketplace', icon: Store, exact: false, permission: 'marketplace.read' },
+    { name: 'Tiket Support', path: '/admin/support', icon: LifeBuoy, exact: false, permission: 'support_tickets.read', suffix: <SupportUnreadBadge admin /> },
     { name: 'Analitik', path: '/admin/analytics', icon: BarChart3, exact: false, permission: 'analytics.read' },
     { name: 'Audit Log', path: '/admin/audit-logs', icon: ClipboardList, exact: false, permission: 'audit.read' },
     { name: 'Tim Admin', path: '/admin/team', icon: UserCog, exact: false, permission: 'admin_team.manage' },
@@ -74,6 +87,15 @@ function AdminSidebar({
   const navItems = allNavItems.filter(
     (item) => !item.permission || access.permissions.includes(item.permission)
   );
+  const toggleCollapse = () => {
+    const next = !isCollapsed;
+    setIsCollapsed(next);
+    try {
+      localStorage.setItem(ADMIN_SIDEBAR_COLLAPSE_KEY, next ? '1' : '0');
+    } catch {
+      /* Preferensi tampilan tetap berfungsi untuk sesi saat ini. */
+    }
+  };
 
   return (
     <>
@@ -86,14 +108,29 @@ function AdminSidebar({
       )}
       <div className={`sidebar admin-sidebar ${isOpen ? 'open' : ''}`}>
         <div className="sidebar-header">
-          <BrandLogo size={24} />
+          <BrandLogo
+            variant={isCollapsed ? 'mark' : 'wordmark'}
+            size={isCollapsed ? 32 : 24}
+            className="sidebar-logo"
+          />
           <div className="sidebar-brand">
             Admin<span>Panel</span>
           </div>
           <button
+            type="button"
+            className="sidebar-collapse-btn"
+            onClick={toggleCollapse}
+            title={isCollapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'}
+            aria-label={isCollapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'}
+          >
+            {isCollapsed ? <PanelLeft size={16} /> : <PanelLeftClose size={16} />}
+          </button>
+          <button
+            type="button"
             className="mobile-menu-btn sidebar-close-mobile"
             style={{ position: 'relative', top: 0, left: 'auto', marginLeft: 'auto', border: 'none' }}
             onClick={() => setIsOpen(false)}
+            aria-label="Tutup menu navigasi"
           >
             <X size={20} />
           </button>
@@ -111,9 +148,11 @@ function AdminSidebar({
                   href={item.path}
                   className={`nav-link ${isActive ? 'active' : ''}`}
                   onClick={() => setIsOpen(false)}
+                  title={item.name}
                 >
                   <Icon size={18} />
                   <span className="nav-link-label">{item.name}</span>
+                  {item.suffix}
                 </Link>
               );
             })}
@@ -125,7 +164,7 @@ function AdminSidebar({
             <span>Hak akses</span>
             <strong>{access.roleLabel}</strong>
           </div>
-          <UserAccountMenu isCollapsed={false} onNavigate={() => setIsOpen(false)} />
+          <UserAccountMenu isCollapsed={isCollapsed} onNavigate={() => setIsOpen(false)} />
         </div>
       </div>
     </>
@@ -137,6 +176,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const router = useRouter();
   const pathname = usePathname();
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [access, setAccess] = useState<AdminAccess | null>(null);
   const [accessLoading, setAccessLoading] = useState(true);
   const adminUser = session?.user as
@@ -158,6 +198,19 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const needsTwoFactor = Boolean(
     adminUser?.twoFactorEnabled && adminUser.twoFactorVerified === false
   );
+  const isAdminSectionRoot =
+    pathname === '/admin' || /^\/admin\/[^/]+\/?$/.test(pathname);
+
+  useEffect(() => {
+    try {
+      const stored = localStorage.getItem(ADMIN_SIDEBAR_COLLAPSE_KEY);
+      // Preferensi ini hanya tersedia di browser dan disinkronkan setelah hydration.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setIsSidebarCollapsed(stored === '1');
+    } catch {
+      /* Gunakan kondisi terbuka sebagai nilai awal. */
+    }
+  }, []);
 
   useEffect(() => {
     if (status === 'unauthenticated') {
@@ -235,16 +288,23 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   }
 
   return (
-    <div className="dashboard-shell" style={{ display: 'flex' }}>
+    <div
+      className={`dashboard-shell ${isSidebarCollapsed ? 'sidebar-collapsed' : ''}`}
+      style={{ display: 'flex' }}
+    >
       <AdminSidebar
         isOpen={isSidebarOpen}
         setIsOpen={setIsSidebarOpen}
+        isCollapsed={isSidebarCollapsed}
+        setIsCollapsed={setIsSidebarCollapsed}
         access={access}
       />
 
       <div className="dashboard-main">
         <MobileDashboardHeader pathname={pathname} onMenuClick={() => setIsSidebarOpen(true)} />
-        <main className="main-content">
+        <main
+          className={`main-content admin-main-content${isAdminSectionRoot ? ' admin-section-root' : ''}`}
+        >
           <TwoFactorSensitiveProvider>
             <AdminAccessProvider value={access}>{children}</AdminAccessProvider>
           </TwoFactorSensitiveProvider>

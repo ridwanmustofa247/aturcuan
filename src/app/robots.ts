@@ -19,6 +19,7 @@ const PRIVATE_PATHS = [
   '/products',
   '/inventory',
   '/marketplace',
+  '/support',
   '/setup',
   '/onboarding',
   '/verify-2fa',

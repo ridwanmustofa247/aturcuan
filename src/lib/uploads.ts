@@ -1,7 +1,7 @@
 import { access, mkdir, unlink, writeFile } from 'fs/promises';
 import path from 'path';
 
-export const UPLOAD_SUBDIRS = ['logos', 'avatars', 'signatures'] as const;
+export const UPLOAD_SUBDIRS = ['logos', 'avatars', 'signatures', 'support'] as const;
 export type UploadSubdir = (typeof UPLOAD_SUBDIRS)[number];
 
 const SUBDIR_SET = new Set<string>(UPLOAD_SUBDIRS);
@@ -68,7 +68,7 @@ export async function saveUpload(
 
   // Only public branding assets may be mirrored for legacy nginx setups.
   // Payslip signatures must only ever exist behind the authenticated route.
-  if (subdir !== 'signatures') {
+  if (subdir !== 'signatures' && subdir !== 'support') {
     try {
       const legacyDir = path.join(getLegacyUploadRoot(), subdir);
       await mkdir(legacyDir, { recursive: true });
@@ -100,7 +100,7 @@ export async function resolveExistingUploadFile(urlPath: string): Promise<string
   const subdir = relative.split(path.sep)[0];
 
   const candidates = [path.join(getUploadRoot(), relative)];
-  if (subdir !== 'signatures') {
+  if (subdir !== 'signatures' && subdir !== 'support') {
     candidates.push(path.join(getLegacyUploadRoot(), relative));
   }
 

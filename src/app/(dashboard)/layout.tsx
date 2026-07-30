@@ -22,6 +22,7 @@ import {
   FileText,
   MessageCircle,
   ShoppingBag,
+  CircleHelp,
 } from 'lucide-react';
 import UserAccountMenu from '@/components/UserAccountMenu';
 import BrandLogo from '@/components/BrandLogo';
@@ -32,6 +33,7 @@ import DeviceSessionSync from '@/components/DeviceSessionSync';
 import SubscriptionCapabilitiesProvider, {
   useSubscriptionCapabilities,
 } from '@/components/SubscriptionCapabilitiesProvider';
+import SupportUnreadBadge from '@/components/SupportUnreadBadge';
 
 const SIDEBAR_COLLAPSE_KEY = 'aturcuan-sidebar-collapsed';
 const LEGACY_SIDEBAR_COLLAPSE_KEY = 'laporanku-sidebar-collapsed';
@@ -156,6 +158,12 @@ function DashboardSidebar({
             path === '/settings' && tab === 'whatsapp',
         },
         {
+          name: 'Bantuan',
+          path: '/support',
+          icon: CircleHelp,
+          suffix: <SupportUnreadBadge />,
+        },
+        {
           name: 'Pengaturan',
           path: '/settings',
           icon: Settings,
@@ -255,6 +263,7 @@ function DashboardSidebar({
                   ? match(pathname, settingsTab)
                   : pathname === item.path || pathname.startsWith(`${item.path}/`);
                 const badge = 'badge' in item ? item.badge : undefined;
+                const suffix = 'suffix' in item ? item.suffix : undefined;
                 return (
                   <Link
                     key={i}
@@ -266,6 +275,7 @@ function DashboardSidebar({
                     <Icon size={18} />
                     <span className="nav-link-label">{item.name}</span>
                     {badge ? <span className="nav-link-badge">{badge}</span> : null}
+                    {suffix}
                   </Link>
                 );
               })}

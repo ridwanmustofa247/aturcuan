@@ -31,7 +31,7 @@ const nextConfig: NextConfig = {
     root: projectRoot,
   },
   experimental: {
-    proxyClientMaxBodySize: '3mb',
+    proxyClientMaxBodySize: '12mb',
   },
   async headers() {
     return [

@@ -26,6 +26,12 @@ export async function GET(_req: Request, context: RouteContext) {
     return new NextResponse('Not Found', { status: 404 });
   }
 
+  // Support attachments require ticket-level authorization and are served only
+  // through /api/support/attachments/[id].
+  if (segments[0] === 'support') {
+    return new NextResponse('Not Found', { status: 404 });
+  }
+
   // Signatures are private; logos/avatars stay publicly readable.
   if (segments[0] === 'signatures') {
     const access = await requireCompanyAccess();

@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { Mail, MapPin, Phone } from 'lucide-react';
+import Link from 'next/link';
 import PublicSiteLayout from '@/components/PublicSiteLayout';
 import { siteConfig } from '@/lib/site-config';
 
@@ -63,6 +64,15 @@ export default function ContactPage() {
           <a href={waHref} className="btn btn-primary" target="_blank" rel="noopener noreferrer">
             Chat WhatsApp
           </a>
+        </div>
+        <div className="glass-card-static" style={{ marginTop: 20, padding: 24 }}>
+          <h3 style={{ marginTop: 0 }}>Sudah memiliki akun?</h3>
+          <p style={{ color: 'var(--text-secondary)' }}>
+            Buat tiket, lampirkan bukti, dan pantau balasan Tim AturCuan langsung dari Pusat Bantuan.
+          </p>
+          <Link href="/support" className="btn btn-secondary">
+            Buka Pusat Bantuan
+          </Link>
         </div>
       </div>
     </PublicSiteLayout>

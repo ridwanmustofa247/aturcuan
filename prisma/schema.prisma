@@ -28,6 +28,32 @@ enum AdminRole {
   ANALYST
 }
 
+enum SupportTicketCategory {
+  TECHNICAL
+  ACCOUNT_ACCESS
+  BILLING
+  MARKETPLACE_INTEGRATION
+  FEATURE_REQUEST
+  OTHER
+}
+
+enum SupportTicketStatus {
+  OPEN
+  IN_PROGRESS
+  WAITING_USER
+  RESOLVED
+}
+
+enum SupportTicketPriority {
+  NORMAL
+  BUSINESS
+}
+
+enum SupportMessageAuthorRole {
+  CUSTOMER
+  SUPPORT
+}
+
 model User {
   id                       String                  @id @default(cuid())
   email                    String                  @unique
@@ -71,6 +97,10 @@ model User {
   planEntitlementsUpdated  PlanEntitlementConfig[] @relation("PlanEntitlementUpdater")
   adminInvitationsSent     AdminTeamInvitation[]   @relation("AdminTeamInvitationInviter")
   adminInvitationsAccepted AdminTeamInvitation[]   @relation("AdminTeamInvitationAcceptor")
+  supportTicketsCreated    SupportTicket[]         @relation("SupportTicketCreator")
+  supportTicketsAssigned   SupportTicket[]         @relation("SupportTicketAssignee")
+  supportMessages          SupportMessage[]
+  supportTicketReads       SupportTicketRead[]
 }
 
 model DeviceSession {
@@ -371,6 +401,74 @@ model Company {
   marketplaceOAuthStates    MarketplaceOAuthState[]
   billingEntitlements       BillingEntitlement[]
   billingCheckoutSessions   BillingCheckoutSession[]
+  supportTickets            SupportTicket[]
+}
+
+model SupportTicket {
+  id            String                @id @default(cuid())
+  ticketNumber  String                @unique
+  companyId     String
+  createdById   String
+  assignedToId  String?
+  category      SupportTicketCategory
+  subject       String
+  status        SupportTicketStatus   @default(OPEN)
+  priority      SupportTicketPriority @default(NORMAL)
+  waitingSince  DateTime?
+  lastMessageAt DateTime              @default(now())
+  resolvedAt    DateTime?
+  createdAt     DateTime              @default(now())
+  updatedAt     DateTime              @updatedAt
+  company       Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  createdBy     User                  @relation("SupportTicketCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  assignedTo    User?                 @relation("SupportTicketAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  messages      SupportMessage[]
+  reads         SupportTicketRead[]
+
+  @@index([companyId, createdAt])
+  @@index([createdById, createdAt])
+  @@index([assignedToId, status])
+  @@index([priority, status, waitingSince])
+  @@index([lastMessageAt])
+}
+
+model SupportMessage {
+  id          String                   @id @default(cuid())
+  ticketId    String
+  authorId    String
+  authorRole  SupportMessageAuthorRole
+  body        String
+  createdAt   DateTime                 @default(now())
+  ticket      SupportTicket            @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  author      User                     @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  attachments SupportAttachment[]
+
+  @@index([ticketId, createdAt])
+  @@index([authorId, createdAt])
+}
+
+model SupportAttachment {
+  id           String         @id @default(cuid())
+  messageId    String
+  storageKey   String         @unique
+  originalName String
+  mimeType     String
+  sizeBytes    Int
+  createdAt    DateTime       @default(now())
+  message      SupportMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([messageId])
+}
+
+model SupportTicketRead {
+  ticketId String
+  userId   String
+  readAt   DateTime      @default(now())
+  ticket   SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([ticketId, userId])
+  @@index([userId, readAt])
 }
 
 /// Display-only group of kantong (saldo grup = Σ displayBalance anggota). Terpisah dari aturan %.

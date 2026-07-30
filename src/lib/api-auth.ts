@@ -38,6 +38,8 @@ type SessionOptions = {
 type CompanyOptions = SessionOptions & {
   /** Reject VIEWER (and any role not allowed to mutate). Default false. */
   write?: boolean;
+  /** Allow VIEWER for a user-owned mutation such as creating or reading a support ticket. */
+  allowViewerWrite?: boolean;
   /** If set, membership role must be one of these. */
   roles?: MemberRole[];
   /** Require an enabled subscription feature after membership is verified. */
@@ -193,7 +195,7 @@ export async function requireCompanyAccess(
     return { ok: false, response: forbidden('Keanggotaan workspace tidak valid') };
   }
 
-  if (options.write && membership.role === 'VIEWER') {
+  if (options.write && membership.role === 'VIEWER' && !options.allowViewerWrite) {
     return {
       ok: false,
       response: forbidden('Peran Viewer hanya dapat melihat data, tidak dapat mengubah'),

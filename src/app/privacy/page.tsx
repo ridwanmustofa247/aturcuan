@@ -33,6 +33,10 @@ export default function PrivacyPage() {
               yang diberikan Google setelah Anda memberikan persetujuan.
             </li>
             <li>Data bisnis: nama perusahaan, transaksi keuangan, kategori, dan anggota tim.</li>
+            <li>
+              Data dukungan: isi tiket, riwayat percakapan, serta screenshot atau PDF yang
+              Anda lampirkan untuk membantu penyelesaian masalah.
+            </li>
             <li>Data teknis: log akses, perangkat, dan alamat IP untuk keamanan.</li>
           </ul>
         </section>
@@ -77,6 +81,11 @@ export default function PrivacyPage() {
           <p>
             Kami menerapkan langkah keamanan wajar untuk melindungi data. Password disimpan dalam bentuk hash dan
             komunikasi dilakukan melalui koneksi terenkripsi (HTTPS).
+          </p>
+          <p>
+            Lampiran tiket dukungan disimpan secara privat dan hanya dapat diakses oleh pengguna
+            workspace yang berhak serta petugas AturCuan yang menangani dukungan. Data dukungan
+            disimpan selama diperlukan untuk menyelesaikan masalah dan memenuhi kewajiban hukum.
           </p>
         </section>
 

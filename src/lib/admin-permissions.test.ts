@@ -11,11 +11,18 @@ describe('admin permissions', () => {
     expect(adminRoleHasPermission('OWNER', 'plans.manage')).toBe(true);
   });
 
-  it('keeps support read-focused with security actions', () => {
+  it('lets customer support manage tickets without plan or user management', () => {
     expect(adminRoleHasPermission('SUPPORT', 'users.read')).toBe(true);
     expect(adminRoleHasPermission('SUPPORT', 'user_security.manage')).toBe(true);
+    expect(adminRoleHasPermission('SUPPORT', 'support_tickets.read')).toBe(true);
+    expect(adminRoleHasPermission('SUPPORT', 'support_tickets.manage')).toBe(true);
     expect(adminRoleHasPermission('SUPPORT', 'plans.manage')).toBe(false);
     expect(adminRoleHasPermission('SUPPORT', 'users.manage')).toBe(false);
+  });
+
+  it('keeps support tickets away from billing and analyst roles', () => {
+    expect(adminRoleHasPermission('BILLING', 'support_tickets.read')).toBe(false);
+    expect(adminRoleHasPermission('ANALYST', 'support_tickets.read')).toBe(false);
   });
 
   it('returns a defensive permission copy', () => {

@@ -35,6 +35,8 @@ export const ADMIN_PERMISSIONS = [
   'plans.manage',
   'marketplace.read',
   'marketplace.retry',
+  'support_tickets.read',
+  'support_tickets.manage',
   'analytics.read',
   'audit.read',
   'admin_team.manage',
@@ -55,6 +57,8 @@ export const ADMIN_ROLE_PERMISSIONS: Record<AdminRole, AdminPermission[]> = {
     'subscriptions.manage',
     'marketplace.read',
     'marketplace.retry',
+    'support_tickets.read',
+    'support_tickets.manage',
     'analytics.read',
     'audit.read',
   ],
@@ -71,6 +75,8 @@ export const ADMIN_ROLE_PERMISSIONS: Record<AdminRole, AdminPermission[]> = {
     'users.read',
     'user_security.manage',
     'companies.read',
+    'support_tickets.read',
+    'support_tickets.manage',
   ],
   ANALYST: [
     'overview.read',
@@ -115,4 +121,3 @@ export function resolveAdminRole(user: {
   if (user.isSuperAdmin && !user.adminRole) return 'OWNER';
   return null;
 }
-
