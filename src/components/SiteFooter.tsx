@@ -23,7 +23,8 @@ export default function SiteFooter({
         <div className="site-footer-grid">
           <div className="site-footer-brand">
             <Link href="/" className="site-footer-brand-mark" aria-label="AturCuan beranda">
-              <BrandLogo variant="wordmark" size={44} className="site-footer-logo" />
+              <BrandLogo variant="mark" size={44} className="site-footer-logo-mark" />
+              <span className="site-footer-brand-name">AturCuan</span>
             </Link>
             <p className="site-footer-tagline">
               Platform keuangan untuk UMKM dan pribadi di Indonesia.

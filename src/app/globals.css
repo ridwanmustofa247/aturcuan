@@ -3704,6 +3704,8 @@ select option:checked {
 .landing-nav-brand-name {
   white-space: nowrap;
   letter-spacing: -0.01em;
+  color: var(--text-primary);
+  font-weight: 800;
 }
 
 .landing-nav-brand-accent {
@@ -5165,11 +5167,39 @@ select option:checked {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 0.65rem;
   text-decoration: none;
-  line-height: 0;
+  line-height: 1;
   padding: 0;
   background: none;
   border: none;
+}
+
+.site-footer-logo-mark {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+}
+
+.site-footer-brand-name,
+.lp-final-brand-name {
+  color: var(--text-primary);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.site-footer-brand-name {
+  font-size: 1.25rem;
+}
+
+.lp-final-brand-name {
+  font-size: 1.5rem;
+}
+
+.lp-final-logo-mark {
+  width: 48px;
+  height: 48px;
+  object-fit: contain;
 }
 
 .site-footer-logo {
@@ -7128,6 +7158,27 @@ select option:checked {
   margin-bottom: 1.75rem;
   font-size: clamp(1rem, 1.35vw, 1.13rem);
   line-height: 1.72;
+}
+
+.lp-google-disclosure {
+  max-width: 62ch;
+  margin: 1rem 0 0;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid color-mix(in srgb, var(--lp-teal) 22%, var(--border));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--lp-teal) 5%, var(--bg-secondary));
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+  line-height: 1.55;
+}
+
+.lp-google-disclosure strong {
+  color: var(--text-primary);
+}
+
+.lp-google-disclosure a {
+  color: var(--lp-teal);
+  font-weight: 700;
 }
 
 .lp-hero-actions {

@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   alternates: { canonical: '/privacy' },
 };
 
-const updatedAt = '14 Juli 2026';
+const updatedAt = '30 Juli 2026';
 
 export default function PrivacyPage() {
   return (
@@ -28,6 +28,10 @@ export default function PrivacyPage() {
           <h2>Pasal 1 — Informasi yang Kami Kumpulkan</h2>
           <ul>
             <li>Data akun: nama, email, dan informasi profil.</li>
+            <li>
+              Jika Anda memilih Masuk dengan Google: nama, alamat email, dan foto profil
+              yang diberikan Google setelah Anda memberikan persetujuan.
+            </li>
             <li>Data bisnis: nama perusahaan, transaksi keuangan, kategori, dan anggota tim.</li>
             <li>Data teknis: log akses, perangkat, dan alamat IP untuk keamanan.</li>
           </ul>
@@ -42,7 +46,34 @@ export default function PrivacyPage() {
         </section>
 
         <section>
-          <h2>Pasal 3 — Penyimpanan & Keamanan</h2>
+          <h2>Pasal 3 — Masuk dengan Google dan Data Google</h2>
+          <p>
+            Masuk dengan Google adalah pilihan opsional untuk membuat atau mengakses akun AturCuan.
+            Melalui Google OAuth, setelah persetujuan Anda, AturCuan hanya menerima nama,
+            alamat email, dan foto profil.
+          </p>
+          <ul>
+            <li>
+              Data tersebut digunakan untuk memverifikasi identitas, membuat dan mengelola akun,
+              serta menampilkan profil pengguna.
+            </li>
+            <li>
+              Data disimpan sebagai bagian dari akun AturCuan selama akun aktif atau sampai Anda
+              meminta penghapusan akun.
+            </li>
+            <li>
+              Data Google tidak dijual, tidak digunakan untuk iklan, dan tidak dibagikan kepada
+              pihak lain kecuali penyedia layanan yang diperlukan atau jika diwajibkan oleh hukum.
+            </li>
+          </ul>
+          <p>
+            AturCuan tidak meminta akses ke Gmail, Google Drive, kontak, kalender, maupun data
+            keuangan dari akun Google Anda.
+          </p>
+        </section>
+
+        <section>
+          <h2>Pasal 4 — Penyimpanan & Keamanan</h2>
           <p>
             Kami menerapkan langkah keamanan wajar untuk melindungi data. Password disimpan dalam bentuk hash dan
             komunikasi dilakukan melalui koneksi terenkripsi (HTTPS).
@@ -50,7 +81,7 @@ export default function PrivacyPage() {
         </section>
 
         <section>
-          <h2>Pasal 4 — Berbagi Data dengan Pihak Ketiga</h2>
+          <h2>Pasal 5 — Berbagi Data dengan Pihak Ketiga</h2>
           <p>
             Kami dapat membagikan data terbatas kepada penyedia layanan penting, seperti gateway pembayaran (Midtrans)
             untuk memproses transaksi langganan, dan penyedia email untuk notifikasi akun.
@@ -58,7 +89,7 @@ export default function PrivacyPage() {
         </section>
 
         <section>
-          <h2>Pasal 5 — Hak Pengguna</h2>
+          <h2>Pasal 6 — Hak Pengguna</h2>
           <p>
             Anda dapat meminta akses, koreksi, atau penghapusan data pribadi dengan menghubungi{' '}
             <a href={`mailto:${siteConfig.email}`}>{siteConfig.email}</a>, sesuai peraturan yang berlaku.
@@ -66,12 +97,12 @@ export default function PrivacyPage() {
         </section>
 
         <section>
-          <h2>Pasal 6 — Cookie</h2>
+          <h2>Pasal 7 — Cookie</h2>
           <p>Kami menggunakan cookie sesi untuk autentikasi dan preferensi tampilan (misalnya tema gelap/terang).</p>
         </section>
 
         <section>
-          <h2>Pasal 7 — Kontak</h2>
+          <h2>Pasal 8 — Kontak</h2>
           <p>
             Untuk pertanyaan privasi, hubungi kami di <a href="/contact">halaman Kontak</a> atau{' '}
             <a href={`mailto:${siteConfig.email}`}>{siteConfig.email}</a>.

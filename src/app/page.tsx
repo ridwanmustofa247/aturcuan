@@ -149,7 +149,7 @@ export default async function LandingPage() {
         <section className="lp-hero" aria-labelledby="lp-hero-title">
           <div className="lp-hero-atmosphere" aria-hidden />
           <div className="lp-hero-inner">
-            <div className="lp-hero-copy lp-anim-hero-copy">
+            <div className="lp-hero-copy">
               <p className="lp-hero-kicker">
                 Keuangan modern untuk UMKM &amp; pribadi
               </p>
@@ -158,8 +158,9 @@ export default async function LandingPage() {
                 <span> — Aplikasi Keuangan untuk UMKM &amp; Pribadi</span>
               </h1>
               <p className="lp-hero-support">
-              Catat setiap transaksi, lalu alokasikan dana untuk kebutuhan usaha, tabungan,
-              dan tujuan lainnya secara otomatis—tanpa ribet menghitung manual.
+                AturCuan adalah aplikasi web pengelolaan keuangan untuk UMKM dan pribadi.
+                Catat setiap transaksi, lalu alokasikan dana untuk kebutuhan usaha, tabungan,
+                dan tujuan lainnya secara otomatis—tanpa ribet menghitung manual.
               </p>
               <div className="lp-hero-actions">
                 <Link href="/register" className="btn btn-primary btn-lg lp-btn-brand">
@@ -181,6 +182,12 @@ export default async function LandingPage() {
                   <CheckCircle2 size={16} aria-hidden /> Setup dalam hitungan menit
                 </li>
               </ul>
+              <p className="lp-google-disclosure">
+                <strong>Masuk dengan Google bersifat opsional.</strong> Jika dipilih, AturCuan
+                hanya menggunakan nama, alamat email, dan foto profil untuk autentikasi dan
+                pembuatan akun—bukan untuk mengakses data keuangan Google.{' '}
+                <Link href="/privacy">Pelajari penggunaan data</Link>.
+              </p>
             </div>
 
             <div className="lp-hero-visual lp-anim-hero-visual" aria-label="Preview dashboard AturCuan">
@@ -371,7 +378,8 @@ export default async function LandingPage() {
         <section className="lp-final-cta">
         <div className="lp-final-cta-inner">
           <div className="lp-final-cta-brand">
-            <BrandLogo size={48} className="lp-final-logo" />
+            <BrandLogo variant="mark" size={48} className="lp-final-logo-mark" />
+            <span className="lp-final-brand-name">AturCuan</span>
             <ShieldCheck size={22} className="lp-final-shield" aria-hidden />
           </div>
           <h2>Siap atur cuan Anda?</h2>
