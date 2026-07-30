@@ -97,7 +97,18 @@ fi
 node scripts/migrate-private-uploads.mjs
 
 echo "-> install dependensi web dari lockfile"
-npm ci --include=dev --workspaces=false
+if ! npm ci --include=dev --workspaces=false; then
+  echo "WARNING: install pertama gagal; menghentikan aplikasi dan membersihkan dependensi lama"
+  pm2 stop "$APP_NAME" 2>/dev/null || true
+
+  NODE_MODULES_DIR="$APP_DIR/node_modules"
+  if [ "$NODE_MODULES_DIR" != "/node_modules" ] && [ -d "$NODE_MODULES_DIR" ]; then
+    rm -rf -- "$NODE_MODULES_DIR"
+  fi
+
+  echo "-> mengulang install dependensi dari kondisi bersih"
+  npm ci --include=dev --workspaces=false
+fi
 
 echo "-> prisma db push"
 npm run db:push
