@@ -7,6 +7,7 @@ import {
   resolveAdminRole,
 } from '@/lib/admin-permissions';
 import { prisma } from '@/lib/prisma';
+import { revokeAllUserSessions } from '@/lib/session-revocation';
 
 const targetSelect = {
   id: true,
@@ -70,7 +71,6 @@ export async function PUT(
         { status: 409 }
       );
     }
-    const revokedAt = new Date();
     await prisma.$transaction(async (tx) => {
       const currentTarget = await tx.user.findUnique({
         where: { id },
@@ -98,16 +98,7 @@ export async function PUT(
           isSuperAdmin: role === 'OWNER',
         },
       });
-      await Promise.all([
-        tx.deviceSession.updateMany({
-          where: { userId: id, revokedAt: null },
-          data: { revokedAt },
-        }),
-        tx.mobileAuthSession.updateMany({
-          where: { userId: id, revokedAt: null },
-          data: { revokedAt },
-        }),
-      ]);
+      await revokeAllUserSessions(tx, id);
       await writeAdminAuditLog(tx, auth.actor!, {
         action: 'ADMIN_ROLE_UPDATED',
         targetType: 'ADMIN_ACCESS',
@@ -189,7 +180,6 @@ export async function DELETE(
         { status: 404 }
       );
     }
-    const revokedAt = new Date();
     const revoked = await prisma.$transaction(async (tx) => {
       const currentTarget = await tx.user.findUnique({
         where: { id },
@@ -216,16 +206,7 @@ export async function DELETE(
           isSuperAdmin: false,
         },
       });
-      const [web, mobile] = await Promise.all([
-        tx.deviceSession.updateMany({
-          where: { userId: id, revokedAt: null },
-          data: { revokedAt },
-        }),
-        tx.mobileAuthSession.updateMany({
-          where: { userId: id, revokedAt: null },
-          data: { revokedAt },
-        }),
-      ]);
+      const sessions = await revokeAllUserSessions(tx, id);
       await writeAdminAuditLog(tx, auth.actor!, {
         action: 'ADMIN_ACCESS_DISABLED',
         targetType: 'ADMIN_ACCESS',
@@ -235,10 +216,11 @@ export async function DELETE(
           reason,
           before: { role: currentRole, enabled: true },
           after: { role: target.adminRole || currentRole, enabled: false },
-          revokedSessions: { web: web.count, mobile: mobile.count },
+          revokedSessions: { web: sessions.web, mobile: sessions.mobile },
+          authVersion: sessions.authVersion,
         },
       });
-      return { web: web.count, mobile: mobile.count };
+      return sessions;
     }, { isolationLevel: 'Serializable' });
 
     return NextResponse.json({

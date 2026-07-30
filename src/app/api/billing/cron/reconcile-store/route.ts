@@ -1,12 +1,10 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { timingSafeEqualString } from '@/lib/security-tokens';
+import { verifyCronRequest } from '@/lib/cron-auth';
 import { reconcileStorePurchase } from '@/lib/billing/store';
 
 async function reconcile(req: Request) {
-  const secret = req.headers.get('x-cron-secret') || '';
-  const expected = process.env.CRON_SECRET || '';
-  if (!expected || !timingSafeEqualString(secret, expected)) {
+  if (!verifyCronRequest(req)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
@@ -22,9 +20,5 @@ async function reconcile(req: Request) {
 }
 
 export async function POST(req: Request) {
-  return reconcile(req);
-}
-
-export async function GET(req: Request) {
   return reconcile(req);
 }

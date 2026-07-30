@@ -38,7 +38,10 @@ export async function POST(req: Request) {
 
     if (!signatureOk) {
       console.warn('[whatsapp] invalid signature — check WHATSAPP_APP_SECRET');
-      if (process.env.WHATSAPP_SKIP_SIGNATURE === '1') {
+      if (
+        process.env.NODE_ENV !== 'production' &&
+        process.env.WHATSAPP_SKIP_SIGNATURE === '1'
+      ) {
         // Local-only bypass — never enable in production.
       } else {
         return NextResponse.json({ error: 'Invalid signature' }, { status: 403 });

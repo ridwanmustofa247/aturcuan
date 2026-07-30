@@ -69,8 +69,11 @@ export default function VerifyTwoFactorPage() {
         setError(data.error || 'Kode verifikasi tidak valid');
         return;
       }
-      // JWT re-syncs twoFactorVerified from DB (twoFactorVerifiedAt set by the API above).
-      await update({});
+      if (typeof data.sessionProof !== 'string') {
+        setError('Bukti verifikasi sesi tidak tersedia. Silakan coba lagi.');
+        return;
+      }
+      await update({ twoFactorProof: data.sessionProof });
       router.replace('/dashboard');
       router.refresh();
     } catch {

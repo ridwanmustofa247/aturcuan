@@ -1,9 +1,10 @@
 import { createSign } from 'crypto';
-import { SignJWT, decodeJwt, importPKCS8 } from 'jose';
+import { SignJWT, importPKCS8 } from 'jose';
 import { prisma } from '@/lib/prisma';
 import { getOwnerEntitlementSubscription, syncOwnerEntitlementToOwnedWorkspaces } from '@/lib/subscription/service';
 import { resolveEffectivePlan } from '@/lib/subscription/trial';
 import type { SubscriptionPlan } from '@/lib/subscription/types';
+import { verifyAppleTransactionJws } from '@/lib/billing/apple-verification';
 
 export type StoreSource = 'APPLE_APP_STORE' | 'GOOGLE_PLAY';
 export type VerifiedStorePurchase = {
@@ -84,9 +85,7 @@ async function appleTransaction(transactionId: string, environment?: string | nu
   if (!response.ok) throw new Error('Apple tidak dapat memverifikasi transaksi');
   const body = (await response.json()) as { signedTransactionInfo?: string };
   if (!body.signedTransactionInfo) throw new Error('Respons transaksi Apple tidak lengkap');
-  // The JWS comes from the authenticated App Store Server API response. The server
-  // never accepts a device-supplied JWS as authority; it always resolves by id here.
-  return decodeJwt(body.signedTransactionInfo) as Record<string, unknown>;
+  return verifyAppleTransactionJws(body.signedTransactionInfo);
 }
 
 function googleServiceAccount() {
@@ -173,7 +172,7 @@ export async function verifyStorePurchase(input: {
       expiresAt,
       autoRenews: !revoked && !expired,
       environment: typeof data.environment === 'string' ? data.environment : input.environment || null,
-      payload: data,
+      payload: { ...data },
     };
   }
 

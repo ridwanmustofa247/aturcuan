@@ -1,37 +1,20 @@
 import type { NextConfig } from 'next';
 
 const isProd = process.env.NODE_ENV === 'production';
+const projectRoot = process.cwd();
 
 const securityHeaders = [
   { key: 'X-Content-Type-Options', value: 'nosniff' },
-  { key: 'X-Frame-Options', value: 'SAMEORIGIN' },
+  { key: 'X-Frame-Options', value: 'DENY' },
   { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
   {
     key: 'Permissions-Policy',
-    value: 'camera=(), microphone=(), geolocation=(), payment=()',
+    value: 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=()',
   },
-  { key: 'X-DNS-Prefetch-Control', value: 'on' },
-  // DOKU Checkout + Google Fonts + Next.js inline bootstraps
-  {
-    key: 'Content-Security-Policy',
-    value: [
-      "default-src 'self'",
-      "base-uri 'self'",
-      "form-action 'self'",
-      "frame-ancestors 'self'",
-      "object-src 'none'",
-      "worker-src 'self'",
-      "manifest-src 'self'",
-      "img-src 'self' data: blob: https:",
-      "font-src 'self' data: https://fonts.gstatic.com",
-      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-      // React/Next.js need unsafe-eval in development for stack reconstruction & HMR.
-      `script-src 'self' 'unsafe-inline'${isProd ? '' : " 'unsafe-eval'"}`,
-      `connect-src 'self'${isProd ? '' : ' ws: wss:'} https://api.doku.com https://api-sandbox.doku.com https://pay.doku.com https://sandbox.doku.com https://jokul.doku.com https://generativelanguage.googleapis.com https://fonts.googleapis.com https://fonts.gstatic.com`,
-      "frame-src 'self' https://pay.doku.com https://sandbox.doku.com https://jokul.doku.com https://api.doku.com https://api-sandbox.doku.com",
-      ...(isProd ? ['upgrade-insecure-requests'] : []),
-    ].join('; '),
-  },
+  { key: 'X-DNS-Prefetch-Control', value: 'off' },
+  { key: 'Cross-Origin-Opener-Policy', value: 'same-origin' },
+  { key: 'Cross-Origin-Resource-Policy', value: 'same-origin' },
+  { key: 'Origin-Agent-Cluster', value: '?1' },
 ];
 
 if (isProd) {
@@ -43,6 +26,13 @@ if (isProd) {
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  outputFileTracingRoot: projectRoot,
+  turbopack: {
+    root: projectRoot,
+  },
+  experimental: {
+    proxyClientMaxBodySize: '3mb',
+  },
   async headers() {
     return [
       {

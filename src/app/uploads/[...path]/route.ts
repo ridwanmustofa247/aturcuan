@@ -1,8 +1,8 @@
 import { readFile } from 'fs/promises';
 import path from 'path';
 import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { authOptions } from '@/lib/auth';
+import { requireCompanyAccess } from '@/lib/api-auth';
+import { prisma } from '@/lib/prisma';
 import { relativeUploadPathFromUrl, resolveExistingUploadFile } from '@/lib/uploads';
 
 export const runtime = 'nodejs';
@@ -28,9 +28,20 @@ export async function GET(_req: Request, context: RouteContext) {
 
   // Signatures are private; logos/avatars stay publicly readable.
   if (segments[0] === 'signatures') {
-    const session = await getServerSession(authOptions);
-    if (!session?.user) {
-      return new NextResponse('Unauthorized', { status: 401 });
+    const access = await requireCompanyAccess();
+    if (!access.ok) {
+      return access.response;
+    }
+    const ownsSignature = await prisma.company.findFirst({
+      where: {
+        id: access.auth.companyId,
+        payslipSignature: urlPath,
+      },
+      select: { id: true },
+    });
+    if (!ownsSignature) {
+      // Do not reveal whether another workspace owns this private asset.
+      return new NextResponse('Not Found', { status: 404 });
     }
   }
 
@@ -39,7 +50,7 @@ export async function GET(_req: Request, context: RouteContext) {
     return new NextResponse('Not Found', { status: 404 });
   }
 
-  const buffer = await readFile(filePath);
+  const buffer = await readFile(/*turbopackIgnore: true*/ filePath);
   const ext = path.extname(filePath).toLowerCase();
   const contentType = MIME_BY_EXT[ext] || 'application/octet-stream';
 

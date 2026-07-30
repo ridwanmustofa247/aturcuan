@@ -1,5 +1,6 @@
 import type { BillingInterval, SubscriptionPlan } from '@/lib/subscription/types';
 import { timingSafeEqualString } from '@/lib/security-tokens';
+import { getAppBaseUrl as getConfiguredAppBaseUrl } from '@/lib/app-url';
 
 const PAYMENT_SESSION_PATH = '/sessions';
 
@@ -16,10 +17,7 @@ function getApiBaseUrl() {
 }
 
 export function getAppBaseUrl() {
-  return (process.env.NEXTAUTH_URL || process.env.APP_URL || 'http://localhost:3000').replace(
-    /\/$/,
-    ''
-  );
+  return getConfiguredAppBaseUrl();
 }
 
 export function isXenditConfigured() {
@@ -141,9 +139,16 @@ export async function createXenditPaymentSession(input: XenditCheckoutInput) {
   if (!data.payment_link_url || !data.payment_session_id) {
     throw new Error('Xendit tidak mengembalikan sesi checkout yang valid');
   }
+  const paymentUrl = new URL(data.payment_link_url);
+  if (
+    paymentUrl.protocol !== 'https:' ||
+    (paymentUrl.hostname !== 'xendit.co' && !paymentUrl.hostname.endsWith('.xendit.co'))
+  ) {
+    throw new Error('Xendit mengembalikan URL pembayaran yang tidak tepercaya');
+  }
 
   return {
-    paymentUrl: data.payment_link_url,
+    paymentUrl: paymentUrl.toString(),
     paymentSessionId: data.payment_session_id,
   };
 }

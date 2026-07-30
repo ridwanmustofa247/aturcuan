@@ -1,5 +1,6 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'crypto';
 import { resolveNextAuthSecret } from './auth-secret';
+import { prisma } from './prisma';
 
 const HANDOFF_TTL_MS = 2 * 60 * 1000;
 
@@ -12,20 +13,34 @@ function sign(payload: string) {
 }
 
 /** Short-lived token so a browser login can be claimed by the installed PWA. */
-export function createPwaHandoffToken(userId: string) {
+export async function createPwaHandoffToken(userId: string) {
   const exp = Date.now() + HANDOFF_TTL_MS;
   const nonce = randomBytes(16).toString('hex');
   const payload = `${userId}.${exp}.${nonce}`;
-  return `${payload}.${sign(payload)}`;
+  const signature = sign(payload);
+  await prisma.apiIdempotencyKey.create({
+    data: {
+      scope: 'pwa-handoff',
+      key: nonce,
+      requestHash: signature,
+      statusCode: 201,
+      responseJson: '{}',
+      expiresAt: new Date(exp),
+    },
+  });
+  return `${payload}.${signature}`;
 }
 
-export function verifyPwaHandoffToken(token: string): { userId: string } | null {
+export async function verifyPwaHandoffToken(
+  token: string,
+): Promise<{ userId: string } | null> {
   if (!token || typeof token !== 'string') return null;
   const parts = token.split('.');
   if (parts.length !== 4) return null;
 
   const [userId, expRaw, nonce, signature] = parts;
   if (!userId || !expRaw || !nonce || !signature) return null;
+  if (!/^[a-f0-9]{32}$/.test(nonce)) return null;
 
   const payload = `${userId}.${expRaw}.${nonce}`;
   const expected = sign(payload);
@@ -40,6 +55,16 @@ export function verifyPwaHandoffToken(token: string): { userId: string } | null 
 
   const exp = Number(expRaw);
   if (!Number.isFinite(exp) || Date.now() > exp) return null;
+
+  const consumed = await prisma.apiIdempotencyKey.deleteMany({
+    where: {
+      scope: 'pwa-handoff',
+      key: nonce,
+      requestHash: signature,
+      expiresAt: { gt: new Date() },
+    },
+  });
+  if (consumed.count !== 1) return null;
 
   return { userId };
 }

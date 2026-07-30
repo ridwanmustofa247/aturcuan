@@ -10,6 +10,7 @@ import {
 import { prisma } from '@/lib/prisma';
 import { requireSession } from '@/lib/api-auth';
 import { enforceRateLimits, getClientIp, RATE_LIMITS } from '@/lib/rate-limit';
+import { createTwoFactorSessionProof } from '@/lib/two-factor-session-proof';
 
 /**
  * Resend login OTP (by email while pending), or session-based OTP for Google verify page.
@@ -103,6 +104,7 @@ export async function PUT(req: NextRequest) {
       return NextResponse.json({
         success: true,
         twoFactorVerified: true,
+        sessionProof: await createTwoFactorSessionProof(userId),
         sensitiveUntil: getSensitiveUntilISO(),
       });
     }
@@ -114,6 +116,7 @@ export async function PUT(req: NextRequest) {
     return NextResponse.json({
       success: true,
       twoFactorVerified: true,
+      sessionProof: await createTwoFactorSessionProof(userId),
       sensitiveUntil,
       message: 'Verifikasi berhasil',
     });

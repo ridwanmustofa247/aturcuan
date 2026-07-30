@@ -9,6 +9,7 @@ import {
   resolveAdminRole,
 } from '@/lib/admin-permissions';
 import { prisma } from '@/lib/prisma';
+import { revokeAllUserSessions } from '@/lib/session-revocation';
 
 function serializeTeamMember(user: {
   id: string;
@@ -171,17 +172,7 @@ export async function POST(req: Request) {
         },
         select: teamMemberSelect,
       });
-      const revokedAt = new Date();
-      await Promise.all([
-        tx.deviceSession.updateMany({
-          where: { userId: target.id, revokedAt: null },
-          data: { revokedAt },
-        }),
-        tx.mobileAuthSession.updateMany({
-          where: { userId: target.id, revokedAt: null },
-          data: { revokedAt },
-        }),
-      ]);
+      await revokeAllUserSessions(tx, target.id);
       await writeAdminAuditLog(tx, auth.actor!, {
         action: previousRole ? 'ADMIN_ROLE_UPDATED' : 'ADMIN_ACCESS_GRANTED',
         targetType: 'ADMIN_ACCESS',

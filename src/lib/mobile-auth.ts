@@ -12,6 +12,8 @@ import { ensureGoogleUser, findUserWithMembershipById, mapUserToSession } from '
 export const MOBILE_ACCESS_TOKEN_TTL_SECONDS = 15 * 60;
 export const MOBILE_REFRESH_TOKEN_TTL_DAYS = 30;
 const MOBILE_LOGIN_CHALLENGE_TTL_SECONDS = 5 * 60;
+const DUMMY_PASSWORD_HASH =
+  '$2b$10$oy3ebBMc0.PPJrodYT8IZ.Xuu0c7GNFtuAlmkGJ7eneCzRIGnktDi';
 
 type MobileAccessClaims = JWTPayload & {
   typ?: string;
@@ -306,8 +308,11 @@ export async function completeMobileTwoFactorChallenge(challenge: string, code: 
 export async function authenticateCredentials(email: string, password: string) {
   const normalizedEmail = email.trim().toLowerCase();
   const user = await prisma.user.findUnique({ where: { email: normalizedEmail } });
-  if (!user?.password || !isEmailVerified(user)) return null;
-  if (!(await bcrypt.compare(password, user.password))) return null;
+  const valid = await bcrypt.compare(
+    password.length <= 128 ? password : '',
+    user?.password || DUMMY_PASSWORD_HASH,
+  );
+  if (!user?.password || !valid || !isEmailVerified(user)) return null;
   return user;
 }
 

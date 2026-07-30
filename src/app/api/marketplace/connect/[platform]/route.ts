@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { requireMarketplaceAccess } from '@/lib/marketplace/access';
 import { createMarketplaceOAuthState } from '@/lib/marketplace/oauth';
 import { marketplaceProvider, parseMarketplacePlatform } from '@/lib/marketplace/providers';
+import { getAppBaseUrl } from '@/lib/app-url';
 
 export async function GET(
   request: Request,
@@ -17,7 +18,7 @@ export async function GET(
   if (!platform) return NextResponse.json({ error: 'Platform tidak didukung' }, { status: 404 });
 
   try {
-    const origin = process.env.NEXTAUTH_URL || new URL(request.url).origin;
+    const origin = getAppBaseUrl(new URL(request.url).origin);
     const redirectUri = new URL(`/api/marketplace/callback/${platform.toLowerCase()}`, origin).toString();
     const state = await createMarketplaceOAuthState({
       companyId: authResult.auth.companyId,

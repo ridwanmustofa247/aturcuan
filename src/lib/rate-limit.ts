@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { isIP } from 'node:net';
 
 /**
  * In-memory rate limiter — fine for a single Node process.
@@ -87,13 +88,14 @@ export function rateLimitResponse(result: RateLimitResult, message?: string) {
 
 /** Best-effort client IP from common proxy headers. */
 export function getClientIp(req: Request): string {
+  const realIp = req.headers.get('x-real-ip')?.trim();
+  if (realIp && isIP(realIp)) return realIp;
   const forwarded = req.headers.get('x-forwarded-for');
   if (forwarded) {
-    const first = forwarded.split(',')[0]?.trim();
-    if (first) return first;
+    // nginx proxy_add_x_forwarded_for appends the actual peer to the right.
+    const last = forwarded.split(',').at(-1)?.trim();
+    if (last && isIP(last)) return last;
   }
-  const realIp = req.headers.get('x-real-ip')?.trim();
-  if (realIp) return realIp;
   return 'unknown';
 }
 

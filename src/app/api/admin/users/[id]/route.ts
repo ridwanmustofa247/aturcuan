@@ -4,6 +4,7 @@ import { prisma } from '@/lib/prisma';
 import { requireAdminPermission } from '@/lib/admin';
 import { getPasswordPolicyError } from '@/lib/password-policy';
 import { writeAdminAuditLog } from '@/lib/admin-audit';
+import { revokeAllUserSessions } from '@/lib/session-revocation';
 
 function serializeUser(user: {
   id: string;
@@ -53,7 +54,7 @@ const userInclude = {
 
 export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const auth = await requireAdminPermission('users.manage');
+    let auth = await requireAdminPermission('users.manage');
     if (auth.error) {
       return NextResponse.json({ error: auth.error }, { status: auth.status });
     }
@@ -64,17 +65,27 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
     const password = typeof body.password === 'string' ? body.password : '';
 
-    if (!name || name.length < 2) {
-      return NextResponse.json({ error: 'Nama minimal 2 karakter' }, { status: 400 });
+    if (!name || name.length < 2 || name.length > 120) {
+      return NextResponse.json({ error: 'Nama harus 2-120 karakter' }, { status: 400 });
     }
 
-    if (!email || !email.includes('@')) {
+    if (!email || email.length > 254 || !email.includes('@')) {
       return NextResponse.json({ error: 'Email tidak valid' }, { status: 400 });
     }
 
     const existing = await prisma.user.findUnique({ where: { id } });
     if (!existing) {
       return NextResponse.json({ error: 'User tidak ditemukan' }, { status: 404 });
+    }
+
+    const securitySensitive = Boolean(password) || email !== existing.email;
+    if (securitySensitive) {
+      auth = await requireAdminPermission('user_security.manage', {
+        requireTwoFactor: true,
+      });
+      if (auth.error) {
+        return NextResponse.json({ error: auth.error }, { status: auth.status });
+      }
     }
 
     const emailTaken = await prisma.user.findFirst({
@@ -104,6 +115,9 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
         data,
         include: userInclude,
       });
+      if (securitySensitive) {
+        await revokeAllUserSessions(tx, id);
+      }
       await writeAdminAuditLog(tx, auth.actor!, {
         action: 'USER_UPDATED',
         targetType: 'USER',
@@ -130,7 +144,9 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
 
 export async function DELETE(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const auth = await requireAdminPermission('users.manage');
+    const auth = await requireAdminPermission('users.manage', {
+      requireTwoFactor: true,
+    });
     if (auth.error) {
       return NextResponse.json({ error: auth.error }, { status: auth.status });
     }

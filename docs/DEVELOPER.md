@@ -203,7 +203,7 @@ Feature flag contoh: `debts`, `export_reports`, `company_branding`, …
 
 - 30 hari Pro: `POST /api/billing/trial` (OWNER)
 - Sekali pakai (`trialUsedAt`)
-- Cron expire: `GET|POST /api/billing/cron/expire-trials` + header `x-cron-secret: CRON_SECRET`
+- Cron expire: `POST /api/billing/cron/expire-trials` + header `x-cron-secret: CRON_SECRET`
 
 ### DOKU Checkout
 
@@ -328,7 +328,7 @@ npm run dev
 
 Setelah ubah `schema.prisma` → selalu `npm run db:push` (atau generate client).
 
-Cron marketplace menjalankan `GET/POST /api/marketplace/cron/sync` dengan header
+Cron marketplace menjalankan `POST /api/marketplace/cron/sync` dengan header
 `x-cron-secret`. Sinkronisasi menggunakan backfill 90 hari, cursor pagination,
 idempotent upsert, dan webhook raw-body signature. Shopee Ads serta TikTok API
 for Business memerlukan approval/scope terpisah; konfigurasi report path hanya

@@ -5,16 +5,6 @@ import { requireFeature, subscriptionError } from '@/lib/subscription/enforce';
 import { validateImageUpload } from '@/lib/image-upload';
 import { removeUploadByUrl, saveUpload } from '@/lib/uploads';
 
-/** Ensure payslip columns exist on whatever DB this process is connected to. */
-async function ensurePayslipColumns() {
-  await prisma.$executeRawUnsafe(
-    `ALTER TABLE "Company" ADD COLUMN IF NOT EXISTS "payslipSignature" TEXT`
-  );
-  await prisma.$executeRawUnsafe(
-    `ALTER TABLE "Company" ADD COLUMN IF NOT EXISTS "payslipSignerName" TEXT`
-  );
-}
-
 type PayslipSettingsRow = {
   name: string;
   address: string | null;
@@ -25,13 +15,17 @@ type PayslipSettingsRow = {
 };
 
 async function getPayslipSettings(companyId: string): Promise<PayslipSettingsRow | null> {
-  const rows = await prisma.$queryRaw<PayslipSettingsRow[]>`
-    SELECT name, address, phone, logo, "payslipSignature", "payslipSignerName"
-    FROM "Company"
-    WHERE id = ${companyId}
-    LIMIT 1
-  `;
-  return rows[0] ?? null;
+  return prisma.company.findUnique({
+    where: { id: companyId },
+    select: {
+      name: true,
+      address: true,
+      phone: true,
+      logo: true,
+      payslipSignature: true,
+      payslipSignerName: true,
+    },
+  });
 }
 
 export async function GET() {
@@ -43,7 +37,6 @@ export async function GET() {
     const featureViolation = await requireFeature(companyId, 'payroll');
     if (featureViolation) return subscriptionError(featureViolation);
 
-    await ensurePayslipColumns();
     const company = await getPayslipSettings(companyId);
 
     if (!company) {
@@ -66,14 +59,18 @@ export async function PUT(req: Request) {
     const featureViolation = await requireFeature(companyId, 'payroll');
     if (featureViolation) return subscriptionError(featureViolation);
 
-    await ensurePayslipColumns();
-
     const formData = await req.formData();
     const removeLogo = formData.get('removeLogo') === 'true';
     const removeSignature = formData.get('removeSignature') === 'true';
     const signerRaw = formData.get('payslipSignerName');
     const payslipSignerName =
       signerRaw != null ? String(signerRaw).trim() || null : undefined;
+    if (payslipSignerName && payslipSignerName.length > 120) {
+      return NextResponse.json(
+        { error: 'Nama penanda tangan maksimal 120 karakter' },
+        { status: 400 },
+      );
+    }
 
     let logoPath: string | null | undefined;
     let signaturePath: string | null | undefined;
@@ -115,21 +112,14 @@ export async function PUT(req: Request) {
       signaturePath = null;
     }
 
-    if (logoPath !== undefined) {
-      await prisma.$executeRaw`
-        UPDATE "Company" SET logo = ${logoPath} WHERE id = ${companyId}
-      `;
-    }
-    if (signaturePath !== undefined) {
-      await prisma.$executeRaw`
-        UPDATE "Company" SET "payslipSignature" = ${signaturePath} WHERE id = ${companyId}
-      `;
-    }
-    if (payslipSignerName !== undefined) {
-      await prisma.$executeRaw`
-        UPDATE "Company" SET "payslipSignerName" = ${payslipSignerName} WHERE id = ${companyId}
-      `;
-    }
+    await prisma.company.update({
+      where: { id: companyId },
+      data: {
+        ...(logoPath !== undefined ? { logo: logoPath } : {}),
+        ...(signaturePath !== undefined ? { payslipSignature: signaturePath } : {}),
+        ...(payslipSignerName !== undefined ? { payslipSignerName } : {}),
+      },
+    });
 
     const company = await getPayslipSettings(companyId);
     if (!company) {

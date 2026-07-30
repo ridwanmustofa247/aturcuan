@@ -13,7 +13,8 @@ export default function DeviceSessionSync() {
   const lastTouchRef = useRef(0);
 
   useEffect(() => {
-    if ((session as { error?: string } | null)?.error === 'DeviceSessionRevoked') {
+    const error = (session as { error?: string } | null)?.error;
+    if (error === 'DeviceSessionRevoked' || error === 'SessionRevoked') {
       signOut({ callbackUrl: '/login' });
     }
   }, [session]);

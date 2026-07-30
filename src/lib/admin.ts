@@ -73,10 +73,33 @@ export async function requireAdminPermission(
       adminAccessEnabled: true,
       twoFactorEnabled: true,
       twoFactorVerifiedAt: true,
+      twoFactorSensitiveUntil: true,
+      authVersion: true,
     },
   });
 
   const adminRole = dbUser ? resolveAdminRole(dbUser) : null;
+  const sessionAuthVersion = (session.user as { authVersion?: number }).authVersion;
+  const sessionTwoFactorVerified =
+    (session.user as { twoFactorVerified?: boolean }).twoFactorVerified === true;
+  if (
+    !dbUser ||
+    ((session as { error?: string }).error === 'SessionRevoked' ||
+      (session as { error?: string }).error === 'DeviceSessionRevoked') ||
+    typeof sessionAuthVersion !== 'number' ||
+    sessionAuthVersion !== dbUser.authVersion
+  ) {
+    return {
+      error: 'Sesi telah dicabut. Silakan masuk kembali.',
+      status: 401 as const,
+      session: null,
+      userId: null,
+      email: null,
+      actor: null,
+      adminRole: null,
+      permissions: [],
+    };
+  }
   if (!dbUser || !adminRole) {
     return {
       error: 'Forbidden',
@@ -103,7 +126,7 @@ export async function requireAdminPermission(
     };
   }
 
-  if (dbUser.twoFactorEnabled && !dbUser.twoFactorVerifiedAt) {
+  if (dbUser.twoFactorEnabled && !sessionTwoFactorVerified) {
     return {
       error: 'Forbidden',
       status: 403 as const,
@@ -119,6 +142,21 @@ export async function requireAdminPermission(
   if (options.requireTwoFactor && !dbUser.twoFactorEnabled) {
     return {
       error: 'Aktifkan autentikasi dua langkah untuk menjalankan tindakan sensitif ini',
+      status: 403 as const,
+      session: null,
+      userId: null,
+      email: null,
+      actor: null,
+      adminRole: null,
+      permissions: [],
+    };
+  }
+  if (
+    options.requireTwoFactor &&
+    (!dbUser.twoFactorSensitiveUntil || dbUser.twoFactorSensitiveUntil <= new Date())
+  ) {
+    return {
+      error: 'Konfirmasi ulang autentikasi dua langkah diperlukan untuk tindakan sensitif ini',
       status: 403 as const,
       session: null,
       userId: null,

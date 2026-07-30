@@ -8,8 +8,11 @@
   ],
   "overrides": {
     "expo-font": "~14.0.12",
+    "fast-uri": "3.1.4",
+    "postcss": "8.5.22",
     "react": "19.1.0",
-    "react-dom": "19.1.0"
+    "react-dom": "19.1.0",
+    "valibot": "1.4.2"
   },
   "scripts": {
     "dev": "next dev",
@@ -17,7 +20,7 @@
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
-    "postinstall": "prisma generate",
+    "postinstall": "prisma generate && node scripts/migrate-private-uploads.mjs",
     "db:push": "prisma db push",
     "db:seed:plans": "node scripts/seed-plan-prices.js",
     "db:seed:plan-presentations": "node scripts/seed-plan-presentations.js",
@@ -28,26 +31,27 @@
     "db:verify:migrate": "node scripts/verify-migrate-local.js"
   },
   "dependencies": {
+    "@apple/app-store-server-library": "^3.1.0",
     "@prisma/adapter-pg": "^7.8.0",
     "@prisma/client": "^7.8.0",
     "bcryptjs": "^3.0.3",
     "date-fns": "^4.4.0",
     "dotenv": "^17.4.2",
+    "jose": "^4.15.9",
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.8",
-    "jose": "^4.15.9",
     "lucide-react": "^1.24.0",
-    "next": "16.2.10",
-    "next-auth": "^4.24.14",
-    "nodemailer": "^7.0.13",
+    "next": "16.2.12",
+    "next-auth": "4.24.15",
+    "nodemailer-secure": "npm:nodemailer@9.0.3",
     "pg": "^8.22.0",
-    "prisma": "^7.8.0",
     "qrcode": "^1.5.4",
     "react": "19.1.0",
     "react-dom": "19.1.0",
     "recharts": "^3.9.2",
     "server-only": "^0.0.1",
-    "xlsx": "^0.18.5"
+    "sharp": "^0.34.5",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.13",
@@ -60,8 +64,9 @@
     "better-sqlite3": "^12.11.1",
     "embedded-postgres": "^18.4.0-beta.17",
     "eslint": "^9",
-    "eslint-config-next": "16.2.10",
-    "expo-font": "~14.0.12",
+    "eslint-config-next": "16.2.12",
+    "prisma": "^7.8.0",
+    "supabase": "^2.110.0",
     "typescript": "^5",
     "vitest": "^4.1.10"
   }

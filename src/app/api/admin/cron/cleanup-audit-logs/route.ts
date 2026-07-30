@@ -1,19 +1,25 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { timingSafeEqualString } from '@/lib/security-tokens';
+import { verifyCronRequest } from '@/lib/cron-auth';
 
 export async function POST(req: Request) {
-  const secret = req.headers.get('x-cron-secret') || '';
-  const expected = process.env.CRON_SECRET || '';
-  if (!expected || !timingSafeEqualString(secret, expected)) {
+  if (!verifyCronRequest(req)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
-  const result = await prisma.adminAuditLog.deleteMany({
-    where: { expiresAt: { lt: new Date() } },
+  const now = new Date();
+  const [auditLogs, idempotencyKeys] = await Promise.all([
+    prisma.adminAuditLog.deleteMany({
+      where: { expiresAt: { lt: now } },
+    }),
+    prisma.apiIdempotencyKey.deleteMany({
+      where: { expiresAt: { lt: now } },
+    }),
+  ]);
+  return NextResponse.json({
+    ok: true,
+    deleted: {
+      auditLogs: auditLogs.count,
+      idempotencyKeys: idempotencyKeys.count,
+    },
   });
-  return NextResponse.json({ ok: true, deleted: result.count });
-}
-
-export async function GET(req: Request) {
-  return POST(req);
 }

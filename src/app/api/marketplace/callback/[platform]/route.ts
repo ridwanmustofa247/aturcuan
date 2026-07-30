@@ -2,9 +2,10 @@ import { NextResponse } from 'next/server';
 import { saveMarketplaceConnection } from '@/lib/marketplace/connections';
 import { consumeMarketplaceOAuthState } from '@/lib/marketplace/oauth';
 import { marketplaceProvider, parseMarketplacePlatform } from '@/lib/marketplace/providers';
+import { getAppBaseUrl } from '@/lib/app-url';
 
 function marketplaceRedirect(request: Request, result: string) {
-  const origin = process.env.NEXTAUTH_URL || new URL(request.url).origin;
+  const origin = getAppBaseUrl(new URL(request.url).origin);
   return NextResponse.redirect(new URL(`/marketplace?connection=${result}`, origin));
 }
 

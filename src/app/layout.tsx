@@ -3,6 +3,10 @@ import './globals.css';
 import Providers from '@/components/Providers';
 import { ThemeProvider } from '@/components/ThemeProvider';
 
+// Nonce-based CSP requires request-time rendering so Next can apply the
+// per-request nonce to every framework script.
+export const dynamic = 'force-dynamic';
+
 export const metadata: Metadata = {
   title: 'AturCuan - Keuangan Usaha & Pribadi',
   description:

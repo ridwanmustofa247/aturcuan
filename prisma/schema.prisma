@@ -53,6 +53,8 @@ model User {
   twoFactorSensitiveUntil  DateTime?
   /// Set after successful login/Google OTP; cleared on Google sign-in when 2FA is on.
   twoFactorVerifiedAt      DateTime?
+  /// Incrementing this immediately invalidates every previously issued JWT.
+  authVersion              Int                     @default(0)
   createdAt                DateTime                @default(now())
   members                  Member[]
   whatsappLinks            WhatsAppLink[]

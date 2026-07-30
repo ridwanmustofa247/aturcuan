@@ -39,7 +39,10 @@ export function verifyWhatsAppSignature(rawBody: string, signatureHeader: string
   const { appSecret } = getConfig();
   if (!appSecret) {
     // Reject unless explicitly opted out for local-only testing.
-    return process.env.WHATSAPP_SKIP_SIGNATURE === '1';
+    return (
+      process.env.NODE_ENV !== 'production' &&
+      process.env.WHATSAPP_SKIP_SIGNATURE === '1'
+    );
   }
   if (!signatureHeader?.startsWith('sha256=')) return false;
   const expected = crypto.createHmac('sha256', appSecret).update(rawBody, 'utf8').digest('hex');

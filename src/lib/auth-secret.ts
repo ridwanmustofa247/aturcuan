@@ -6,6 +6,12 @@ export function resolveNextAuthSecret(): string {
 
   const secret = process.env.NEXTAUTH_SECRET?.trim();
   if (secret) {
+    const looksPlaceholder = /(change|replace|example|ganti|dev-only|your-secret)/i.test(secret);
+    if (process.env.NODE_ENV === 'production' && (secret.length < 32 || looksPlaceholder)) {
+      throw new Error(
+        'NEXTAUTH_SECRET production harus acak, minimal 32 karakter, dan bukan placeholder',
+      );
+    }
     cachedSecret = secret;
     return cachedSecret;
   }

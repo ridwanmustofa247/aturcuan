@@ -93,6 +93,7 @@ export async function requireSession(
       activeCompanyId: true,
       twoFactorEnabled: true,
       twoFactorVerifiedAt: true,
+      authVersion: true,
     },
   });
 
@@ -100,9 +101,23 @@ export async function requireSession(
     return { ok: false, response: unauthorized() };
   }
 
-  const twoFactorVerified = !dbUser.twoFactorEnabled || Boolean(dbUser.twoFactorVerifiedAt);
+  const browserAuthVersion = (session?.user as { authVersion?: number } | undefined)?.authVersion;
+  if (
+    !mobileSession &&
+    (((session as { error?: string } | null)?.error === 'SessionRevoked' ||
+      (session as { error?: string } | null)?.error === 'DeviceSessionRevoked') ||
+      typeof browserAuthVersion !== 'number' ||
+      browserAuthVersion !== dbUser.authVersion)
+  ) {
+    return { ok: false, response: unauthorized('Sesi telah dicabut. Silakan masuk kembali.') };
+  }
 
-  if (!options.allowUnverifiedTwoFactor && dbUser.twoFactorEnabled && !dbUser.twoFactorVerifiedAt) {
+  const sessionTwoFactorVerified = mobileSession
+    ? true
+    : (session?.user as { twoFactorVerified?: boolean } | undefined)?.twoFactorVerified === true;
+  const twoFactorVerified = !dbUser.twoFactorEnabled || sessionTwoFactorVerified;
+
+  if (!options.allowUnverifiedTwoFactor && !twoFactorVerified) {
     return {
       ok: false,
       response: forbidden(

@@ -11,7 +11,6 @@ LOG_FILE="${DEPLOY_LOG:-/var/log/aturcuan-deploy.log}"
 NEXT_BIN="./node_modules/next/dist/bin/next"
 
 export GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -o BatchMode=yes -o ConnectTimeout=20}"
-export HOME="${HOME:-/root}"
 
 mkdir -p "$(dirname "$LOG_FILE")"
 exec > >(tee -a "$LOG_FILE") 2>&1
@@ -42,6 +41,23 @@ if [ -z "${DATABASE_URL}" ]; then
   exit 1
 fi
 
+NEXTAUTH_URL_VALUE="$(grep -E '^NEXTAUTH_URL=' .env | head -n1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//")"
+NEXTAUTH_SECRET_VALUE="$(grep -E '^NEXTAUTH_SECRET=' .env | head -n1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//")"
+CRON_SECRET_VALUE="$(grep -E '^CRON_SECRET=' .env | head -n1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//")"
+
+if [[ "${NEXTAUTH_URL_VALUE}" != https://* ]]; then
+  echo "ERROR: NEXTAUTH_URL production wajib berupa origin HTTPS."
+  exit 1
+fi
+if [ "${#NEXTAUTH_SECRET_VALUE}" -lt 32 ] || echo "${NEXTAUTH_SECRET_VALUE}" | grep -Eqi 'change|replace|example|ganti|dev-only|your-secret'; then
+  echo "ERROR: NEXTAUTH_SECRET wajib acak, minimal 32 karakter, dan bukan placeholder."
+  exit 1
+fi
+if [ "${#CRON_SECRET_VALUE}" -lt 32 ] || echo "${CRON_SECRET_VALUE}" | grep -Eqi 'change|replace|example|ganti|dev-only|your-secret'; then
+  echo "ERROR: CRON_SECRET wajib acak, minimal 32 karakter, dan bukan placeholder."
+  exit 1
+fi
+
 case "${DATABASE_URL}" in
   postgresql://*|postgres://*) ;;
   *)
@@ -63,9 +79,10 @@ mkdir -p storage/uploads/logos storage/uploads/avatars storage/uploads/signature
 if [ -d public/uploads ]; then
   cp -an public/uploads/. storage/uploads/ 2>/dev/null || true
 fi
+node scripts/migrate-private-uploads.mjs
 
-echo "-> npm install"
-npm install
+echo "-> install dependensi web dari lockfile"
+npm ci --include=dev --workspaces=false
 
 echo "-> prisma db push"
 npm run db:push
@@ -81,6 +98,9 @@ if [ ! -f .next/BUILD_ID ]; then
   exit 1
 fi
 echo "-> build OK (BUILD_ID=$(cat .next/BUILD_ID))"
+
+echo "-> membuang tooling development dari runtime"
+npm prune --omit=dev --workspaces=false
 
 echo "-> pm2 restart $APP_NAME pada port $PORT"
 pm2 delete "$APP_NAME" 2>/dev/null || true

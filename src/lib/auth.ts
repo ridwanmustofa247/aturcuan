@@ -26,10 +26,14 @@ import { isDeviceSessionActive } from './device-session';
 import { checkRateLimit, RATE_LIMITS } from './rate-limit';
 import { verifyPwaHandoffToken } from './pwa-handoff';
 import { resolveNextAuthSecret } from './auth-secret';
+import { consumeTwoFactorSessionProof } from './two-factor-session-proof';
 
 function looksLikeDatabaseId(id: unknown): boolean {
   return typeof id === 'string' && id.length >= 20 && /^c[a-z0-9]+$/i.test(id);
 }
+
+const DUMMY_PASSWORD_HASH =
+  '$2b$10$oy3ebBMc0.PPJrodYT8IZ.Xuu0c7GNFtuAlmkGJ7eneCzRIGnktDi';
 
 async function attachSubscriptionToToken(token: Record<string, unknown>, companyId: string | null) {
   if (!companyId) {
@@ -87,8 +91,11 @@ async function syncTokenFromDatabase(token: Record<string, unknown>, email?: str
   token.role = sessionUser.role;
   token.picture = sessionUser.image;
   token.twoFactorEnabled = Boolean(dbUser.twoFactorEnabled);
-  token.twoFactorVerified = !dbUser.twoFactorEnabled || Boolean(dbUser.twoFactorVerifiedAt);
+  // Verification is session-bound. A DB timestamp must never authorize a different JWT.
+  token.twoFactorVerified =
+    !dbUser.twoFactorEnabled || token.twoFactorVerified === true;
   token.sensitiveUntil = dbUser.twoFactorSensitiveUntil?.toISOString() ?? null;
+  token.authVersion = dbUser.authVersion;
   await attachSubscriptionToToken(token, sessionUser.companyId);
   return token;
 }
@@ -107,7 +114,7 @@ export const authOptions: NextAuthOptions = {
         token: { label: 'Token', type: 'text' },
       },
       async authorize(credentials) {
-        const parsed = verifyPwaHandoffToken(
+        const parsed = await verifyPwaHandoffToken(
           typeof credentials?.token === 'string' ? credentials.token : '',
         );
         if (!parsed) {
@@ -129,6 +136,7 @@ export const authOptions: NextAuthOptions = {
           twoFactorVerified:
             !source.twoFactorEnabled || Boolean(source.twoFactorVerifiedAt),
           sensitiveUntil: source.twoFactorSensitiveUntil?.toISOString() ?? getSensitiveUntilISO(),
+          authVersion: source.authVersion,
         };
       },
     }),
@@ -172,21 +180,18 @@ export const authOptions: NextAuthOptions = {
           },
         });
 
-        if (!user) {
+        const candidatePassword =
+          credentials.password.length <= 128 ? credentials.password : '';
+        const isValid = await bcrypt.compare(
+          candidatePassword,
+          user?.password || DUMMY_PASSWORD_HASH,
+        );
+        if (!user || !user.password || !isValid) {
           throw new Error('Email atau password salah');
-        }
-
-        if (!user.password) {
-          throw new Error('Akun ini terdaftar dengan Google. Silakan masuk menggunakan Google.');
         }
 
         if (!isEmailVerified(user)) {
           throw new Error('Email belum diverifikasi. Silakan cek inbox Anda atau kirim ulang email verifikasi.');
-        }
-
-        const isValid = await bcrypt.compare(credentials.password, user.password);
-        if (!isValid) {
-          throw new Error('Email atau password salah');
         }
 
         if (user.twoFactorEnabled) {
@@ -250,6 +255,7 @@ export const authOptions: NextAuthOptions = {
           twoFactorVerified: true,
           sensitiveUntil:
             (refreshed || user).twoFactorSensitiveUntil?.toISOString() ?? getSensitiveUntilISO(),
+          authVersion: (refreshed || user).authVersion,
         };
       },
     }),
@@ -303,6 +309,7 @@ export const authOptions: NextAuthOptions = {
         (user as any).sensitiveUntil = twoFactorEnabled
           ? null
           : source.twoFactorSensitiveUntil?.toISOString() ?? getSensitiveUntilISO();
+        (user as any).authVersion = source.authVersion;
 
         return true;
       } catch (error) {
@@ -311,6 +318,7 @@ export const authOptions: NextAuthOptions = {
       }
     },
     async jwt({ token, user, trigger, session }) {
+      let verifiedSessionProof = false;
       if (user) {
         token.id = user.id;
         token.name = user.name;
@@ -330,6 +338,7 @@ export const authOptions: NextAuthOptions = {
             ? (user as any).twoFactorVerified
             : !token.twoFactorEnabled;
         token.sensitiveUntil = (user as any).sensitiveUntil ?? null;
+        token.authVersion = (user as any).authVersion;
         await attachSubscriptionToToken(token, (user as any).companyId ?? null);
       }
 
@@ -341,6 +350,10 @@ export const authOptions: NextAuthOptions = {
         if ((session as any).deviceSessionId !== undefined) {
           token.deviceSessionId = (session as any).deviceSessionId;
           delete (token as any).error;
+        }
+        const proof = (session as { twoFactorProof?: unknown }).twoFactorProof;
+        if (typeof proof === 'string' && token.id) {
+          verifiedSessionProof = await consumeTwoFactorSessionProof(String(token.id), proof);
         }
       }
 
@@ -363,16 +376,40 @@ export const authOptions: NextAuthOptions = {
         !token.companyId ||
         !looksLikeDatabaseId(token.id) ||
         token.companyLogo === undefined ||
-        token.twoFactorVerified === undefined
+        token.twoFactorVerified === undefined ||
+        token.authVersion === undefined
       ) {
         await syncTokenFromDatabase(token, (token.email as string) || user?.email);
+      }
+      if (verifiedSessionProof) {
+        token.twoFactorVerified = true;
+      }
+
+      if (looksLikeDatabaseId(token.id)) {
+        const currentUser = await prisma.user.findUnique({
+          where: { id: String(token.id) },
+          select: { authVersion: true },
+        });
+        if (
+          !currentUser ||
+          typeof token.authVersion !== 'number' ||
+          token.authVersion !== currentUser.authVersion
+        ) {
+          return { ...token, deviceSessionId: null, error: 'SessionRevoked' };
+        }
+        if ((token as any).error === 'SessionRevoked') {
+          delete (token as any).error;
+        }
       }
 
       return token;
     },
     async session({ session, token }) {
-      if ((token as any).error === 'DeviceSessionRevoked') {
-        (session as any).error = 'DeviceSessionRevoked';
+      if (
+        (token as any).error === 'DeviceSessionRevoked' ||
+        (token as any).error === 'SessionRevoked'
+      ) {
+        (session as any).error = (token as any).error;
       }
       if (session.user) {
         (session.user as any).id = token.id;
@@ -395,6 +432,7 @@ export const authOptions: NextAuthOptions = {
           token.twoFactorVerified === undefined ? true : Boolean(token.twoFactorVerified);
         (session.user as any).sensitiveUntil = (token.sensitiveUntil as string | null) ?? null;
         (session.user as any).deviceSessionId = (token.deviceSessionId as string | null) ?? null;
+        (session.user as any).authVersion = token.authVersion;
         session.user.name = (token.name as string) || session.user.name;
         session.user.email = (token.email as string) || session.user.email;
         session.user.image = (token.picture as string | null | undefined) ?? null;

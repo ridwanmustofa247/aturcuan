@@ -16,8 +16,11 @@ const PORT = Number(process.env.WEBHOOK_PORT || 9100);
 const SECRET = process.env.WEBHOOK_SECRET || '';
 const DEPLOY_SCRIPT = process.env.DEPLOY_SCRIPT || '/var/www/aturcuan/scripts/deploy.sh';
 const BRANCH = process.env.DEPLOY_BRANCH || 'main';
+const MAX_BODY_BYTES = 1024 * 1024;
+const DELIVERY_TTL_MS = 60 * 60 * 1000;
 
 let deploying = false;
+const acceptedDeliveries = new Map();
 
 function verifySignature(rawBody, signatureHeader) {
   if (!SECRET || !signatureHeader?.startsWith('sha256=')) return false;
@@ -32,15 +35,16 @@ function runDeploy() {
     const child = spawn('bash', [DEPLOY_SCRIPT], {
       env: {
         ...process.env,
-        HOME: process.env.HOME || '/root',
         DEPLOY_BRANCH: BRANCH,
       },
       stdio: 'ignore',
-      detached: true,
+      detached: false,
     });
-    child.unref();
     child.on('error', reject);
-    resolve();
+    child.on('close', (code) => {
+      if (code === 0) resolve();
+      else reject(new Error(`Deploy process exited with code ${code}`));
+    });
   });
 }
 
@@ -57,14 +61,52 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
+  if (!String(req.headers['content-type'] || '').toLowerCase().startsWith('application/json')) {
+    res.writeHead(415);
+    res.end('content type must be application/json');
+    return;
+  }
+  const declaredLength = Number(req.headers['content-length'] || 0);
+  if (!Number.isSafeInteger(declaredLength) || declaredLength < 0 || declaredLength > MAX_BODY_BYTES) {
+    res.writeHead(413);
+    res.end('payload too large');
+    return;
+  }
+
   const chunks = [];
-  for await (const chunk of req) chunks.push(chunk);
+  let totalBytes = 0;
+  for await (const chunk of req) {
+    totalBytes += chunk.length;
+    if (totalBytes > MAX_BODY_BYTES) {
+      res.writeHead(413);
+      res.end('payload too large');
+      req.destroy();
+      return;
+    }
+    chunks.push(chunk);
+  }
   const rawBody = Buffer.concat(chunks);
   const signature = req.headers['x-hub-signature-256'];
 
   if (!verifySignature(rawBody, signature)) {
     res.writeHead(401);
     res.end('invalid signature');
+    return;
+  }
+
+  const deliveryId = String(req.headers['x-github-delivery'] || '');
+  if (!/^[a-f0-9-]{32,64}$/i.test(deliveryId)) {
+    res.writeHead(400);
+    res.end('invalid delivery id');
+    return;
+  }
+  const now = Date.now();
+  for (const [id, acceptedAt] of acceptedDeliveries) {
+    if (now - acceptedAt > DELIVERY_TTL_MS) acceptedDeliveries.delete(id);
+  }
+  if (acceptedDeliveries.has(deliveryId)) {
+    res.writeHead(200);
+    res.end('duplicate delivery ignored');
     return;
   }
 
@@ -104,6 +146,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   deploying = true;
+  acceptedDeliveries.set(deliveryId, now);
   res.writeHead(202);
   res.end('deploy started');
 
@@ -112,15 +155,23 @@ const server = http.createServer(async (req, res) => {
   } catch (err) {
     console.error('[webhook] failed to start deploy', err);
   } finally {
-    // unlock setelah jeda singkat supaya tidak dobel trigger
-    setTimeout(() => {
-      deploying = false;
-    }, 60_000);
+    deploying = false;
   }
 });
 
-if (!SECRET) {
-  console.error('WEBHOOK_SECRET wajib di-set');
+if (
+  SECRET.length < 32 ||
+  /(change|replace|example|ganti|dev-only|your-secret)/i.test(SECRET)
+) {
+  console.error('WEBHOOK_SECRET wajib acak, minimal 32 karakter, dan bukan placeholder');
+  process.exit(1);
+}
+if (!Number.isSafeInteger(PORT) || PORT < 1024 || PORT > 65535) {
+  console.error('WEBHOOK_PORT tidak valid');
+  process.exit(1);
+}
+if (!/^[A-Za-z0-9][A-Za-z0-9._/-]{0,119}$/.test(BRANCH) || BRANCH.includes('..')) {
+  console.error('DEPLOY_BRANCH tidak valid');
   process.exit(1);
 }
 

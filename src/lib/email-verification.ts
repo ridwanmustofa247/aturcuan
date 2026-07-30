@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import nodemailer from 'nodemailer';
+import nodemailer from 'nodemailer-secure';
 import { addHours } from 'date-fns';
 import {
   emailButton,
@@ -11,6 +11,7 @@ import {
 import { prisma } from './prisma';
 import { hashAtRest, secretsMatch } from './security-tokens';
 import type { Prisma } from '@prisma/client';
+import { getAppBaseUrl } from './app-url';
 
 const VERIFICATION_EXPIRY_HOURS = 24;
 
@@ -19,10 +20,6 @@ const GENERIC_RESEND_MESSAGE =
 
 export function generateVerificationToken() {
   return crypto.randomBytes(32).toString('hex');
-}
-
-export function getAppBaseUrl() {
-  return process.env.NEXTAUTH_URL || 'http://localhost:3000';
 }
 
 export function buildVerificationUrl(token: string) {
@@ -155,12 +152,14 @@ export async function sendVerificationEmail(email: string, name: string, token: 
 
   const mailResult = await sendMail({ to: email, subject, html, text });
   if (!mailResult.sent) {
-    console.warn('[email] SMTP belum dikonfigurasi. Link verifikasi:', verifyUrl);
-    return { sent: false, devLink: verifyUrl };
+    console.warn('[email] Email verifikasi tidak dikirim karena SMTP belum tersedia.');
+    return { sent: false };
   }
 
   return { sent: true };
 }
+
+export { getAppBaseUrl };
 
 export async function assignEmailVerificationToken(
   userId: string,

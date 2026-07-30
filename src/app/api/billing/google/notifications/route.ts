@@ -6,9 +6,15 @@ import {
   recordStoreEntitlement,
   verifyStorePurchase,
 } from '@/lib/billing/store';
+import { verifyGooglePubSubRequest } from '@/lib/billing/google-pubsub-auth';
 
 export async function POST(req: NextRequest) {
   try {
+    try {
+      await verifyGooglePubSubRequest(req);
+    } catch {
+      return NextResponse.json({ error: 'Autentikasi Google Pub/Sub tidak valid' }, { status: 401 });
+    }
     const body = await req.json() as { message?: { messageId?: string; data?: string } };
     const messageId = body.message?.messageId;
     const data = body.message?.data;
@@ -17,6 +23,10 @@ export async function POST(req: NextRequest) {
       packageName?: string;
       subscriptionNotification?: { purchaseToken?: string };
     };
+    const expectedPackage = process.env.GOOGLE_PLAY_PACKAGE_NAME?.trim();
+    if (!expectedPackage || decoded.packageName !== expectedPackage) {
+      return NextResponse.json({ error: 'Package Google Play tidak valid' }, { status: 400 });
+    }
     if (!(await recordBillingWebhookEvent('GOOGLE_PLAY', messageId, decoded))) {
       return NextResponse.json({ ok: true, duplicate: true });
     }

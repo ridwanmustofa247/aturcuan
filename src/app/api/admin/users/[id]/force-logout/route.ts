@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { requireAdminPermission } from '@/lib/admin';
 import { writeAdminAuditLog } from '@/lib/admin-audit';
 import { prisma } from '@/lib/prisma';
+import { revokeAllUserSessions } from '@/lib/session-revocation';
 
 export async function POST(
   req: Request,
@@ -50,16 +51,7 @@ export async function POST(
     }
     const revokedAt = new Date();
     const result = await prisma.$transaction(async (tx) => {
-      const [web, mobile] = await Promise.all([
-        tx.deviceSession.updateMany({
-          where: { userId: id, revokedAt: null },
-          data: { revokedAt },
-        }),
-        tx.mobileAuthSession.updateMany({
-          where: { userId: id, revokedAt: null },
-          data: { revokedAt },
-        }),
-      ]);
+      const revoked = await revokeAllUserSessions(tx, id, revokedAt);
       await writeAdminAuditLog(tx, auth.actor!, {
         action: 'USER_FORCE_LOGOUT',
         targetType: 'USER',
@@ -67,11 +59,12 @@ export async function POST(
         summary: `Memaksa logout seluruh perangkat ${user.email}`,
         changes: {
           reason,
-          webSessionsRevoked: web.count,
-          mobileSessionsRevoked: mobile.count,
+          webSessionsRevoked: revoked.web,
+          mobileSessionsRevoked: revoked.mobile,
+          authVersion: revoked.authVersion,
         },
       });
-      return { web: web.count, mobile: mobile.count };
+      return revoked;
     });
     return NextResponse.json({
       ok: true,

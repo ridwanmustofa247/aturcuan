@@ -144,7 +144,7 @@ Semua route di bawah ini memanggil `requireFeature(companyId, 'debts')`.
 | POST | `/api/billing/trial` | Mulai trial Pro 30 hari |
 | POST | `/api/billing/confirm` | Verifikasi status DOKU setelah return |
 | POST | `/api/billing/webhook` | Callback DOKU (HMAC Signature) |
-| GET/POST | `/api/billing/cron/expire-trials` | Header `x-cron-secret` |
+| POST | `/api/billing/cron/expire-trials` | Header `x-cron-secret` |
 
 ---
 
@@ -166,7 +166,7 @@ terenkripsi dan tidak pernah dikirim ke browser.
 | GET | `/api/marketplace/orders` | Daftar pesanan ternormalisasi |
 | GET/PATCH | `/api/marketplace/products` | Listing, mapping, dan HPP bertanggal efektif |
 | POST | `/api/marketplace/webhook/[platform]` | Webhook bertanda tangan dan idempotent |
-| GET/POST | `/api/marketplace/cron/sync` | Rekonsiliasi berkala, header `x-cron-secret` |
+| POST | `/api/marketplace/cron/sync` | Rekonsiliasi berkala, header `x-cron-secret` |
 
 Platform: `shopee` dan `tiktok_shop`. Akses order/finance/ads live memerlukan scope aplikasi partner yang disetujui.
 
@@ -194,7 +194,7 @@ Gate: `requireSuperAdmin()` di `src/lib/admin.ts`.
 | GET | `/api/admin/marketplace` | Kesehatan koneksi dan histori sinkronisasi |
 | POST | `/api/admin/marketplace/[connectionId]/retry` | Retry resource gagal untuk 7 hari terakhir |
 | GET | `/api/admin/analytics` | Pertumbuhan, paket, trial, batal/expired |
-| GET/POST | `/api/admin/cron/cleanup-audit-logs` | Hapus Audit Log >365 hari; header `x-cron-secret` |
+| POST | `/api/admin/cron/cleanup-audit-logs` | Hapus Audit Log >365 hari; header `x-cron-secret` |
 
 Mutation admin sensitif menulis `AdminAuditLog` yang disanitasi dalam transaksi database
 yang sama. Harga web dipilih dari `PlanPriceVersion`; checkout Xendit divalidasi terhadap

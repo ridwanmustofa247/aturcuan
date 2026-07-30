@@ -26,7 +26,8 @@ export async function registerOrTouchDeviceSession(input: {
   deviceSessionId?: string | null;
   userAgent?: string | null;
 }) {
-  const { userId, deviceSessionId, userAgent } = input;
+  const { userId, deviceSessionId } = input;
+  const userAgent = input.userAgent?.slice(0, 512) || null;
   const deviceLabel = parseDeviceLabel(userAgent);
 
   if (deviceSessionId) {

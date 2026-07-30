@@ -6,6 +6,9 @@ import { isEmailVerified } from '@/lib/email-verification';
 import { issueTwoFactorCode } from '@/lib/two-factor';
 import { enforceRateLimits, getClientIp, RATE_LIMITS } from '@/lib/rate-limit';
 
+const DUMMY_PASSWORD_HASH =
+  '$2b$10$oy3ebBMc0.PPJrodYT8IZ.Xuu0c7GNFtuAlmkGJ7eneCzRIGnktDi';
+
 /**
  * Validate email/password and start 2FA challenge when enabled.
  * Used by login UI before calling NextAuth signIn.
@@ -29,7 +32,11 @@ export async function POST(req: NextRequest) {
     if (limited) return limited;
 
     const user = await prisma.user.findUnique({ where: { email } });
-    if (!user || !user.password) {
+    const valid = await bcrypt.compare(
+      password.length <= 128 ? password : '',
+      user?.password || DUMMY_PASSWORD_HASH,
+    );
+    if (!user || !user.password || !valid) {
       return NextResponse.json({ error: 'Email atau password salah' }, { status: 400 });
     }
 
@@ -41,11 +48,6 @@ export async function POST(req: NextRequest) {
         },
         { status: 400 }
       );
-    }
-
-    const valid = await bcrypt.compare(password, user.password);
-    if (!valid) {
-      return NextResponse.json({ error: 'Email atau password salah' }, { status: 400 });
     }
 
     if (!user.twoFactorEnabled) {

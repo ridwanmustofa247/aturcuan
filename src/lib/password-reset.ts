@@ -13,6 +13,7 @@ import {
 } from './email-layout';
 import { getPasswordPolicyError } from './password-policy';
 import { hashAtRest, secretsMatch } from './security-tokens';
+import { revokeAllUserSessions } from './session-revocation';
 
 const RESET_CODE_EXPIRY_MINUTES = 15;
 
@@ -137,7 +138,7 @@ export async function requestPasswordChangeForUser(userId: string) {
   return {
     message: result.sent
       ? `Kode verifikasi telah dikirim ke ${user.email}`
-      : 'SMTP belum dikonfigurasi. Lihat kode di log server untuk development.',
+      : 'SMTP belum dikonfigurasi. Kode tidak dikirim; hubungi administrator.',
     email: user.email,
     emailSent: result.sent,
     hasPassword: Boolean(user.password),
@@ -201,14 +202,24 @@ export async function resetPasswordWithCode(
   const hashedPassword = await bcrypt.hash(newPassword, 10);
   const wasSettingPassword = !user.password;
 
-  await prisma.user.update({
-    where: { id: user.id },
-    data: {
-      password: hashedPassword,
-      passwordResetCode: null,
-      passwordResetExpires: null,
-      emailVerified: user.emailVerified ?? new Date(),
-    },
+  await prisma.$transaction(async (tx) => {
+    const consumed = await tx.user.updateMany({
+      where: {
+        id: user.id,
+        passwordResetCode: user.passwordResetCode,
+        passwordResetExpires: { gt: new Date() },
+      },
+      data: {
+        password: hashedPassword,
+        passwordResetCode: null,
+        passwordResetExpires: null,
+        emailVerified: user.emailVerified ?? new Date(),
+      },
+    });
+    if (consumed.count !== 1) {
+      throw new Error('Kode verifikasi tidak valid atau sudah digunakan');
+    }
+    await revokeAllUserSessions(tx, user.id);
   });
 
   return {

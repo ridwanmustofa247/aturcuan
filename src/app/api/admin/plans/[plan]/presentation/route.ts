@@ -18,7 +18,9 @@ export async function PUT(
   { params }: { params: Promise<{ plan: string }> }
 ) {
   try {
-    const auth = await requireAdminPermission('plans.manage');
+    const auth = await requireAdminPermission('plans.manage', {
+      requireTwoFactor: true,
+    });
     if (auth.error || !auth.actor) {
       return NextResponse.json({ error: auth.error }, { status: auth.status });
     }

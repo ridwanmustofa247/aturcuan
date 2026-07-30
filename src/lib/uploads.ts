@@ -6,17 +6,22 @@ export type UploadSubdir = (typeof UPLOAD_SUBDIRS)[number];
 
 const SUBDIR_SET = new Set<string>(UPLOAD_SUBDIRS);
 
-/** Durable upload root (survives .next rebuilds). Override with UPLOAD_ROOT. */
+/** Durable upload root (survives .next rebuilds and can be mounted/symlinked). */
 export function getUploadRoot() {
-  if (process.env.UPLOAD_ROOT?.trim()) {
-    return path.resolve(process.env.UPLOAD_ROOT.trim());
-  }
-  return path.join(process.cwd(), 'storage', 'uploads');
+  return path.join(
+    /*turbopackIgnore: true*/ process.cwd(),
+    'storage',
+    'uploads',
+  );
 }
 
 /** Legacy / nginx-friendly path under public/. */
 export function getLegacyUploadRoot() {
-  return path.join(process.cwd(), 'public', 'uploads');
+  return path.join(
+    /*turbopackIgnore: true*/ process.cwd(),
+    'public',
+    'uploads',
+  );
 }
 
 export function publicUploadUrl(subdir: UploadSubdir, filename: string) {
@@ -61,13 +66,16 @@ export async function saveUpload(
   const primaryDir = await ensureUploadDir(subdir);
   await writeFile(path.join(primaryDir, filename), buffer);
 
-  // Mirror to public/ so nginx `alias .../public/uploads` keeps working if configured.
-  try {
-    const legacyDir = path.join(getLegacyUploadRoot(), subdir);
-    await mkdir(legacyDir, { recursive: true });
-    await writeFile(path.join(legacyDir, filename), buffer);
-  } catch {
-    // Primary storage is enough; route handler serves from storage/.
+  // Only public branding assets may be mirrored for legacy nginx setups.
+  // Payslip signatures must only ever exist behind the authenticated route.
+  if (subdir !== 'signatures') {
+    try {
+      const legacyDir = path.join(getLegacyUploadRoot(), subdir);
+      await mkdir(legacyDir, { recursive: true });
+      await writeFile(path.join(legacyDir, filename), buffer);
+    } catch {
+      // Primary storage is enough; route handler serves from storage/.
+    }
   }
 
   return publicUploadUrl(subdir, filename);
@@ -89,15 +97,16 @@ export async function removeUploadByUrl(urlPath: string | null | undefined) {
 export async function resolveExistingUploadFile(urlPath: string): Promise<string | null> {
   const relative = relativeUploadPathFromUrl(urlPath);
   if (!relative) return null;
+  const subdir = relative.split(path.sep)[0];
 
-  const candidates = [
-    path.join(getUploadRoot(), relative),
-    path.join(getLegacyUploadRoot(), relative),
-  ];
+  const candidates = [path.join(getUploadRoot(), relative)];
+  if (subdir !== 'signatures') {
+    candidates.push(path.join(getLegacyUploadRoot(), relative));
+  }
 
   for (const filePath of candidates) {
     try {
-      await access(filePath);
+      await access(/*turbopackIgnore: true*/ filePath);
       return filePath;
     } catch {
       // try next

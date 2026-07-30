@@ -43,6 +43,9 @@ export async function POST(req: Request) {
     if (!name || !email || !password || !confirmPassword) {
       return NextResponse.json({ error: 'Semua field wajib diisi' }, { status: 400 });
     }
+    if (name.length > 120 || email.length > 254) {
+      return NextResponse.json({ error: 'Nama atau email terlalu panjang' }, { status: 400 });
+    }
 
     if (password !== confirmPassword) {
       return NextResponse.json({ error: 'Konfirmasi password tidak cocok' }, { status: 400 });

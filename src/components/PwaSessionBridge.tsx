@@ -3,6 +3,7 @@
 import { useEffect, useRef } from 'react';
 import { signIn, useSession } from 'next-auth/react';
 import { isStandaloneDisplay } from '@/lib/pwa-client';
+import { safeInternalRedirectPath } from '@/lib/safe-redirect';
 
 const HANDOFF_CACHE = 'aturcuan-pwa-handoff-v1';
 const HANDOFF_KEY = '/__aturcuan_pwa_handoff';
@@ -102,7 +103,7 @@ export default function PwaSessionBridge() {
         if (result?.ok) {
           await clearHandoffToken();
           const next = new URLSearchParams(window.location.search).get('callbackUrl') || '/dashboard';
-          window.location.replace(next.startsWith('/') ? next : '/dashboard');
+          window.location.replace(safeInternalRedirectPath(next));
           return;
         }
       } catch {

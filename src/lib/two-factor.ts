@@ -122,7 +122,7 @@ export async function issueTwoFactorCode(userId: string, purpose: TwoFactorPurpo
   return {
     message: result.sent
       ? `Kode verifikasi telah dikirim ke ${user.email}`
-      : 'SMTP belum dikonfigurasi. Lihat kode di log server untuk development.',
+      : 'SMTP belum dikonfigurasi. Kode tidak dikirim; hubungi administrator.',
     email: user.email,
     emailSent: result.sent,
   };
@@ -159,10 +159,17 @@ export async function verifyTwoFactorCode(userIdOrEmail: string, code: string) {
     throw new Error('Kode verifikasi sudah kedaluwarsa. Silakan minta kode baru.');
   }
 
-  await prisma.user.update({
-    where: { id: user.id },
+  const consumed = await prisma.user.updateMany({
+    where: {
+      id: user.id,
+      twoFactorCode: user.twoFactorCode,
+      twoFactorExpires: { gt: new Date() },
+    },
     data: { twoFactorCode: null, twoFactorExpires: null },
   });
+  if (consumed.count !== 1) {
+    throw new Error('Kode verifikasi tidak valid atau sudah digunakan');
+  }
 
   return { userId: user.id, email: user.email };
 }

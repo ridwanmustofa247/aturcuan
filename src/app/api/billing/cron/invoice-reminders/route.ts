@@ -6,14 +6,12 @@ import {
 } from '@/lib/invoice-reminders';
 import { dateOnlyToUtc } from '@/lib/invoices';
 import { prisma } from '@/lib/prisma';
-import { timingSafeEqualString } from '@/lib/security-tokens';
+import { verifyCronRequest } from '@/lib/cron-auth';
 
 const DAY_MS = 86_400_000;
 
 export async function POST(req: Request) {
-  const secret = req.headers.get('x-cron-secret') || '';
-  const expected = process.env.CRON_SECRET || '';
-  if (!expected || !timingSafeEqualString(secret, expected)) {
+  if (!verifyCronRequest(req)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
@@ -73,8 +71,4 @@ export async function POST(req: Request) {
     markedOverdue: overdue.count,
     ...results,
   });
-}
-
-export async function GET(req: Request) {
-  return POST(req);
 }

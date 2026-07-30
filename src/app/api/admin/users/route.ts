@@ -130,7 +130,9 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
-    const auth = await requireAdminPermission('users.manage');
+    const auth = await requireAdminPermission('users.manage', {
+      requireTwoFactor: true,
+    });
     if (auth.error) {
       return NextResponse.json({ error: auth.error }, { status: auth.status });
     }
@@ -140,11 +142,11 @@ export async function POST(req: Request) {
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
     const password = typeof body.password === 'string' ? body.password : '';
 
-    if (!name || name.length < 2) {
-      return NextResponse.json({ error: 'Nama minimal 2 karakter' }, { status: 400 });
+    if (!name || name.length < 2 || name.length > 120) {
+      return NextResponse.json({ error: 'Nama harus 2-120 karakter' }, { status: 400 });
     }
 
-    if (!email || !email.includes('@')) {
+    if (!email || email.length > 254 || !email.includes('@')) {
       return NextResponse.json({ error: 'Email tidak valid' }, { status: 400 });
     }
 

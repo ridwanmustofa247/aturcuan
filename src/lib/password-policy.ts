@@ -1,4 +1,5 @@
 export const PASSWORD_MIN_LENGTH = 8;
+export const PASSWORD_MAX_LENGTH = 128;
 
 export type PasswordStrength = 'weak' | 'medium' | 'strong';
 
@@ -22,6 +23,9 @@ export type PasswordStrengthResult = {
 export function getPasswordPolicyError(password: string): string | null {
   if (!password || password.length < PASSWORD_MIN_LENGTH) {
     return `Password minimal ${PASSWORD_MIN_LENGTH} karakter`;
+  }
+  if (password.length > PASSWORD_MAX_LENGTH) {
+    return `Password maksimal ${PASSWORD_MAX_LENGTH} karakter`;
   }
   if (!/[A-Z]/.test(password)) {
     return 'Password harus mengandung huruf kapital';

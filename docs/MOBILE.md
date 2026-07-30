@@ -330,16 +330,25 @@ Jangan menyalin client secret Google ke `EXPO_PUBLIC_*`.
 APPLE_APP_STORE_ISSUER_ID=
 APPLE_APP_STORE_KEY_ID=
 APPLE_APP_STORE_PRIVATE_KEY=
+APPLE_APP_STORE_ENVIRONMENT=PRODUCTION
+APPLE_APP_STORE_APPLE_ID=
 APPLE_IOS_BUNDLE_ID=com.aturcuan.mobile
 
 GOOGLE_PLAY_SERVICE_ACCOUNT_JSON=
 GOOGLE_PLAY_PACKAGE_NAME=com.aturcuan.mobile
+GOOGLE_PLAY_PUBSUB_AUDIENCE=
+GOOGLE_PLAY_PUBSUB_SERVICE_ACCOUNT=
 
 MOBILE_IAP_PRODUCT_MAP=
 CRON_SECRET=
 ```
 
 `MOBILE_IAP_PRODUCT_MAP` bersifat opsional. Jika kosong, backend menggunakan enam SKU default yang dijelaskan pada bagian billing.
+`APPLE_APP_STORE_APPLE_ID` adalah ID numerik aplikasi dari App Store Connect dan wajib
+untuk environment `PRODUCTION`. `GOOGLE_PLAY_PUBSUB_AUDIENCE` harus sama persis dengan
+audience OIDC yang dikonfigurasi pada push subscription, sedangkan
+`GOOGLE_PLAY_PUBSUB_SERVICE_ACCOUNT` adalah email service account yang diberi izin
+mengirim push. Webhook akan menolak request bila salah satu nilai verifikasi ini kosong.
 
 ### Environment EAS
 
