@@ -1218,7 +1218,7 @@ export default function MarketplacePage() {
                     : order.profitBeforeAds;
                   return (
                   <tr key={order.id} className={isCancelledOrder ? 'is-cancelled' : undefined}>
-                    <td className="marketplace-order-details">
+                    <td className="marketplace-order-details" data-label="Pesanan">
                       <div className="marketplace-order-id-row">
                         <strong>{order.orderNumber || order.id}</strong>
                         {order.isCod ? (
@@ -1232,7 +1232,7 @@ export default function MarketplacePage() {
                       </small>
                       <small className="marketplace-order-shop">{order.connection.shopName}</small>
                     </td>
-                    <td>
+                    <td data-label="SKU">
                       <div className="marketplace-order-sku-list">
                         {order.items.map((item, index) => (
                           <span className="marketplace-order-sku" key={`${item.externalSku ?? item.name}-${index}`}>
@@ -1241,16 +1241,16 @@ export default function MarketplacePage() {
                         ))}
                       </div>
                     </td>
-                    <td className="marketplace-order-status">
+                    <td className="marketplace-order-status" data-label="Status">
                       <span className={`badge ${orderStatusClass(order)}`}>{orderStatusLabel(order)}</span>
                       {order.settledAt ? (
                         <small>Cair {new Date(order.settledAt).toLocaleDateString('id-ID')}</small>
                       ) : null}
                     </td>
-                    <td className="currency marketplace-order-money">
+                    <td className="currency marketplace-order-money" data-label="Total pendapatan">
                       {isCancelledOrder ? <span className="marketplace-empty-value">—</span> : formatCurrency(totalPendapatan)}
                     </td>
-                    <td className="currency marketplace-order-money">
+                    <td className="currency marketplace-order-money" data-label="Total biaya">
                       {totalBiaya != null && totalBiaya > 0 ? (
                         <span className="marketplace-money-stack">
                           <span>{formatCurrency(totalBiaya)}</span>
@@ -1274,7 +1274,7 @@ export default function MarketplacePage() {
                         </>
                       )}
                     </td>
-                    <td className="currency marketplace-order-money">
+                    <td className="currency marketplace-order-money" data-label="HPP">
                       {isCancelledOrder ? <span className="marketplace-empty-value">—</span> : formatCurrency(order.costOfGoods)}
                     </td>
                     <td
@@ -1285,6 +1285,7 @@ export default function MarketplacePage() {
                             ? 'marketplace-negative'
                             : ''
                       }`}
+                      data-label="Laba"
                     >
                       {isCancelledOrder ? (
                         <span className="marketplace-empty-value">—</span>
@@ -1479,9 +1480,9 @@ export default function MarketplacePage() {
                     <tbody>
                       {fulfillmentSummary.skus.map((sku) => (
                         <tr key={sku.sku.toLocaleLowerCase('id-ID')}>
-                          <td><strong>{sku.sku}</strong></td>
-                          <td className="currency">{formatQuantity(sku.quantity)}</td>
-                          <td>
+                          <td data-label="SKU"><strong>{sku.sku}</strong></td>
+                          <td className="currency" data-label="Jumlah item">{formatQuantity(sku.quantity)}</td>
+                          <td data-label="Hasil hitung">
                             {sku.isParsed ? (
                               <div className="marketplace-fulfillment-result">
                                 {sku.components.map((component) => (
@@ -1653,16 +1654,16 @@ export default function MarketplacePage() {
           <div className="marketplace-section-heading"><div><h2>Analisis iklan</h2><p>Metrik mengikuti atribusi resmi dari platform iklan.</p></div></div>
           {overview?.campaigns.length ? (
             <div className="marketplace-table-wrap">
-              <table className="data-table">
+              <table className="data-table marketplace-ads-table">
                 <thead><tr><th>Kampanye</th><th>Toko</th><th>Spend</th><th>Penjualan</th><th>ROAS</th><th>ACOS</th></tr></thead>
                 <tbody>{overview.campaigns.map((campaign) => (
                   <tr key={campaign.id}>
-                    <td><strong>{campaign.name}</strong><small><span className={`badge ${statusClass(campaign.status)}`}>{campaign.status}</span></small></td>
-                    <td>{platformLabel(campaign.platform)}<small>{campaign.shopName}</small></td>
-                    <td className="currency">{formatCurrency(campaign.spend)}</td>
-                    <td className="currency">{formatCurrency(campaign.attributedSales)}</td>
-                    <td>{campaign.roas?.toFixed(2) ?? '—'}x</td>
-                    <td>{campaign.acosPercent?.toFixed(1) ?? '—'}%</td>
+                    <td data-label="Kampanye"><strong>{campaign.name}</strong><small><span className={`badge ${statusClass(campaign.status)}`}>{campaign.status}</span></small></td>
+                    <td data-label="Toko">{platformLabel(campaign.platform)}<small>{campaign.shopName}</small></td>
+                    <td className="currency" data-label="Spend">{formatCurrency(campaign.spend)}</td>
+                    <td className="currency" data-label="Penjualan">{formatCurrency(campaign.attributedSales)}</td>
+                    <td data-label="ROAS">{campaign.roas?.toFixed(2) ?? '—'}x</td>
+                    <td data-label="ACOS">{campaign.acosPercent?.toFixed(1) ?? '—'}%</td>
                   </tr>
                 ))}</tbody>
               </table>

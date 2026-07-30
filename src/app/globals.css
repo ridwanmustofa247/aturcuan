@@ -9866,6 +9866,15 @@ select option:checked {
 .marketplace-page {
   display: grid;
   gap: 20px;
+  min-width: 0;
+}
+
+.marketplace-page > * {
+  min-width: 0;
+}
+
+.marketplace-header {
+  margin-bottom: 0;
 }
 
 .marketplace-header,
@@ -10118,7 +10127,14 @@ select option:checked {
 }
 
 .marketplace-tabs {
+  max-width: 100%;
   overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: none;
+}
+
+.marketplace-tabs::-webkit-scrollbar {
+  display: none;
 }
 
 .marketplace-navigation {
@@ -10130,8 +10146,10 @@ select option:checked {
 
 .marketplace-tabs .tab {
   display: inline-flex;
+  flex: 0 0 auto;
   align-items: center;
   gap: 7px;
+  scroll-snap-align: start;
   white-space: nowrap;
 }
 
@@ -11707,6 +11725,10 @@ select option:checked {
 }
 
 @media (max-width: 720px) {
+  .marketplace-page {
+    gap: 14px;
+  }
+
   .marketplace-header,
   .marketplace-header-actions,
   .marketplace-alert {
@@ -11714,8 +11736,59 @@ select option:checked {
     flex-direction: column;
   }
 
+  .marketplace-header {
+    gap: 12px;
+  }
+
+  .marketplace-header-actions,
+  .marketplace-sync-controls {
+    width: 100%;
+  }
+
+  .marketplace-sync-controls {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .marketplace-sync-range,
+  .marketplace-sync-range-trigger {
+    width: 100%;
+  }
+
+  .marketplace-sync-range-trigger {
+    justify-content: space-between;
+    min-height: 44px;
+  }
+
   .marketplace-header-actions .form-input {
     width: 100%;
+  }
+
+  .marketplace-header-actions > .btn,
+  .marketplace-sync-controls > .btn {
+    min-height: 44px;
+  }
+
+  .marketplace-navigation {
+    gap: 10px;
+  }
+
+  .marketplace-tabs {
+    width: 100%;
+    scroll-snap-type: inline proximity;
+  }
+
+  .marketplace-tabs .tab {
+    min-height: 44px;
+    padding-inline: 14px;
+  }
+
+  .marketplace-platform-filter {
+    gap: 4px;
+  }
+
+  .marketplace-platform-filter .btn {
+    min-height: 44px;
   }
 
   .marketplace-kpi-grid,
@@ -11724,11 +11797,26 @@ select option:checked {
   }
 
   .marketplace-profit-flow {
+    margin-bottom: 0;
     padding: 16px;
   }
 
   .marketplace-profit-flow-steps {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .marketplace-profit-flow-step {
+    min-height: 104px;
+    padding: 12px;
+  }
+
+  .marketplace-profit-flow-value {
+    font-size: 0.95rem;
+  }
+
+  .marketplace-chart {
+    height: 280px;
   }
 
   .marketplace-chart-card,
@@ -11736,6 +11824,512 @@ select option:checked {
     padding: 16px;
   }
 
+  .marketplace-section-heading {
+    margin-bottom: 16px;
+  }
+
+  .marketplace-orders-toolbar {
+    display: grid;
+    margin: 0 0 14px;
+    padding: 10px;
+  }
+
+  .marketplace-order-search {
+    min-width: 0;
+  }
+
+  .marketplace-order-filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+  }
+
+  .marketplace-order-filter {
+    min-width: 0;
+  }
+
+  .marketplace-order-filter-reset,
+  .marketplace-fulfillment-refresh {
+    min-height: 44px;
+  }
+
+  .marketplace-fulfillment-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 18px;
+  }
+
+  .marketplace-fulfillment-metric {
+    min-height: 104px;
+    padding: 13px;
+  }
+
+  .marketplace-fulfillment-components,
+  .marketplace-fulfillment-breakdown {
+    padding-top: 18px;
+  }
+
+  .marketplace-fulfillment-component-grid {
+    grid-template-columns: 1fr;
+    margin-bottom: 18px;
+  }
+
+  .marketplace-table-wrap {
+    overflow: visible;
+  }
+
+  .marketplace-orders-table,
+  .marketplace-fulfillment-table,
+  .marketplace-ads-table {
+    min-width: 0 !important;
+  }
+
+  .marketplace-orders-table thead,
+  .marketplace-fulfillment-table thead,
+  .marketplace-ads-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .marketplace-orders-table tbody,
+  .marketplace-fulfillment-table tbody,
+  .marketplace-ads-table tbody {
+    display: grid;
+    gap: 10px;
+  }
+
+  .marketplace-orders-table tbody tr,
+  .marketplace-fulfillment-table tbody tr,
+  .marketplace-ads-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: color-mix(in srgb, var(--surface-hover) 28%, var(--surface));
+  }
+
+  .marketplace-orders-table td,
+  .marketplace-fulfillment-table td,
+  .marketplace-ads-table td {
+    display: flex;
+    min-width: 0 !important;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    padding: 10px 12px !important;
+    border: 0 !important;
+    text-align: left !important;
+    white-space: normal !important;
+  }
+
+  .marketplace-orders-table td::before,
+  .marketplace-fulfillment-table td::before,
+  .marketplace-ads-table td::before {
+    content: attr(data-label);
+    color: var(--text-muted);
+    font-size: 0.64rem;
+    font-weight: 750;
+    letter-spacing: 0.045em;
+    text-transform: uppercase;
+  }
+
+  .marketplace-orders-table td:nth-child(-n + 3),
+  .marketplace-ads-table td:nth-child(-n + 2),
+  .marketplace-fulfillment-table td {
+    grid-column: 1 / -1;
+  }
+
+  .marketplace-orders-table td:nth-child(n + 2),
+  .marketplace-ads-table td:nth-child(n + 2),
+  .marketplace-fulfillment-table td:nth-child(n + 2) {
+    border-top: 1px solid color-mix(in srgb, var(--border) 72%, transparent) !important;
+  }
+
+  .marketplace-orders-table td:nth-child(even):nth-child(n + 4),
+  .marketplace-ads-table td:nth-child(odd):nth-child(n + 3) {
+    border-right: 1px solid color-mix(in srgb, var(--border) 72%, transparent) !important;
+  }
+
+  .marketplace-order-details,
+  .marketplace-order-status {
+    min-width: 0;
+  }
+
+  .marketplace-order-details small {
+    max-width: none;
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+  }
+
+  .marketplace-order-sku-list {
+    max-width: none;
+  }
+
+  .marketplace-order-sku {
+    max-width: 100%;
+  }
+
+  .marketplace-money-stack {
+    align-items: flex-start;
+  }
+
+  .marketplace-pagination {
+    display: grid;
+    grid-template-areas:
+      "status status"
+      "previous next";
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .marketplace-pagination > span {
+    grid-area: status;
+    text-align: center;
+  }
+
+  .marketplace-pagination > .btn:first-child {
+    grid-area: previous;
+  }
+
+  .marketplace-pagination > .btn:last-child {
+    grid-area: next;
+  }
+
+  .marketplace-pagination .btn {
+    min-height: 42px;
+  }
+
+  .marketplace-product-variant-meta strong,
+  .marketplace-product-variant-meta small:last-child {
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+  }
+
+  .marketplace-product-variant-cost > span {
+    display: block;
+    font-size: 0.68rem;
+    font-weight: 700;
+  }
+
+  .marketplace-product-variant-cost .marketplace-cost-input {
+    width: 100%;
+    min-height: 44px;
+  }
+
+  .marketplace-product-variant-row > .btn {
+    width: 100%;
+    min-height: 42px;
+  }
+
+  .marketplace-sync-summary-overlay {
+    align-items: end;
+    padding: 12px;
+  }
+
+  .marketplace-sync-summary {
+    max-height: calc(100dvh - 24px);
+  }
+
+  .marketplace-sync-summary-orders li {
+    align-items: flex-start;
+  }
+
+  .marketplace-connection-card,
+  .marketplace-connect-card {
+    min-height: 0;
+    padding: 18px;
+  }
+
+  .marketplace-empty,
+  .marketplace-upgrade {
+    padding: 44px 16px;
+  }
+}
+
+@media (max-width: 520px) {
+  .marketplace-page {
+    gap: 12px;
+  }
+
+  .marketplace-header .page-title {
+    font-size: 1.5rem;
+  }
+
+  .marketplace-header .page-subtitle {
+    line-height: 1.5;
+  }
+
+  .marketplace-header-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .marketplace-header-actions .marketplace-sync-controls {
+    display: contents;
+  }
+
+  .marketplace-header-actions .marketplace-sync-range {
+    grid-column: 1 / -1;
+  }
+
+  .marketplace-header-actions .btn {
+    width: 100%;
+    padding-inline: 10px;
+  }
+
+  .marketplace-platform-label {
+    font-size: 0.66rem;
+  }
+
+  .marketplace-platform-filter .btn {
+    min-width: 0;
+    padding-inline: 8px;
+    font-size: 0.78rem;
+  }
+
+  .marketplace-sync-range-popover {
+    inset: auto 0 0;
+    width: 100%;
+    max-height: calc(100dvh - 72px);
+    border-right: 0;
+    border-bottom: 0;
+    border-left: 0;
+    border-radius: 18px 18px 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .marketplace-sync-range-presets {
+    display: flex;
+    gap: 6px;
+    padding: 10px;
+    overflow-x: auto;
+    scroll-snap-type: inline proximity;
+    scrollbar-width: none;
+  }
+
+  .marketplace-sync-range-presets::-webkit-scrollbar {
+    display: none;
+  }
+
+  .marketplace-sync-range-presets button {
+    flex: 0 0 auto;
+    min-height: 40px;
+    padding: 8px 11px;
+    scroll-snap-align: start;
+    text-align: center;
+  }
+
+  .marketplace-sync-range-calendars {
+    padding: 10px 12px 8px;
+  }
+
+  .marketplace-sync-calendar-month:nth-child(2) {
+    display: none;
+  }
+
+  .marketplace-sync-calendar-day {
+    height: 40px;
+  }
+
+  .marketplace-sync-range-footer {
+    gap: 8px;
+    padding: 10px 12px;
+    font-size: 0.78rem;
+  }
+
+  .marketplace-sync-range-footer-actions {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 6px;
+  }
+
+  .marketplace-sync-range-footer-actions small {
+    align-self: center;
+    text-align: center;
+  }
+
+  .marketplace-profit-flow,
+  .marketplace-chart-card,
+  .marketplace-table-card {
+    padding: 14px;
+    border-radius: 14px;
+  }
+
+  .marketplace-profit-flow-steps {
+    margin-top: 12px;
+  }
+
+  .marketplace-profit-flow-step {
+    min-height: 98px;
+    gap: 5px;
+    padding: 11px;
+  }
+
+  .marketplace-profit-flow-label {
+    font-size: 0.67rem;
+  }
+
+  .marketplace-profit-flow-value {
+    font-size: 0.9rem;
+  }
+
+  .marketplace-profit-flow-meta {
+    font-size: 0.64rem;
+  }
+
+  .marketplace-chart {
+    height: 250px;
+  }
+
+  .marketplace-section-heading {
+    align-items: flex-start;
+    margin-bottom: 14px;
+  }
+
+  .marketplace-section-heading h2 {
+    font-size: 1rem;
+  }
+
+  .marketplace-section-heading p {
+    line-height: 1.45;
+  }
+
+  .marketplace-order-filters {
+    grid-template-columns: 1fr;
+  }
+
+  .marketplace-order-filter-reset,
+  .marketplace-fulfillment-refresh {
+    width: 100%;
+  }
+
+  .marketplace-fulfillment-toolbar,
+  .marketplace-fulfillment-toolbar .marketplace-order-filter {
+    width: 100%;
+  }
+
+  .marketplace-fulfillment-metric {
+    min-height: 96px;
+  }
+
+  .marketplace-fulfillment-formula {
+    align-items: flex-start;
+    line-height: 1.5;
+  }
+
+  .marketplace-product-group-header {
+    grid-template-columns: 18px 30px minmax(0, 1fr);
+    padding: 10px;
+  }
+
+  .marketplace-product-group-copy strong {
+    overflow-wrap: anywhere;
+  }
+
+  .marketplace-product-group-copy small {
+    line-height: 1.4;
+  }
+
+  .marketplace-product-group-progress {
+    grid-column: 2 / -1;
+    margin-top: 2px;
+  }
+
+  .marketplace-product-variant-row {
+    padding: 12px 10px;
+  }
+
+  .marketplace-product-summary {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .marketplace-product-summary > span {
+    justify-content: center;
+    white-space: normal;
+    text-align: center;
+  }
+
+  .marketplace-connection-card,
+  .marketplace-connect-card {
+    grid-template-columns: 44px minmax(0, 1fr);
+    gap: 12px;
+    padding: 16px;
+  }
+
+  .marketplace-platform-logo {
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+  }
+
+  .marketplace-connection-card > .badge {
+    grid-column: 2;
+    justify-self: start;
+  }
+
+  .marketplace-connection-card .marketplace-connection-actions,
+  .marketplace-connect-card .btn {
+    width: 100%;
+  }
+
+  .marketplace-connection-actions .btn {
+    width: 100%;
+    min-height: 42px;
+  }
+
+  .marketplace-sync-summary-overlay {
+    padding: 0;
+  }
+
+  .marketplace-sync-summary {
+    width: 100%;
+    max-height: calc(100dvh - 12px);
+    border-radius: 18px 18px 0 0;
+  }
+
+  .marketplace-sync-summary-header {
+    padding: 16px 16px 12px;
+  }
+
+  .marketplace-sync-summary-body {
+    padding: 14px 16px;
+  }
+
+  .marketplace-sync-summary-footer {
+    padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+  }
+
+  .marketplace-sync-summary-footer .btn {
+    width: 100%;
+    min-height: 44px;
+  }
+
+  .marketplace-sync-summary-orders li {
+    display: grid;
+    gap: 6px;
+  }
+
+  .marketplace-sync-summary-orders li > .currency {
+    justify-self: start;
+  }
+
+  .marketplace-alert .btn {
+    width: 100%;
+  }
+}
+
+@media (max-width: 380px) {
   .marketplace-fulfillment-metrics {
     grid-template-columns: 1fr;
   }
