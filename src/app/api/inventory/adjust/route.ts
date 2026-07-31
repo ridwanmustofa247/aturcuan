@@ -3,6 +3,7 @@ import { requireCompanyAccess } from '@/lib/api-auth';
 import { adjustStock, isManualStockType } from '@/lib/inventory';
 import { serializeInvoice } from '@/lib/invoices';
 import { prisma } from '@/lib/prisma';
+import { invalidateCompanyDependencies } from '@/lib/cache/company-view-cache';
 
 export async function POST(req: Request) {
   try {
@@ -36,6 +37,7 @@ export async function POST(req: Request) {
       })
     );
 
+    await invalidateCompanyDependencies(companyId, ['inventory-data']);
     return NextResponse.json({
       product: serializeInvoice(result.product),
       movement: result.movement ? serializeInvoice(result.movement) : null,

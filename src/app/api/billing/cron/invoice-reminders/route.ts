@@ -7,6 +7,7 @@ import {
 import { dateOnlyToUtc } from '@/lib/invoices';
 import { prisma } from '@/lib/prisma';
 import { verifyCronRequest } from '@/lib/cron-auth';
+import { invalidateCompanyDependencies } from '@/lib/cache/company-view-cache';
 
 const DAY_MS = 86_400_000;
 
@@ -37,6 +38,11 @@ export async function POST(req: Request) {
     select: { id: true, companyId: true, dueDate: true },
     orderBy: [{ companyId: 'asc' }, { dueDate: 'asc' }, { id: 'asc' }],
   });
+  await Promise.all(
+    [...new Set(invoices.map((invoice) => invoice.companyId))].map((companyId) =>
+      invalidateCompanyDependencies(companyId, ['invoice-data'])
+    )
+  );
 
   const results = { considered: invoices.length, sent: 0, failed: 0, duplicate: 0, skipped: 0 };
   for (const invoice of invoices) {

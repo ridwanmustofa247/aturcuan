@@ -9,6 +9,7 @@ import {
   nonNegativeDecimal,
   serializeInvoice,
 } from '@/lib/invoices';
+import { invalidateCompanyDependencies } from '@/lib/cache/company-view-cache';
 
 function parseProductDecimals(unitPriceValue: unknown, taxRateValue: unknown) {
   try {
@@ -112,6 +113,7 @@ export async function PUT(
         lowStockThreshold: stock.trackStock ? stock.lowStockThreshold : null,
       },
     });
+    await invalidateCompanyDependencies(companyId, ['inventory-data']);
     return NextResponse.json(serializeInvoice(product));
   } catch (error) {
     if (isPrismaUniqueConflict(error)) {
@@ -150,6 +152,7 @@ export async function DELETE(
       where: { id },
       data: { isActive: false },
     });
+    await invalidateCompanyDependencies(companyId, ['inventory-data']);
     return NextResponse.json({
       product: serializeInvoice(product),
       softDeleted: true,

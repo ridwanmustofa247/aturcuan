@@ -10,6 +10,10 @@ import {
   type PayRateType,
 } from '@/lib/payroll';
 import { payrollRunInclude, serializePayrollRun } from '@/lib/payroll-server';
+import {
+  getCachedCompanyView,
+  invalidateCompanyDependencies,
+} from '@/lib/cache/company-view-cache';
 
 export async function GET() {
   try {
@@ -20,29 +24,39 @@ export async function GET() {
     const featureViolation = await requireFeature(companyId, 'payroll');
     if (featureViolation) return subscriptionError(featureViolation);
 
-    const runs = await prisma.payrollRun.findMany({
-      where: { companyId },
-      include: {
-        account: { select: { id: true, name: true } },
-        _count: { select: { items: true } },
-        items: { select: { netAmount: true, grossAmount: true } },
+    const payload = await getCachedCompanyView(
+      {
+        companyId,
+        resource: 'payroll',
+        dependencies: ['payroll-data'],
       },
-      orderBy: { period: 'desc' },
-    });
+      async () => {
+        const runs = await prisma.payrollRun.findMany({
+          where: { companyId },
+          include: {
+            account: { select: { id: true, name: true } },
+            _count: { select: { items: true } },
+            items: { select: { netAmount: true, grossAmount: true } },
+          },
+          orderBy: { period: 'desc' },
+        });
+        return {
+          runs: runs.map((run) => ({
+            id: run.id,
+            period: run.period,
+            payDate: run.payDate,
+            status: run.status,
+            account: run.account,
+            itemCount: run._count.items,
+            totalNet: run.items.reduce((sum, item) => sum + item.netAmount, 0),
+            totalGross: run.items.reduce((sum, item) => sum + item.grossAmount, 0),
+            createdAt: run.createdAt,
+          })),
+        };
+      }
+    );
 
-    return NextResponse.json({
-      runs: runs.map((r) => ({
-        id: r.id,
-        period: r.period,
-        payDate: r.payDate,
-        status: r.status,
-        account: r.account,
-        itemCount: r._count.items,
-        totalNet: r.items.reduce((s, i) => s + i.netAmount, 0),
-        totalGross: r.items.reduce((s, i) => s + i.grossAmount, 0),
-        createdAt: r.createdAt,
-      })),
-    });
+    return NextResponse.json(payload);
   } catch (error) {
     console.error('GET /api/payroll', error);
     return NextResponse.json({ error: 'Gagal memuat gajian' }, { status: 500 });
@@ -165,6 +179,7 @@ export async function POST(req: Request) {
       });
     });
 
+    await invalidateCompanyDependencies(companyId, ['payroll-data']);
     return NextResponse.json(serializePayrollRun(run), { status: 201 });
   } catch (error) {
     console.error('POST /api/payroll', error);

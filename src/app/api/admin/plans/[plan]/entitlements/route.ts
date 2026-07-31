@@ -14,7 +14,7 @@ import {
 } from '@/lib/subscription/plan-entitlements';
 import { ALL_PLANS } from '@/lib/subscription/plans';
 import type { SubscriptionPlan } from '@/lib/subscription/types';
-import { invalidateGlobalPlanConfig } from '@/lib/cache/company-view-cache';
+import { invalidatePlanConfigurationCaches } from '@/lib/plan-cache';
 
 export async function PUT(
   req: Request,
@@ -147,7 +147,7 @@ export async function PUT(
       return { entitlement, presentation };
     });
 
-    await invalidateGlobalPlanConfig();
+    await invalidatePlanConfigurationCaches();
     return NextResponse.json({
       entitlement: serializePlanEntitlement(saved.entitlement),
       presentation: serializePlanPresentation(

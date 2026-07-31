@@ -7,12 +7,27 @@ AturCuan memakai dua lapisan cache:
    aktif berubah.
 2. Valkey menyimpan hasil agregat server per perusahaan. Database PostgreSQL
    tetap menjadi sumber data utama.
+3. Query harga dan konfigurasi paket pada landing page `/` disimpan di Valkey
+   selama maksimal 5 menit. Perubahan dari admin langsung menginvalidasi cache.
+   HTML landing page tetap dirender per request karena CSP memakai nonce unik;
+   ini mencegah nonce script yang sudah usang merusak atau melemahkan halaman.
 
-Yang di-cache di server adalah dashboard, laporan, rekening beserta insight,
-anggaran, dan kapabilitas paket. TTL maksimalnya 30 detik. Setiap mutasi domain
-keuangan menaikkan nomor revisi perusahaan sehingga request berikutnya tidak
-memakai hasil lama. Cache bersifat fail-open: gangguan Valkey tidak boleh
-menggagalkan baca atau tulis data bisnis.
+Yang di-cache di server adalah:
+
+- dashboard, laporan, rekening beserta insight, anggaran, dan kapabilitas paket;
+- daftar transaksi (termasuk variasi filter bulan);
+- utang dan piutang;
+- daftar serta ringkasan invoice;
+- daftar payroll;
+- ringkasan inventori dan riwayat pergerakan stok; serta
+- overview dan analytics marketplace.
+
+TTL data aplikasi maksimalnya 30 detik, sedangkan data paket publik di landing
+page maksimal 5 menit. Mutasi keuangan umum menaikkan revisi perusahaan,
+sedangkan invoice, payroll, inventori, dan marketplace memiliki revisi domain
+sendiri agar perubahan pada satu area tidak membuang seluruh cache. Request
+berikutnya setelah mutasi selalu menggunakan revisi baru. Cache bersifat
+fail-open: gangguan Valkey tidak boleh menggagalkan baca atau tulis data bisnis.
 
 ## Pemasangan di VPS Ubuntu/Debian
 

@@ -9,6 +9,10 @@ import {
   nonNegativeDecimal,
   serializeInvoice,
 } from '@/lib/invoices';
+import {
+  getCachedCompanyView,
+  invalidateCompanyDependencies,
+} from '@/lib/cache/company-view-cache';
 
 function optionalText(value: unknown) {
   return typeof value === 'string' ? value.trim() : '';
@@ -43,29 +47,44 @@ export async function GET(req: Request) {
     const active = searchParams.get('active');
     const trackStock = searchParams.get('trackStock');
 
-    const products = await prisma.product.findMany({
-      where: {
+    const payload = await getCachedCompanyView(
+      {
         companyId,
-        ...(active === 'true' ? { isActive: true } : active === 'false' ? { isActive: false } : {}),
-        ...(trackStock === 'true'
-          ? { trackStock: true }
-          : trackStock === 'false'
-            ? { trackStock: false }
-            : {}),
-        ...(search
-          ? {
-              OR: [
-                { sku: { contains: search, mode: 'insensitive' } },
-                { name: { contains: search, mode: 'insensitive' } },
-                { description: { contains: search, mode: 'insensitive' } },
-              ],
-            }
-          : {}),
+        resource: 'inventory',
+        params: { search, active, trackStock },
+        dependencies: ['inventory-data'],
       },
-      orderBy: [{ isActive: 'desc' }, { name: 'asc' }],
-    });
+      async () => {
+        const products = await prisma.product.findMany({
+          where: {
+            companyId,
+            ...(active === 'true'
+              ? { isActive: true }
+              : active === 'false'
+                ? { isActive: false }
+                : {}),
+            ...(trackStock === 'true'
+              ? { trackStock: true }
+              : trackStock === 'false'
+                ? { trackStock: false }
+                : {}),
+            ...(search
+              ? {
+                  OR: [
+                    { sku: { contains: search, mode: 'insensitive' } },
+                    { name: { contains: search, mode: 'insensitive' } },
+                    { description: { contains: search, mode: 'insensitive' } },
+                  ],
+                }
+              : {}),
+          },
+          orderBy: [{ isActive: 'desc' }, { name: 'asc' }],
+        });
+        return { products: serializeInvoice(products) };
+      }
+    );
 
-    return NextResponse.json({ products: serializeInvoice(products) });
+    return NextResponse.json(payload);
   } catch (error) {
     console.error('GET /api/products', error);
     return NextResponse.json({ error: 'Gagal memuat produk' }, { status: 500 });
@@ -129,6 +148,7 @@ export async function POST(req: Request) {
         lowStockThreshold: stock.trackStock ? stock.lowStockThreshold : null,
       },
     });
+    await invalidateCompanyDependencies(companyId, ['inventory-data']);
     return NextResponse.json(serializeInvoice(product), { status: 201 });
   } catch (error) {
     if (isPrismaUniqueConflict(error)) {

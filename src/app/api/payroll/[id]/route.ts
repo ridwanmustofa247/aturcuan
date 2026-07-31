@@ -11,7 +11,7 @@ import {
   serializePayrollRun,
 } from '@/lib/payroll-server';
 import { removeLedgerForTransaction } from '@/lib/allocation-pockets';
-import { invalidateCompanyData } from '@/lib/cache/company-view-cache';
+import { invalidateCompanyDependencies } from '@/lib/cache/company-view-cache';
 
 export async function GET(
   _req: Request,
@@ -160,6 +160,7 @@ export async function PUT(
       where: { id },
       include: payrollRunInclude,
     });
+    await invalidateCompanyDependencies(companyId, ['payroll-data']);
     return NextResponse.json(serializePayrollRun(refreshed));
   } catch (error) {
     console.error('PUT /api/payroll/[id]', error);
@@ -205,12 +206,12 @@ export async function DELETE(
           data: { status: 'CANCELED', accountId: null, allocationCategoryId: null },
         });
       });
-      await invalidateCompanyData(companyId);
+      await invalidateCompanyDependencies(companyId, ['company-data', 'payroll-data']);
       return NextResponse.json({ ok: true, status: 'CANCELED' });
     }
 
     await prisma.payrollRun.delete({ where: { id } });
-    await invalidateCompanyData(companyId);
+    await invalidateCompanyDependencies(companyId, ['company-data', 'payroll-data']);
     return NextResponse.json({ ok: true });
   } catch (error) {
     console.error('DELETE /api/payroll/[id]', error);

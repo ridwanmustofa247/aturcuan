@@ -3,6 +3,7 @@ import { adminAuthErrorBody, requireAdminPermission } from '@/lib/admin';
 import { writeAdminAuditLog } from '@/lib/admin-audit';
 import { prisma } from '@/lib/prisma';
 import type { PaidPlan } from '@/lib/plan-pricing';
+import { invalidatePlanConfigurationCaches } from '@/lib/plan-cache';
 
 const PAID_PLANS: PaidPlan[] = ['BASIC', 'PRO', 'BUSINESS'];
 
@@ -80,6 +81,7 @@ export async function DELETE(
       return updated;
     });
 
+    await invalidatePlanConfigurationCaches();
     return NextResponse.json(canceled);
   } catch (error) {
     console.error('DELETE /api/admin/plans/[plan]/prices/[id]', error);

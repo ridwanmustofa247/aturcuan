@@ -50,6 +50,12 @@ const dashboardOptions = (
   dependencies: ['company-data'],
 });
 
+const invoiceOptions = (companyId: string): CachedCompanyViewOptions => ({
+  companyId,
+  resource: 'invoices',
+  dependencies: ['invoice-data'],
+});
+
 function testCache(store: CacheStore | null, suffix: string) {
   return createCompanyViewCache({
     store: async () => store,
@@ -125,6 +131,22 @@ describe('company view cache', () => {
     ).resolves.toBe(2);
   });
 
+  it('invalidates only the requested domain revision', async () => {
+    const store = new MemoryCacheStore();
+    const cache = testCache(store, 'domain-invalidation');
+    const dashboardLoader = vi.fn(async () => 'dashboard');
+    const invoiceLoader = vi.fn(async () => 'invoice');
+
+    await cache.getOrLoad(dashboardOptions('company-a'), dashboardLoader);
+    await cache.getOrLoad(invoiceOptions('company-a'), invoiceLoader);
+    await cache.invalidateCompanyDependencies('company-a', ['invoice-data']);
+    await cache.getOrLoad(dashboardOptions('company-a'), dashboardLoader);
+    await cache.getOrLoad(invoiceOptions('company-a'), invoiceLoader);
+
+    expect(dashboardLoader).toHaveBeenCalledTimes(1);
+    expect(invoiceLoader).toHaveBeenCalledTimes(2);
+  });
+
   it('deduplicates concurrent cache misses in one app process', async () => {
     const store = new MemoryCacheStore();
     const cache = testCache(store, 'dedupe');
@@ -163,5 +185,23 @@ describe('company view cache', () => {
 
     expect(store.writes).toHaveLength(1);
     expect(store.writes[0].ttlSeconds).toBe(30);
+  });
+
+  it('allows the public landing data to use a five-minute TTL', async () => {
+    const store = new MemoryCacheStore();
+    const cache = testCache(store, 'landing-ttl');
+
+    await cache.getOrLoad(
+      {
+        companyId: 'global',
+        resource: 'landing-page',
+        dependencies: ['global-plan-config'],
+        ttlSeconds: 300,
+      },
+      async () => ({ ok: true })
+    );
+
+    expect(store.writes).toHaveLength(1);
+    expect(store.writes[0].ttlSeconds).toBe(300);
   });
 });

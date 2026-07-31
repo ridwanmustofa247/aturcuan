@@ -12,6 +12,7 @@ import {
   describePlanEntitlements,
   getPlanEntitlement,
 } from '@/lib/subscription/plan-entitlements';
+import { invalidatePlanConfigurationCaches } from '@/lib/plan-cache';
 
 export async function PUT(
   req: Request,
@@ -105,6 +106,7 @@ export async function PUT(
     });
 
     const entitlement = await getPlanEntitlement(plan);
+    await invalidatePlanConfigurationCaches();
     return NextResponse.json(
       serializePlanPresentation(
         saved,

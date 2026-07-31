@@ -4,6 +4,7 @@ import { applyInvoiceStockOut } from '@/lib/inventory';
 import { isConcurrencyError, parseVersion } from '@/lib/invoice-api';
 import { assertOptimisticUpdate, serializeInvoice } from '@/lib/invoices';
 import { prisma } from '@/lib/prisma';
+import { invalidateCompanyDependencies } from '@/lib/cache/company-view-cache';
 
 type Context = { params: Promise<{ id: string }> };
 
@@ -45,6 +46,7 @@ export async function POST(req: Request, { params }: Context) {
       });
     });
 
+    await invalidateCompanyDependencies(companyId, ['invoice-data', 'inventory-data']);
     return NextResponse.json(serializeInvoice(invoice));
   } catch (error) {
     if (isConcurrencyError(error)) {

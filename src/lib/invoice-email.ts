@@ -1,4 +1,5 @@
 import 'server-only';
+import { invalidateCompanyDependencies } from '@/lib/cache/company-view-cache';
 import { sendMail } from '@/lib/email-verification';
 import { escapeHtml, escapeText, wrapEmailHtml, wrapEmailText } from '@/lib/email-layout';
 import { isPrismaUniqueConflict } from '@/lib/invoices';
@@ -321,6 +322,7 @@ export async function deliverInvoiceEmail(params: {
         },
         data: { sentAt: now, version: { increment: 1 } },
       });
+      await invalidateCompanyDependencies(params.companyId, ['invoice-data']);
     }
     return {
       sent: result.sent,

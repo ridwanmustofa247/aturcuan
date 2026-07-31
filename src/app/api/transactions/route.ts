@@ -8,6 +8,7 @@ import {
 } from '@/lib/transactions/filters';
 import { subscriptionError } from '@/lib/subscription/enforce';
 import { requireCompanyAccess } from '@/lib/api-auth';
+import { getCachedCompanyView } from '@/lib/cache/company-view-cache';
 
 export async function GET(req: Request) {
   try {
@@ -21,7 +22,7 @@ export async function GET(req: Request) {
     const search = searchParams.get('search');
     const month = searchParams.get('month'); // YYYY-MM
 
-    let whereClause: Record<string, unknown> = { companyId };
+    const whereClause: Record<string, unknown> = { companyId };
 
     if (type) whereClause.type = type;
     if (categoryId) whereClause.categoryId = categoryId;
@@ -36,19 +37,28 @@ export async function GET(req: Request) {
       };
     }
 
-    const debtTransactionIds = await getDebtTransactionIds(companyId);
-
-    const transactions = await prisma.transaction.findMany({
-      where: whereOperatingTransactionStrict(whereClause, debtTransactionIds),
-      include: {
-        category: true,
-        account: true,
-        allocationCategory: { select: { id: true, name: true, color: true } },
+    const payload = await getCachedCompanyView(
+      {
+        companyId,
+        resource: 'transactions',
+        params: { type, categoryId, search, month },
       },
-      orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
-    });
+      async () => {
+        const debtTransactionIds = await getDebtTransactionIds(companyId);
+        const transactions = await prisma.transaction.findMany({
+          where: whereOperatingTransactionStrict(whereClause, debtTransactionIds),
+          include: {
+            category: true,
+            account: true,
+            allocationCategory: { select: { id: true, name: true, color: true } },
+          },
+          orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
+        });
+        return { transactions };
+      }
+    );
 
-    return NextResponse.json({ transactions });
+    return NextResponse.json(payload);
   } catch (error) {
     console.error('API Error:', error);
     return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });

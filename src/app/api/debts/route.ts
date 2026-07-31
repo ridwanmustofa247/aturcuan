@@ -16,7 +16,10 @@ import {
   subscriptionError,
 } from '@/lib/subscription/enforce';
 import { requireCompanyAccess } from '@/lib/api-auth';
-import { invalidateCompanyData } from '@/lib/cache/company-view-cache';
+import {
+  getCachedCompanyView,
+  invalidateCompanyData,
+} from '@/lib/cache/company-view-cache';
 
 export async function GET(req: Request) {
   try {
@@ -45,17 +48,26 @@ export async function GET(req: Request) {
       ];
     }
 
-    const [rows, summary] = await Promise.all([
-      prisma.debt.findMany({
-        where,
-        include: debtListInclude,
-        orderBy: [{ status: 'asc' }, { dueDate: 'asc' }, { createdAt: 'desc' }],
-      }),
-      getCompanyDebtSummaries(companyId),
-    ]);
+    const payload = await getCachedCompanyView(
+      {
+        companyId,
+        resource: 'debts',
+        params: { type, status, search },
+      },
+      async () => {
+        const [rows, summary] = await Promise.all([
+          prisma.debt.findMany({
+            where,
+            include: debtListInclude,
+            orderBy: [{ status: 'asc' }, { dueDate: 'asc' }, { createdAt: 'desc' }],
+          }),
+          getCompanyDebtSummaries(companyId),
+        ]);
+        return { debts: rows.map((debt) => serializeDebt(debt)), summary };
+      }
+    );
 
-    const debts = rows.map((d) => serializeDebt(d));
-    return NextResponse.json({ debts, summary });
+    return NextResponse.json(payload);
   } catch (error) {
     console.error('GET /api/debts', error);
     return NextResponse.json({ error: 'Gagal memuat utang/piutang' }, { status: 500 });

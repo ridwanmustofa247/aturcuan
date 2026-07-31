@@ -2,7 +2,10 @@ import { prisma } from '@/lib/prisma';
 import { computeAllocationInsights } from '@/lib/allocation-insights';
 import { startOfMonth, endOfMonth, format } from 'date-fns';
 import { createTransaction } from '@/lib/transactions/create';
-import { invalidateCompanyData } from '@/lib/cache/company-view-cache';
+import {
+  invalidateCompanyDependencies,
+  type CacheDependency,
+} from '@/lib/cache/company-view-cache';
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
 import { issueTwoFactorCode, verifyTwoFactorCode } from '@/lib/two-factor';
 import { requireCategoryWritable } from '@/lib/subscription/resource-lock';
@@ -760,6 +763,17 @@ function actionNameFor(action: FinanceAction) {
   return 'CREATE';
 }
 
+function cacheDependenciesFor(action: FinanceAction): CacheDependency[] {
+  const dependencies: CacheDependency[] = ['company-data'];
+  if (action.kind.includes('invoice')) dependencies.push('invoice-data');
+  if (action.kind.includes('payroll')) dependencies.push('payroll-data');
+  if (action.kind.includes('product')) dependencies.push('inventory-data');
+  if (action.kind === 'issue_invoice' || action.kind === 'cancel_invoice') {
+    dependencies.push('inventory-data');
+  }
+  return dependencies;
+}
+
 async function executeAndAudit(
   actor: WhatsAppActor,
   action: FinanceAction,
@@ -772,7 +786,10 @@ async function executeAndAudit(
         ? await executeOperationalAction(actor, action)
         : await executeCoreAction(actor, action);
     if (result.ok) {
-      await invalidateCompanyData(actor.companyId);
+      await invalidateCompanyDependencies(
+        actor.companyId,
+        cacheDependenciesFor(action)
+      );
     }
     await auditAction(
       actor,

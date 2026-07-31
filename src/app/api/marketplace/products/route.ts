@@ -5,6 +5,7 @@ import { prisma } from '@/lib/prisma';
 import { recalculateMarketplaceProductCosts } from '@/lib/marketplace/analytics/recalculate';
 import { parseMarketplacePlatform } from '@/lib/marketplace/providers';
 import { compactMarketplaceThumbnailUrl } from '@/lib/marketplace/thumbnail';
+import { invalidateCompanyDependencies } from '@/lib/cache/company-view-cache';
 
 export const maxDuration = 120;
 
@@ -117,5 +118,6 @@ export async function PATCH(request: Request) {
     companyId: authResult.auth.companyId,
     marketplaceProductId: marketplaceProduct.id,
   });
+  await invalidateCompanyDependencies(authResult.auth.companyId, ['marketplace-data']);
   return NextResponse.json({ ok: true, recalculated });
 }

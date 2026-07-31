@@ -1,4 +1,5 @@
 import 'server-only';
+import { invalidateCompanyDependencies } from '@/lib/cache/company-view-cache';
 import { randomUUID } from 'node:crypto';
 import { Prisma, type MarketplaceConnection } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
@@ -1044,6 +1045,7 @@ export async function syncMarketplaceConnection(input: {
       where: { id: connection.id, syncLockId: lockId },
       data: { syncLockedAt: null, syncLockId: null },
     });
+    await invalidateCompanyDependencies(input.companyId, ['marketplace-data']);
   }
 }
 

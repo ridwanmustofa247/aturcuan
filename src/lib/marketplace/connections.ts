@@ -7,6 +7,7 @@ import {
   encryptMarketplaceSecret,
 } from '@/lib/marketplace/crypto';
 import type { MarketplaceCredentials, OAuthTokenResult } from '@/lib/marketplace/types';
+import { invalidateCompanyDependencies } from '@/lib/cache/company-view-cache';
 
 export function serializeMarketplaceConnection(
   connection: Omit<MarketplaceConnection, 'credentialsEncrypted'>
@@ -48,7 +49,7 @@ export async function saveMarketplaceConnection(input: {
   }
 
   const encrypted = encryptMarketplaceSecret(input.token.credentials);
-  return prisma.marketplaceConnection.upsert({
+  const connection = await prisma.marketplaceConnection.upsert({
     where: {
       companyId_platform_externalShopId: {
         companyId: input.companyId,
@@ -81,6 +82,8 @@ export async function saveMarketplaceConnection(input: {
     },
     omit: { credentialsEncrypted: true },
   });
+  await invalidateCompanyDependencies(input.companyId, ['marketplace-data']);
+  return connection;
 }
 
 export function connectionCredentials(connection: Pick<MarketplaceConnection, 'credentialsEncrypted'>) {
@@ -93,5 +96,6 @@ export async function revokeMarketplaceConnection(companyId: string, id: string)
   const result = await prisma.marketplaceConnection.deleteMany({
     where: { id, companyId },
   });
+  await invalidateCompanyDependencies(companyId, ['marketplace-data']);
   return result.count === 1;
 }

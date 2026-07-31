@@ -8,12 +8,24 @@ export type CacheResource =
   | 'reports'
   | 'accounts'
   | 'budget'
-  | 'capabilities';
+  | 'capabilities'
+  | 'transactions'
+  | 'debts'
+  | 'invoices'
+  | 'payroll'
+  | 'inventory'
+  | 'inventory-movements'
+  | 'marketplace-overview'
+  | 'landing-page';
 
 export type CacheDependency =
   | 'company-data'
   | 'company-subscription'
-  | 'global-plan-config';
+  | 'global-plan-config'
+  | 'invoice-data'
+  | 'payroll-data'
+  | 'inventory-data'
+  | 'marketplace-data';
 
 export type CachedCompanyViewOptions = {
   companyId: string;
@@ -189,10 +201,11 @@ export function createCompanyViewCache(overrides: Partial<ViewCacheOptions> = {}
       try {
         const serialized = JSON.stringify(value);
         if (Buffer.byteLength(serialized, 'utf8') <= MAX_CACHE_BYTES) {
+          const resourceMaxTtl =
+            cacheOptions.resource === 'landing-page' ? 300 : 30;
           const maxTtl = Math.min(
             cacheOptions.ttlSeconds ?? options.ttlSeconds(),
-            options.ttlSeconds(),
-            30
+            resourceMaxTtl
           );
           const ttl = Math.max(5, Math.floor(maxTtl * (0.9 + options.random() * 0.1)));
           await store.set(key, serialized, ttl);
@@ -227,6 +240,15 @@ export function createCompanyViewCache(overrides: Partial<ViewCacheOptions> = {}
     getOrLoad,
     invalidateCompanyData: (companyId: string) =>
       invalidate(companyId, 'company-data'),
+    invalidateCompanyDependencies: (
+      companyId: string,
+      dependencies: CacheDependency[]
+    ) =>
+      Promise.all(
+        [...new Set(dependencies)].map((dependency) =>
+          invalidate(companyId, dependency)
+        )
+      ).then(() => undefined),
     invalidateCompanySubscription: (companyIds: string[]) =>
       Promise.all(
         [...new Set(companyIds)].map((companyId) =>
@@ -242,8 +264,9 @@ const companyViewCache = createCompanyViewCache();
 
 export const getCachedCompanyView = companyViewCache.getOrLoad;
 export const invalidateCompanyData = companyViewCache.invalidateCompanyData;
+export const invalidateCompanyDependencies =
+  companyViewCache.invalidateCompanyDependencies;
 export const invalidateCompanySubscription =
   companyViewCache.invalidateCompanySubscription;
 export const invalidateGlobalPlanConfig =
   companyViewCache.invalidateGlobalPlanConfig;
-

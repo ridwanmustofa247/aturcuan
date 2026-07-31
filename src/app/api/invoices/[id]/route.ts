@@ -8,6 +8,7 @@ import {
 } from '@/lib/invoice-api';
 import { assertOptimisticUpdate, serializeInvoice } from '@/lib/invoices';
 import { prisma } from '@/lib/prisma';
+import { invalidateCompanyDependencies } from '@/lib/cache/company-view-cache';
 
 type Context = { params: Promise<{ id: string }> };
 
@@ -82,6 +83,7 @@ export async function PUT(req: Request, { params }: Context) {
       return db.invoice.findUniqueOrThrow({ where: { id }, include: invoiceDetailInclude });
     });
 
+    await invalidateCompanyDependencies(companyId, ['invoice-data']);
     return NextResponse.json(serializeInvoice(invoice));
   } catch (error) {
     if (isConcurrencyError(error)) {
@@ -120,6 +122,7 @@ export async function DELETE(req: Request, { params }: Context) {
       assertOptimisticUpdate(deleted.count);
     });
 
+    await invalidateCompanyDependencies(companyId, ['invoice-data']);
     return NextResponse.json({ ok: true });
   } catch (error) {
     if (isConcurrencyError(error)) {

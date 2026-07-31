@@ -3,6 +3,7 @@ import { endOfMonth, startOfMonth } from 'date-fns';
 import { requireMarketplaceAccess } from '@/lib/marketplace/access';
 import { getMarketplaceOverview } from '@/lib/marketplace/analytics/query';
 import { parseMarketplacePlatform } from '@/lib/marketplace/providers';
+import { getCachedCompanyView } from '@/lib/cache/company-view-cache';
 
 function parseDate(value: string | null, fallback: Date) {
   if (!value) return fallback;
@@ -20,12 +21,29 @@ export async function GET(request: Request) {
   if (platformValue && !parsedPlatform) {
     return NextResponse.json({ error: 'Platform tidak valid' }, { status: 400 });
   }
-  const data = await getMarketplaceOverview({
-    companyId: authResult.auth.companyId,
-    from: parseDate(query.get('from'), startOfMonth(now)),
-    to: parseDate(query.get('to'), endOfMonth(now)),
-    platform: parsedPlatform ?? undefined,
-    connectionId: query.get('connectionId') || undefined,
-  });
+  const from = parseDate(query.get('from'), startOfMonth(now));
+  const to = parseDate(query.get('to'), endOfMonth(now));
+  const connectionId = query.get('connectionId') || undefined;
+  const data = await getCachedCompanyView(
+    {
+      companyId: authResult.auth.companyId,
+      resource: 'marketplace-overview',
+      params: {
+        from: from.toISOString(),
+        to: to.toISOString(),
+        platform: parsedPlatform ?? null,
+        connectionId: connectionId ?? null,
+      },
+      dependencies: ['marketplace-data'],
+    },
+    () =>
+      getMarketplaceOverview({
+        companyId: authResult.auth.companyId,
+        from,
+        to,
+        platform: parsedPlatform ?? undefined,
+        connectionId,
+      })
+  );
   return NextResponse.json(data);
 }

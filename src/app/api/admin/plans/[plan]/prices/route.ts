@@ -3,6 +3,7 @@ import { adminAuthErrorBody, requireAdminPermission } from '@/lib/admin';
 import { writeAdminAuditLog } from '@/lib/admin-audit';
 import { prisma } from '@/lib/prisma';
 import { ensureInitialPlanPrices, type PaidPlan } from '@/lib/plan-pricing';
+import { invalidatePlanConfigurationCaches } from '@/lib/plan-cache';
 
 const PAID_PLANS: PaidPlan[] = ['BASIC', 'PRO', 'BUSINESS'];
 const MAX_PRICE = 100_000_000;
@@ -89,6 +90,7 @@ export async function POST(
       return created;
     });
 
+    await invalidatePlanConfigurationCaches();
     return NextResponse.json(version, { status: 201 });
   } catch (error) {
     console.error('POST /api/admin/plans/[plan]/prices', error);

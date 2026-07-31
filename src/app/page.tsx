@@ -5,13 +5,14 @@ import {
   Check,
   CheckCircle2,
   LayoutDashboard,
-  PieChart,
   FileText,
-  Wallet,
   Users,
   Download,
+  MessageCircle,
+  ShoppingBag,
   ShieldCheck,
   Sparkles,
+  TrendingUp,
 } from 'lucide-react';
 import BrandLogo from '@/components/BrandLogo';
 import LandingFeaturePreview from '@/components/LandingFeaturePreview';
@@ -19,10 +20,7 @@ import LandingNav from '@/components/LandingNav';
 import LandingReveal from '@/components/LandingReveal';
 import LandingShowcase from '@/components/LandingShowcase';
 import SiteFooter from '@/components/SiteFooter';
-import { getActivePlanPrices } from '@/lib/plan-pricing';
-import { getPlanPresentations } from '@/lib/plan-presentation';
-
-export const dynamic = 'force-dynamic';
+import { getCachedLandingPlanData } from '@/lib/plan-cache';
 
 export const metadata: Metadata = {
   title: 'AturCuan - Aplikasi Keuangan untuk UMKM & Pribadi',
@@ -69,38 +67,38 @@ const STEPS = [
 const HIGHLIGHTS = [
   {
     icon: LayoutDashboard,
-    title: 'Dashboard analitik',
-    text: 'Lihat pemasukan, pengeluaran, selisih, dan tren bulanan tanpa buka spreadsheet.',
+    title: 'Dashboard & arus kas',
+    text: 'Pantau pemasukan, pengeluaran, margin, saldo rekening, dan tren bulanan dalam satu layar.',
     color: 'teal',
   },
   {
-    icon: PieChart,
-    title: 'Alokasi dana cerdas',
-    text: 'Persentase kantong otomatis terhitung; over-budget langsung terlihat.',
+    icon: FileText,
+    title: 'Invoice & inventori',
+    text: 'Buat invoice berlogo, catat pembayaran, dan kurangi stok otomatis ketika penjualan diterbitkan.',
     color: 'blue',
   },
   {
-    icon: Wallet,
-    title: 'Multi rekening',
-    text: 'Kas, bank, e-wallet — saldonya sinkron dan siap ditransfer.',
+    icon: ShoppingBag,
+    title: 'Laba marketplace',
+    text: 'Satukan Shopee dan TikTok Shop untuk melihat omzet, biaya platform, produk, dan laba bersih.',
     color: 'cyan',
   },
   {
-    icon: FileText,
-    title: 'Laporan otomatis',
-    text: 'Laba rugi & arus kas terbentuk sendiri dari transaksi Anda.',
+    icon: MessageCircle,
+    title: 'Asisten WhatsApp',
+    text: 'Catat transaksi dengan bahasa sehari-hari dan terima konfirmasi sebelum data disimpan.',
     color: 'teal',
   },
   {
     icon: Users,
-    title: 'Kolaborasi tim',
-    text: 'Undang admin atau staff dengan hak akses yang tepat.',
+    title: 'Operasional lengkap',
+    text: 'Kelola utang-piutang, jatuh tempo, absensi, perhitungan gaji, dan slip karyawan.',
     color: 'blue',
   },
   {
     icon: Download,
-    title: 'Export PDF & Excel',
-    text: 'Unduh laporan siap cetak untuk perbankan, pajak, atau audit internal.',
+    title: 'Laporan siap dibagikan',
+    text: 'Ringkasan laba rugi dan arus kas otomatis tersedia untuk diunduh sebagai PDF atau Excel.',
     color: 'cyan',
   },
 ];
@@ -133,10 +131,7 @@ function formatIDR(amount: number) {
 }
 
 export default async function LandingPage() {
-  const [activePrices, planPresentations] = await Promise.all([
-    getActivePlanPrices(),
-    getPlanPresentations(),
-  ]);
+  const { activePrices, planPresentations } = await getCachedLandingPlanData();
   const visiblePlans = planPresentations.filter((plan) => plan.isVisible);
   return (
     <div className="landing-page lp-root">
@@ -154,13 +149,12 @@ export default async function LandingPage() {
                 Keuangan modern untuk UMKM &amp; pribadi
               </p>
               <h1 id="lp-hero-title">
-                AturCuan
-                <span> — Aplikasi Keuangan untuk UMKM &amp; Pribadi</span>
+                <span className="lp-hero-title-main">Atur Uang</span>
+                {" "}
+                <span className="lp-hero-title-accent">Tanpa Ribet.</span>
               </h1>
               <p className="lp-hero-support">
-                AturCuan adalah aplikasi web pengelolaan keuangan untuk UMKM dan pribadi.
-                Catat setiap transaksi, lalu alokasikan dana untuk kebutuhan usaha, tabungan,
-                dan tujuan lainnya secara otomatis—tanpa ribet menghitung manual.
+               Catat pemasukan dan pengeluaran, atur alokasi dana otomatis, dan dapatkan saran transfer cerdas dalam satu aplikasi.
               </p>
               <div className="lp-hero-actions">
                 <Link href="/register" className="btn btn-primary btn-lg lp-btn-brand">
@@ -182,12 +176,6 @@ export default async function LandingPage() {
                   <CheckCircle2 size={16} aria-hidden /> Setup dalam hitungan menit
                 </li>
               </ul>
-              <p className="lp-google-disclosure">
-                <strong>Masuk dengan Google bersifat opsional.</strong> Jika dipilih, AturCuan
-                hanya menggunakan nama, alamat email, dan foto profil untuk autentikasi dan
-                pembuatan akun—bukan untuk mengakses data keuangan Google.{' '}
-                <Link href="/privacy">Pelajari penggunaan data</Link>.
-              </p>
             </div>
 
             <div className="lp-hero-visual lp-anim-hero-visual" aria-label="Preview dashboard AturCuan">
@@ -210,9 +198,16 @@ export default async function LandingPage() {
                 </div>
               </div>
               <div className="lp-float-card lp-float-card--balance lp-anim-float">
-                <span>Total saldo</span>
+                <div className="lp-balance-card-head">
+                  <span>Total saldo</span>
+                  <span className="lp-balance-card-icon" aria-hidden>
+                    <TrendingUp size={15} strokeWidth={2.4} />
+                  </span>
+                </div>
                 <strong>Rp 48,7 jt</strong>
-                <small>+12,4% bulan ini</small>
+                <small>
+                  <span aria-hidden>↑</span> 12,4% bulan ini
+                </small>
               </div>
               <div className="lp-float-card lp-float-card--secure lp-anim-float lp-anim-float--delay">
                 <ShieldCheck size={18} aria-hidden />
