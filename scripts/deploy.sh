@@ -45,8 +45,17 @@ if [ ! -f .env ]; then
   exit 1
 fi
 
+read_env_value() {
+  local key="$1"
+  local line
+  line="$(grep -m1 -E "^${key}=" .env || true)"
+  line="${line#*=}"
+  printf '%s' "$line" |
+    sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//"
+}
+
 # Ambil DATABASE_URL SEBELUM npm install (postinstall = prisma generate butuh ini)
-DATABASE_URL="$(grep -E '^DATABASE_URL=' .env | head -n1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//")"
+DATABASE_URL="$(read_env_value DATABASE_URL)"
 export DATABASE_URL
 
 if [ -z "${DATABASE_URL}" ]; then
@@ -56,11 +65,12 @@ if [ -z "${DATABASE_URL}" ]; then
   exit 1
 fi
 
-NEXTAUTH_URL_VALUE="$(grep -E '^NEXTAUTH_URL=' .env | head -n1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//")"
-NEXTAUTH_SECRET_VALUE="$(grep -E '^NEXTAUTH_SECRET=' .env | head -n1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//")"
-CRON_SECRET_VALUE="$(grep -E '^CRON_SECRET=' .env | head -n1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//")"
-CACHE_ENABLED_VALUE="$(grep -E '^CACHE_ENABLED=' .env | head -n1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//")"
-REDIS_URL_VALUE="$(grep -E '^REDIS_URL=' .env | head -n1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//")"
+NEXTAUTH_URL_VALUE="$(read_env_value NEXTAUTH_URL)"
+NEXTAUTH_SECRET_VALUE="$(read_env_value NEXTAUTH_SECRET)"
+CRON_SECRET_VALUE="$(read_env_value CRON_SECRET)"
+CACHE_ENABLED_VALUE="$(read_env_value CACHE_ENABLED)"
+REDIS_URL_VALUE="$(read_env_value REDIS_URL)"
+CACHE_ENABLED_VALUE="${CACHE_ENABLED_VALUE:-false}"
 
 if [[ "${NEXTAUTH_URL_VALUE}" != https://* ]]; then
   echo "ERROR: NEXTAUTH_URL production wajib berupa origin HTTPS."
@@ -75,7 +85,7 @@ if [ "${#CRON_SECRET_VALUE}" -lt 32 ] || echo "${CRON_SECRET_VALUE}" | grep -Eqi
   exit 1
 fi
 
-case "${CACHE_ENABLED_VALUE:-false}" in
+case "${CACHE_ENABLED_VALUE}" in
   true|false) ;;
   *)
     echo "ERROR: CACHE_ENABLED hanya boleh true atau false."
@@ -83,7 +93,7 @@ case "${CACHE_ENABLED_VALUE:-false}" in
     ;;
 esac
 
-if [ "${CACHE_ENABLED_VALUE:-false}" = "true" ]; then
+if [ "${CACHE_ENABLED_VALUE}" = "true" ]; then
   if [ -z "${REDIS_URL_VALUE}" ]; then
     echo "ERROR: REDIS_URL wajib diisi saat CACHE_ENABLED=true."
     exit 1
@@ -145,7 +155,7 @@ if ! npm ci --include=dev --workspaces=false; then
   npm ci --include=dev --workspaces=false
 fi
 
-if [ "${CACHE_ENABLED_VALUE:-false}" = "true" ]; then
+if [ "${CACHE_ENABLED_VALUE}" = "true" ]; then
   echo "-> memeriksa koneksi dan izin cache"
   npm run cache:check
 else
