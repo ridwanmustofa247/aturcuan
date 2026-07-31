@@ -1,6 +1,8 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useSession } from 'next-auth/react';
 import {
   Save,
   AlertTriangle,
@@ -17,6 +19,11 @@ import { formatCurrency, getCurrentPeriod } from '@/lib/utils';
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip as RechartsTooltip } from 'recharts';
 import SortableList from '@/components/SortableList';
 import { useGuardedFetch } from '@/components/TwoFactorSensitiveProvider';
+import {
+  fetchJson,
+  financeQueryKeys,
+  invalidateFinanceQueries,
+} from '@/lib/web-query';
 
 const UNALLOCATED_COLOR = '#64748b';
 
@@ -114,14 +121,17 @@ interface PocketInfo {
 
 export default function BudgetView() {
   const guardedFetch = useGuardedFetch();
+  const { data: session, status } = useSession();
+  const queryClient = useQueryClient();
+  const companyId = (session?.user as { companyId?: string } | undefined)?.companyId || '';
   const [period, setPeriod] = useState(getCurrentPeriod());
   const [categories, setCategories] = useState<AllocationCategory[]>([]);
   const [groups, setGroups] = useState<AllocationGroupRow[]>([]);
   const [accounts, setAccounts] = useState<AccountOption[]>([]);
   const [rules, setRules] = useState<Record<string, number>>({});
+  const [rulesDirty, setRulesDirty] = useState(false);
   const [pockets, setPockets] = useState<Record<string, PocketInfo>>({});
   const [totalIncome, setTotalIncome] = useState(0);
-  const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [isCatModalOpen, setIsCatModalOpen] = useState(false);
   const [isGroupModalOpen, setIsGroupModalOpen] = useState(false);
@@ -140,9 +150,61 @@ export default function BudgetView() {
   });
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
+  const budgetQuery = useQuery({
+    queryKey: financeQueryKeys.budget(companyId, period),
+    enabled: status === 'authenticated' && !!companyId,
+    queryFn: async () => {
+      const [categoryRows, budgetPayload, dashboard, groupRows] = await Promise.all([
+        fetchJson<AllocationCategory[]>('/api/allocation-categories'),
+        fetchJson<
+          | Array<{ allocationCategoryId: string; percentage: number }>
+          | {
+              budgets: Array<{ allocationCategoryId: string; percentage: number }>;
+              pockets?: PocketInfo[];
+              accounts?: AccountOption[];
+            }
+        >(`/api/budget?period=${period}`),
+        fetchJson<{ totalIncome?: number }>('/api/dashboard'),
+        fetchJson<AllocationGroupRow[]>('/api/allocation-groups'),
+      ]);
+      return { categoryRows, budgetPayload, dashboard, groupRows };
+    },
+    refetchInterval: rulesDirty ? false : 30_000,
+  });
+
   useEffect(() => {
-    fetchData();
-  }, [period]);
+    if (!budgetQuery.data) return;
+    const { categoryRows, budgetPayload, dashboard, groupRows } = budgetQuery.data;
+    const budgetList = Array.isArray(budgetPayload)
+      ? budgetPayload
+      : budgetPayload.budgets || [];
+    const pocketList = Array.isArray(budgetPayload)
+      ? []
+      : budgetPayload.pockets || [];
+    const accountList = Array.isArray(budgetPayload)
+      ? []
+      : budgetPayload.accounts || [];
+    const pocketMap: Record<string, PocketInfo> = {};
+    pocketList.forEach((p) => {
+      pocketMap[p.id] = p;
+    });
+    const nextRules: Record<string, number> = {};
+    categoryRows.forEach((category) => {
+      const budget = budgetList.find(
+        (row) => row.allocationCategoryId === category.id
+      );
+      nextRules[category.id] = budget?.percentage ?? 0;
+    });
+
+    // These states also back editable and sortable UI, so the query snapshot seeds them.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setCategories(categoryRows);
+    setAccounts(accountList);
+    setPockets(pocketMap);
+    if (!rulesDirty) setRules(nextRules);
+    setTotalIncome(dashboard.totalIncome || 0);
+    setGroups(groupRows);
+  }, [budgetQuery.data, rulesDirty]);
 
   useEffect(() => {
     if (!feedback) return;
@@ -154,71 +216,14 @@ export default function BudgetView() {
     setFeedback({ type, message });
   };
 
-  const fetchData = async () => {
-    setIsLoading(true);
-    try {
-      const [catRes, budgetRes, dashRes, groupRes] = await Promise.all([
-        fetch('/api/allocation-categories'),
-        fetch(`/api/budget?period=${period}`),
-        fetch('/api/dashboard'),
-        fetch('/api/allocation-groups'),
-      ]);
-
-      if (catRes.ok) {
-        const catData: AllocationCategory[] = await catRes.json();
-        setCategories(catData);
-
-        if (budgetRes.ok) {
-          const budgetPayload = await budgetRes.json();
-          const budgetList = Array.isArray(budgetPayload)
-            ? budgetPayload
-            : budgetPayload.budgets || [];
-          const pocketList: PocketInfo[] = Array.isArray(budgetPayload)
-            ? []
-            : budgetPayload.pockets || [];
-          const accountList: AccountOption[] = Array.isArray(budgetPayload)
-            ? []
-            : budgetPayload.accounts || [];
-
-          setAccounts(accountList);
-
-          const pocketMap: Record<string, PocketInfo> = {};
-          pocketList.forEach((p) => {
-            pocketMap[p.id] = p;
-          });
-          setPockets(pocketMap);
-
-          const nextRules: Record<string, number> = {};
-          catData.forEach((c) => {
-            const b = budgetList.find(
-              (row: { allocationCategoryId: string }) => row.allocationCategoryId === c.id
-            );
-            nextRules[c.id] = b?.percentage ?? 0;
-          });
-          setRules(nextRules);
-        }
-      }
-
-      if (dashRes.ok) {
-        const dashData = await dashRes.json();
-        setTotalIncome(dashData.totalIncome || 0);
-      }
-
-      if (groupRes.ok) {
-        setGroups(await groupRes.json());
-      }
-    } catch (error) {
-      console.error('Error fetching data:', error);
-    } finally {
-      setIsLoading(false);
-    }
-  };
+  const fetchData = () => invalidateFinanceQueries(queryClient);
 
   const updatePercentage = (categoryId: string, value: string) => {
     let num = parseFloat(value);
     if (isNaN(num)) num = 0;
     if (num < 0) num = 0;
     if (num > 100) num = 100;
+    setRulesDirty(true);
     setRules((prev) => ({ ...prev, [categoryId]: num }));
   };
 
@@ -244,7 +249,8 @@ export default function BudgetView() {
 
       if (res.ok) {
         showFeedback('success', 'Pengaturan kantong berhasil disimpan');
-        fetchData();
+        await fetchData();
+        setRulesDirty(false);
       } else {
         const data = await res.json().catch(() => null);
         showFeedback('error', data?.error || 'Gagal menyimpan pengaturan kantong');
@@ -326,6 +332,7 @@ export default function BudgetView() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ids: next.map((c) => c.id) }),
       });
+      await fetchData();
     } catch (error) {
       console.error('Error reordering kantong:', error);
       fetchData();
@@ -563,8 +570,19 @@ export default function BudgetView() {
     return rows;
   })();
 
-  if (isLoading) {
+  if (budgetQuery.isPending) {
     return <div style={{ padding: '40px', textAlign: 'center' }}>Memuat data...</div>;
+  }
+
+  if (budgetQuery.isError) {
+    return (
+      <div style={{ padding: '40px', textAlign: 'center' }}>
+        Gagal memuat data anggaran.{' '}
+        <button className="btn btn-secondary" onClick={() => budgetQuery.refetch()}>
+          Coba lagi
+        </button>
+      </div>
+    );
   }
 
   return (
@@ -574,7 +592,10 @@ export default function BudgetView() {
             type="month"
             className="form-input"
             value={period}
-            onChange={(e) => setPeriod(e.target.value)}
+            onChange={(e) => {
+              setRulesDirty(false);
+              setPeriod(e.target.value);
+            }}
           />
           <button
             className="btn btn-primary"

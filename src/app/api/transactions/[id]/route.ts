@@ -9,6 +9,7 @@ import { requireSensitiveAccessForUser } from '@/lib/two-factor';
 import { requireCompanyAccess } from '@/lib/api-auth';
 import { subscriptionError } from '@/lib/subscription/enforce';
 import { requireAccountWritable } from '@/lib/subscription/resource-lock';
+import { invalidateCompanyData } from '@/lib/cache/company-view-cache';
 
 export async function PUT(
   req: Request,
@@ -95,6 +96,7 @@ export async function PUT(
       return row;
     });
 
+    await invalidateCompanyData(companyId);
     return NextResponse.json(updated);
   } catch (error) {
     console.error('API Error:', error);
@@ -129,6 +131,7 @@ export async function DELETE(
       await db.transaction.delete({ where: { id } });
     });
 
+    await invalidateCompanyData(companyId);
     return NextResponse.json({ message: 'Transaksi berhasil dihapus' });
   } catch (error) {
     console.error('API Error:', error);

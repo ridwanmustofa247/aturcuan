@@ -1,6 +1,8 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useSession } from 'next-auth/react';
 import {
   Plus,
   Edit2,
@@ -23,6 +25,11 @@ import { formatCurrency, formatDate, getAccountTypeLabel } from '@/lib/utils';
 import CurrencyInput from '@/components/CurrencyInput';
 import SortableList from '@/components/SortableList';
 import { useGuardedFetch } from '@/components/TwoFactorSensitiveProvider';
+import {
+  fetchJson,
+  financeQueryKeys,
+  invalidateFinanceQueries,
+} from '@/lib/web-query';
 
 interface Account {
   id: string;
@@ -134,11 +141,13 @@ function AccountTypeIcon({ type }: { type: string }) {
 
 export default function AccountsView() {
   const guardedFetch = useGuardedFetch();
+  const { data: session, status } = useSession();
+  const queryClient = useQueryClient();
+  const companyId = (session?.user as { companyId?: string } | undefined)?.companyId || '';
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [groups, setGroups] = useState<AccountGroupRow[]>([]);
   const [transfers, setTransfers] = useState<Transfer[]>([]);
   const [insights, setInsights] = useState<AllocationInsights | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
   const [isAccModalOpen, setIsAccModalOpen] = useState(false);
   const [isGroupModalOpen, setIsGroupModalOpen] = useState(false);
   const [isTransferModalOpen, setIsTransferModalOpen] = useState(false);
@@ -193,33 +202,38 @@ export default function AccountsView() {
     }
   }
 
-  async function fetchData() {
-    setIsLoading(true);
-    try {
-      const [accRes, transferRes, groupRes] = await Promise.all([
-        fetch('/api/accounts?insights=1'),
-        fetch('/api/transfers'),
-        fetch('/api/account-groups'),
+  const accountsQuery = useQuery({
+    queryKey: financeQueryKeys.accounts(companyId, true),
+    enabled: status === 'authenticated' && !!companyId,
+    queryFn: async () => {
+      const [payload, transferRows, groupRows] = await Promise.all([
+        fetchJson<Account[] | { accounts: Account[]; insights?: AllocationInsights | null }>(
+          '/api/accounts?insights=1'
+        ),
+        fetchJson<Transfer[]>('/api/transfers'),
+        fetchJson<AccountGroupRow[]>('/api/account-groups'),
       ]);
-      if (accRes.ok) {
-        const payload = await accRes.json();
-        setAccounts(payload.accounts || payload);
-        setInsights(payload.insights || null);
-      }
-      if (transferRes.ok) setTransfers(await transferRes.json());
-      if (groupRes.ok) setGroups(await groupRes.json());
-    } catch (error) {
-      console.error('Error fetching data:', error);
-    } finally {
-      setIsLoading(false);
-    }
-  }
+      return {
+        accounts: Array.isArray(payload) ? payload : payload.accounts,
+        insights: Array.isArray(payload) ? null : payload.insights || null,
+        transfers: transferRows,
+        groups: groupRows,
+      };
+    },
+    refetchInterval: 30_000,
+  });
 
   useEffect(() => {
-    // Initial data synchronization with the accounts APIs.
+    if (!accountsQuery.data) return;
+    // Local state is retained for drag-and-drop previews and edit forms.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    fetchData();
-  }, []);
+    setAccounts(accountsQuery.data.accounts);
+    setInsights(accountsQuery.data.insights);
+    setTransfers(accountsQuery.data.transfers);
+    setGroups(accountsQuery.data.groups);
+  }, [accountsQuery.data]);
+
+  const fetchData = () => invalidateFinanceQueries(queryClient);
 
   const totalBalance = accounts.reduce((sum, a) => sum + a.balance, 0);
   const summaryByAccountId = new Map(
@@ -425,14 +439,26 @@ export default function AccountsView() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ids: next.map((a) => a.id) }),
       });
+      await fetchData();
     } catch (error) {
       console.error('Error reordering accounts:', error);
       fetchData();
     }
   };
 
-  if (isLoading) {
+  if (accountsQuery.isPending) {
     return <div style={{ padding: '40px', textAlign: 'center' }}>Memuat data...</div>;
+  }
+
+  if (accountsQuery.isError) {
+    return (
+      <div style={{ padding: '40px', textAlign: 'center' }}>
+        Gagal memuat data rekening.{' '}
+        <button className="btn btn-secondary" onClick={() => accountsQuery.refetch()}>
+          Coba lagi
+        </button>
+      </div>
+    );
   }
 
   const renderAccountCard = (acc: Account, nested = false) => {

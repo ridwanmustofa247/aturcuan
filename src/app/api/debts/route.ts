@@ -16,6 +16,7 @@ import {
   subscriptionError,
 } from '@/lib/subscription/enforce';
 import { requireCompanyAccess } from '@/lib/api-auth';
+import { invalidateCompanyData } from '@/lib/cache/company-view-cache';
 
 export async function GET(req: Request) {
   try {
@@ -174,6 +175,7 @@ export async function POST(req: Request) {
       });
     });
 
+    await invalidateCompanyData(companyId);
     return NextResponse.json(serializeDebt(debt), { status: 201 });
   } catch (error) {
     console.error('POST /api/debts', error);

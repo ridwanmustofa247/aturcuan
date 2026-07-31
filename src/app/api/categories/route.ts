@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
+import type { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { requireCategoryLimit, subscriptionError } from '@/lib/subscription/enforce';
 import { requireCompanyAccess } from '@/lib/api-auth';
+import { invalidateCompanyData } from '@/lib/cache/company-view-cache';
 
 export async function GET(req: Request) {
   try {
@@ -12,7 +14,7 @@ export async function GET(req: Request) {
     const { searchParams } = new URL(req.url);
     const type = searchParams.get('type');
 
-    let whereClause: any = { companyId };
+    const whereClause: Prisma.CategoryWhereInput = { companyId };
     if (type) {
       whereClause.type = type;
     }
@@ -60,6 +62,7 @@ export async function POST(req: Request) {
       }
     });
 
+    await invalidateCompanyData(companyId);
     return NextResponse.json(category, { status: 201 });
   } catch (error) {
     console.error('API Error:', error);

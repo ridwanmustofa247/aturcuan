@@ -3,6 +3,7 @@ import { SignJWT, importPKCS8 } from 'jose';
 import { prisma } from '@/lib/prisma';
 import { getOwnerEntitlementSubscription, syncOwnerEntitlementToOwnedWorkspaces } from '@/lib/subscription/service';
 import { resolveEffectivePlan } from '@/lib/subscription/trial';
+import { invalidateCompanySubscription } from '@/lib/cache/company-view-cache';
 import type { SubscriptionPlan } from '@/lib/subscription/types';
 import { verifyAppleTransactionJws } from '@/lib/billing/apple-verification';
 
@@ -293,6 +294,7 @@ export async function reconcileStoreEntitlements(ownerUserId: string, billingCom
     where: { companyId: billingCompanyId },
     data: { provider: bestStore.source.toLowerCase(), providerSubId: bestStore.externalId },
   });
+  await invalidateCompanySubscription([billingCompanyId]);
   return bestStore;
 }
 

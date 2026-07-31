@@ -11,6 +11,7 @@ import {
   serializePayrollRun,
 } from '@/lib/payroll-server';
 import { removeLedgerForTransaction } from '@/lib/allocation-pockets';
+import { invalidateCompanyData } from '@/lib/cache/company-view-cache';
 
 export async function GET(
   _req: Request,
@@ -204,10 +205,12 @@ export async function DELETE(
           data: { status: 'CANCELED', accountId: null, allocationCategoryId: null },
         });
       });
+      await invalidateCompanyData(companyId);
       return NextResponse.json({ ok: true, status: 'CANCELED' });
     }
 
     await prisma.payrollRun.delete({ where: { id } });
+    await invalidateCompanyData(companyId);
     return NextResponse.json({ ok: true });
   } catch (error) {
     console.error('DELETE /api/payroll/[id]', error);

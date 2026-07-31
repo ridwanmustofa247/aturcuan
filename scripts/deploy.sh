@@ -59,6 +59,8 @@ fi
 NEXTAUTH_URL_VALUE="$(grep -E '^NEXTAUTH_URL=' .env | head -n1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//")"
 NEXTAUTH_SECRET_VALUE="$(grep -E '^NEXTAUTH_SECRET=' .env | head -n1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//")"
 CRON_SECRET_VALUE="$(grep -E '^CRON_SECRET=' .env | head -n1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//")"
+CACHE_ENABLED_VALUE="$(grep -E '^CACHE_ENABLED=' .env | head -n1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//")"
+REDIS_URL_VALUE="$(grep -E '^REDIS_URL=' .env | head -n1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//' -e "s/^'//" -e "s/'$//")"
 
 if [[ "${NEXTAUTH_URL_VALUE}" != https://* ]]; then
   echo "ERROR: NEXTAUTH_URL production wajib berupa origin HTTPS."
@@ -71,6 +73,39 @@ fi
 if [ "${#CRON_SECRET_VALUE}" -lt 32 ] || echo "${CRON_SECRET_VALUE}" | grep -Eqi 'change|replace|example|ganti|dev-only|your-secret'; then
   echo "ERROR: CRON_SECRET wajib acak, minimal 32 karakter, dan bukan placeholder."
   exit 1
+fi
+
+case "${CACHE_ENABLED_VALUE:-false}" in
+  true|false) ;;
+  *)
+    echo "ERROR: CACHE_ENABLED hanya boleh true atau false."
+    exit 1
+    ;;
+esac
+
+if [ "${CACHE_ENABLED_VALUE:-false}" = "true" ]; then
+  if [ -z "${REDIS_URL_VALUE}" ]; then
+    echo "ERROR: REDIS_URL wajib diisi saat CACHE_ENABLED=true."
+    exit 1
+  fi
+  case "${REDIS_URL_VALUE}" in
+    redis://*|rediss://*) ;;
+    *)
+      echo "ERROR: REDIS_URL harus diawali redis:// atau rediss://"
+      exit 1
+      ;;
+  esac
+  if [[ "${REDIS_URL_VALUE}" != *"@"* ]]; then
+    echo "ERROR: REDIS_URL wajib memakai autentikasi ACL."
+    exit 1
+  fi
+  if [[ "${REDIS_URL_VALUE}" == redis://* ]] &&
+     [[ "${REDIS_URL_VALUE}" != *"@127.0.0.1:"* ]] &&
+     [[ "${REDIS_URL_VALUE}" != *"@localhost:"* ]] &&
+     [[ "${REDIS_URL_VALUE}" != *"@[::1]:"* ]]; then
+    echo "ERROR: koneksi Valkey non-loopback wajib memakai TLS (rediss://)."
+    exit 1
+  fi
 fi
 
 case "${DATABASE_URL}" in
@@ -108,6 +143,13 @@ if ! npm ci --include=dev --workspaces=false; then
 
   echo "-> mengulang install dependensi dari kondisi bersih"
   npm ci --include=dev --workspaces=false
+fi
+
+if [ "${CACHE_ENABLED_VALUE:-false}" = "true" ]; then
+  echo "-> memeriksa koneksi dan izin cache"
+  npm run cache:check
+else
+  echo "-> cache dinonaktifkan"
 fi
 
 echo "-> prisma db push"

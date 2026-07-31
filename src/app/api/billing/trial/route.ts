@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { getCompanySubscription } from '@/lib/subscription/service';
 import { buildTrialEndDate, canStartTrial } from '@/lib/subscription/trial';
 import { requireCompanyAccess } from '@/lib/api-auth';
+import { invalidateCompanySubscription } from '@/lib/cache/company-view-cache';
 
 export async function POST() {
   try {
@@ -27,6 +28,7 @@ export async function POST() {
       },
     });
 
+    await invalidateCompanySubscription([companyId]);
     return NextResponse.json({
       message: 'Trial Pro 30 hari berhasil diaktifkan',
       subscription: updated,

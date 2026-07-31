@@ -5,6 +5,7 @@ import { requireSensitiveAccessForUser } from '@/lib/two-factor';
 import { requireCompanyAccess } from '@/lib/api-auth';
 import { subscriptionError } from '@/lib/subscription/enforce';
 import { requireAllocationWritable } from '@/lib/subscription/resource-lock';
+import { invalidateCompanyData } from '@/lib/cache/company-view-cache';
 
 const accountSelect = { id: true, name: true, color: true, type: true };
 
@@ -72,6 +73,7 @@ export async function PUT(
       include: includeRelations,
     });
 
+    await invalidateCompanyData(companyId);
     return NextResponse.json(updated);
   } catch (error) {
     console.error('API Error:', error);
@@ -110,6 +112,7 @@ export async function DELETE(
     });
     await prisma.allocationCategory.delete({ where: { id } });
 
+    await invalidateCompanyData(companyId);
     return NextResponse.json({ message: 'Pos alokasi berhasil dihapus' });
   } catch (error) {
     console.error('API Error:', error);

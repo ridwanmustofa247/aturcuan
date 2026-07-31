@@ -6,6 +6,7 @@ import type { TransferRecommendation } from '@/lib/allocation-transfer-recommend
 import { prisma } from '@/lib/prisma';
 import { requireAccountsWritable } from '@/lib/subscription/resource-lock';
 import { formatCurrency } from '@/lib/utils';
+import { invalidateCompanyData } from '@/lib/cache/company-view-cache';
 
 export type CreateTransferInput = {
   companyId: string;
@@ -102,6 +103,7 @@ export async function createAccountTransfer(
       recommendation?.reason ||
       `Transfer ${fromAccount.name} → ${toAccount.name}`,
   });
+  await invalidateCompanyData(input.companyId);
   return { ok: true, value: transfer };
 }
 
@@ -157,5 +159,6 @@ export async function deleteAccountTransfer(
   }
 
   await prisma.accountTransfer.delete({ where: { id: existing.id } });
+  await invalidateCompanyData(companyId);
   return { ok: true, value: { id: existing.id } };
 }

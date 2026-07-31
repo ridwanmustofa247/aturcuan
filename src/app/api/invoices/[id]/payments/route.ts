@@ -15,6 +15,7 @@ import {
 } from '@/lib/invoices';
 import { prisma } from '@/lib/prisma';
 import { requireSensitiveAccessForUser } from '@/lib/two-factor';
+import { invalidateCompanyData } from '@/lib/cache/company-view-cache';
 
 type Context = { params: Promise<{ id: string }> };
 
@@ -234,6 +235,7 @@ export async function POST(req: Request, { params }: Context) {
       return { payment, invoice: await db.invoice.findUniqueOrThrow({ where: { id } }) };
     });
 
+    await invalidateCompanyData(companyId);
     return NextResponse.json(serializeInvoice(result), { status: 201 });
   } catch (error) {
     if (isConcurrencyError(error)) {
@@ -328,6 +330,7 @@ export async function DELETE(req: Request, { params }: Context) {
       return db.invoice.findUniqueOrThrow({ where: { id } });
     });
 
+    await invalidateCompanyData(companyId);
     return NextResponse.json({ ok: true, invoice: serializeInvoice(invoice) });
   } catch (error) {
     if (isConcurrencyError(error)) {

@@ -4,10 +4,9 @@ import {
   createContext,
   useCallback,
   useContext,
-  useEffect,
   useMemo,
-  useState,
 } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useSession } from 'next-auth/react';
 import { PLAN_LIMITS, normalizePlan } from '@/lib/subscription/plans';
 import type {
@@ -15,6 +14,7 @@ import type {
   SubscriptionFeature,
   SubscriptionPlan,
 } from '@/lib/subscription/types';
+import { fetchJson, financeQueryKeys } from '@/lib/web-query';
 
 type CapabilitiesResponse = {
   effectivePlan: SubscriptionPlan;
@@ -44,34 +44,23 @@ export default function SubscriptionCapabilitiesProvider({
     | undefined;
   const companyId = sessionUser?.companyId || null;
   const fallbackPlan = normalizePlan(sessionUser?.effectivePlan);
-  const [data, setData] = useState<CapabilitiesResponse | null>(null);
-  const [loading, setLoading] = useState(true);
+  const enabled = status === 'authenticated' && Boolean(companyId);
+  const query = useQuery({
+    queryKey: financeQueryKeys.capabilities(companyId || 'none'),
+    queryFn: () =>
+      fetchJson<CapabilitiesResponse>('/api/subscription/capabilities'),
+    enabled,
+  });
+  const { data: queryData, isPending, refetch } = query;
 
   const refresh = useCallback(async () => {
-    if (status !== 'authenticated' || !companyId) {
-      setData(null);
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    try {
-      const response = await fetch('/api/subscription/capabilities', {
-        cache: 'no-store',
-      });
-      if (!response.ok) return;
-      setData(await response.json());
-    } finally {
-      setLoading(false);
-    }
-  }, [companyId, status]);
+    if (!enabled) return;
+    await refetch();
+  }, [enabled, refetch]);
 
-  useEffect(() => {
-    const timer = window.setTimeout(() => void refresh(), 0);
-    return () => window.clearTimeout(timer);
-  }, [refresh]);
-
-  const effectivePlan = data?.effectivePlan || fallbackPlan;
-  const limits = data?.limits || PLAN_LIMITS[effectivePlan];
+  const effectivePlan = queryData?.effectivePlan || fallbackPlan;
+  const limits = queryData?.limits || PLAN_LIMITS[effectivePlan];
+  const loading = enabled ? isPending : false;
   const value = useMemo<SubscriptionCapabilitiesValue>(
     () => ({
       loading,

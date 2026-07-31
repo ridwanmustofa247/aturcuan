@@ -23,6 +23,7 @@
     "start": "next start",
     "lint": "eslint",
     "test": "vitest run",
+    "cache:check": "node scripts/check-cache.mjs",
     "postinstall": "prisma generate && node scripts/migrate-private-uploads.mjs",
     "db:push": "prisma db push",
     "db:seed:plans": "node scripts/seed-plan-prices.js",
@@ -37,6 +38,7 @@
     "@apple/app-store-server-library": "^3.1.0",
     "@prisma/adapter-pg": "^7.8.0",
     "@prisma/client": "^7.8.0",
+    "@tanstack/react-query": "^5.101.4",
     "bcryptjs": "^3.0.3",
     "date-fns": "^4.4.0",
     "dotenv": "^17.4.2",
@@ -52,6 +54,7 @@
     "react": "19.1.0",
     "react-dom": "19.1.0",
     "recharts": "^3.9.2",
+    "redis": "^6.1.0",
     "server-only": "^0.0.1",
     "sharp": "^0.34.5",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"

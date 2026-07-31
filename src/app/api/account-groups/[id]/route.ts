@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { setGroupMembership } from '@/lib/account-groups';
 import { requireSensitiveAccessForUser } from '@/lib/two-factor';
 import { requireCompanyAccess } from '@/lib/api-auth';
+import { invalidateCompanyData } from '@/lib/cache/company-view-cache';
 
 const accountSelect = {
   id: true,
@@ -59,6 +60,7 @@ export async function PUT(
       include: { accounts: { select: accountSelect, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] } },
     });
 
+    await invalidateCompanyData(companyId);
     return NextResponse.json({
       ...updated,
       accountIds: updated.accounts.map((a) => a.id),
@@ -98,6 +100,7 @@ export async function DELETE(
       await tx.accountGroup.delete({ where: { id } });
     });
 
+    await invalidateCompanyData(companyId);
     return NextResponse.json({ message: 'Grup berhasil dihapus' });
   } catch (error) {
     console.error('API Error:', error);

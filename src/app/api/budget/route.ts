@@ -5,6 +5,10 @@ import { ALLOCATION_KIND } from '@/lib/bootstrap-company';
 import { ensureLedgersBackfilled, getPocketBalances, backfillLedgers } from '@/lib/allocation-pockets';
 import { ensureAllocationTracking } from '@/lib/allocation-tracking';
 import { requireCompanyAccess } from '@/lib/api-auth';
+import {
+  getCachedCompanyView,
+  invalidateCompanyData,
+} from '@/lib/cache/company-view-cache';
 
 export async function GET(req: Request) {
   try {
@@ -19,48 +23,59 @@ export async function GET(req: Request) {
       return NextResponse.json({ error: 'Period parameter is required' }, { status: 400 });
     }
 
-    await ensureLedgersBackfilled(companyId);
+    const payload = await getCachedCompanyView(
+      {
+        companyId,
+        resource: 'budget',
+        params: { period },
+      },
+      async () => {
+        await ensureLedgersBackfilled(companyId);
 
-    const [budgets, accountBalances] = await Promise.all([
-      prisma.budgetAllocation.findMany({
-        where: { companyId, period },
-        include: {
-          allocationCategory: {
+        const [budgets, accountBalances] = await Promise.all([
+          prisma.budgetAllocation.findMany({
+            where: { companyId, period },
             include: {
-              account: { select: { id: true, name: true, color: true, type: true } },
+              allocationCategory: {
+                include: {
+                  account: { select: { id: true, name: true, color: true, type: true } },
+                },
+              },
             },
-          },
-        },
-      }),
-      computeAccountBalances(companyId),
-    ]);
+          }),
+          computeAccountBalances(companyId),
+        ]);
 
-    const balanceMap = new Map(accountBalances.map((a) => [a.id, a.balance]));
-    const pockets = await getPocketBalances(companyId, {
-      period,
-      accountBalances: balanceMap,
-    });
-    const pocketById = new Map(pockets.map((p) => [p.id, p]));
+        const balanceMap = new Map(accountBalances.map((a) => [a.id, a.balance]));
+        const pockets = await getPocketBalances(companyId, {
+          period,
+          accountBalances: balanceMap,
+        });
+        const pocketById = new Map(pockets.map((p) => [p.id, p]));
 
-    const enriched = budgets.map((b) => {
-      const pocket = pocketById.get(b.allocationCategoryId);
-      return {
-        ...b,
-        mode: 'PERCENT',
-        percentage: b.percentage || 0,
-        pocketBalance: pocket?.balance ?? 0,
-        monthIn: pocket?.monthIn ?? 0,
-        monthOut: pocket?.monthOut ?? 0,
-        accountBalance: pocket?.accountBalance ?? null,
-        difference: pocket?.difference ?? null,
-      };
-    });
+        const enriched = budgets.map((b) => {
+          const pocket = pocketById.get(b.allocationCategoryId);
+          return {
+            ...b,
+            mode: 'PERCENT',
+            percentage: b.percentage || 0,
+            pocketBalance: pocket?.balance ?? 0,
+            monthIn: pocket?.monthIn ?? 0,
+            monthOut: pocket?.monthOut ?? 0,
+            accountBalance: pocket?.accountBalance ?? null,
+            difference: pocket?.difference ?? null,
+          };
+        });
 
-    return NextResponse.json({
-      budgets: enriched,
-      pockets,
-      accounts: accountBalances,
-    });
+        return {
+          budgets: enriched,
+          pockets,
+          accounts: accountBalances,
+        };
+      }
+    );
+
+    return NextResponse.json(payload);
   } catch (error) {
     console.error('API Error:', error);
     return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
@@ -141,6 +156,7 @@ export async function POST(req: Request) {
 
     await backfillLedgers(companyId, true);
 
+    await invalidateCompanyData(companyId);
     return NextResponse.json(results, { status: 201 });
   } catch (error) {
     console.error('API Error:', error);

@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { setGroupMembership } from '@/lib/account-groups';
 import { computeAccountBalances } from '@/lib/accounts';
 import { requireCompanyAccess } from '@/lib/api-auth';
+import { invalidateCompanyData } from '@/lib/cache/company-view-cache';
 
 const accountSelect = {
   id: true,
@@ -101,6 +102,7 @@ export async function POST(req: Request) {
       include: { accounts: { select: accountSelect, orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }] } },
     });
 
+    await invalidateCompanyData(companyId);
     return NextResponse.json(
       {
         ...created,

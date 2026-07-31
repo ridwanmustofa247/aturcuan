@@ -2,6 +2,7 @@ import { prisma } from '@/lib/prisma';
 import { computeAllocationInsights } from '@/lib/allocation-insights';
 import { startOfMonth, endOfMonth, format } from 'date-fns';
 import { createTransaction } from '@/lib/transactions/create';
+import { invalidateCompanyData } from '@/lib/cache/company-view-cache';
 import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
 import { issueTwoFactorCode, verifyTwoFactorCode } from '@/lib/two-factor';
 import { requireCategoryWritable } from '@/lib/subscription/resource-lock';
@@ -770,6 +771,9 @@ async function executeAndAudit(
       : operationalFeature(action.kind as AiParseResult['intent'])
         ? await executeOperationalAction(actor, action)
         : await executeCoreAction(actor, action);
+    if (result.ok) {
+      await invalidateCompanyData(actor.companyId);
+    }
     await auditAction(
       actor,
       messageId,

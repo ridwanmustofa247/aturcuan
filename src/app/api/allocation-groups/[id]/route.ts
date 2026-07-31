@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { setAllocationGroupMembership } from '@/lib/allocation-groups';
 import { requireSensitiveAccessForUser } from '@/lib/two-factor';
 import { requireCompanyAccess } from '@/lib/api-auth';
+import { invalidateCompanyData } from '@/lib/cache/company-view-cache';
 
 const pocketSelect = {
   id: true,
@@ -63,6 +64,7 @@ export async function PUT(
       },
     });
 
+    await invalidateCompanyData(companyId);
     return NextResponse.json({
       ...updated,
       allocationCategoryIds: updated.allocationCategories.map((c) => c.id),
@@ -102,6 +104,7 @@ export async function DELETE(
       await tx.allocationGroup.delete({ where: { id } });
     });
 
+    await invalidateCompanyData(companyId);
     return NextResponse.json({ message: 'Grup kantong berhasil dihapus' });
   } catch (error) {
     console.error('API Error:', error);

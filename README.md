@@ -6,6 +6,8 @@ Aplikasi keuangan UMKM berbasis web: pencatatan kas, rekening, kantong alokasi, 
 
 - **Next.js 16** (App Router) + **React 19** + TypeScript
 - **Prisma 7** + **PostgreSQL** (Supabase / Neon via `DATABASE_URL`)
+- **Valkey** (opsional, cache agregat maksimal 30 detik)
+- **TanStack Query** (cache memori di browser)
 - **NextAuth v4** (Credentials + Google)
 - **Midtrans hosted checkout** (billing)
 - **Nodemailer** (SMTP email)
@@ -44,6 +46,8 @@ Pindah Neon → Supabase: lihat [docs/MIGRATE_SUPABASE.md](./docs/MIGRATE_SUPABA
 | `npm run dev` | Dev server |
 | `npm run build` / `start` | Production build & serve |
 | `npm run lint` | ESLint |
+| `npm run test` | Unit test |
+| `npm run cache:check` | Uji koneksi dan izin Valkey |
 | `npm run db:push` | Sync schema Prisma → PostgreSQL |
 | `npm run db:migrate:sqlite` | Copy data SQLite → PostgreSQL |
 | `npm run db:cutover:checklist` | Cetak checklist cutover Postgres |
@@ -62,6 +66,7 @@ Saat ada bug atau onboarding engineer baru, mulai dari sini:
 | [docs/MIGRATE_POSTGRES.md](./docs/MIGRATE_POSTGRES.md) | Cutover SQLite → Postgres |
 | [docs/MIGRATE_SUPABASE.md](./docs/MIGRATE_SUPABASE.md) | Cutover Neon → Supabase |
 | [docs/DEPLOY_VPS_NEON.md](./docs/DEPLOY_VPS_NEON.md) | Deploy VPS + Postgres (langkah pemula) |
+| [docs/CACHING.md](./docs/CACHING.md) | Arsitektur cache + pemasangan Valkey di VPS |
 
 ## Struktur singkat
 

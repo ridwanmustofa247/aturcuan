@@ -4,6 +4,7 @@ import { nextBillingPeriodEnd } from '@/lib/billing/common';
 import type { SubscriptionPlan, SubscriptionRecord } from './types';
 import { resolveEffectivePlan } from './trial';
 import { normalizePlan } from './plans';
+import { invalidateCompanySubscription } from '@/lib/cache/company-view-cache';
 
 const PLAN_RANK: Record<SubscriptionPlan, number> = {
   FREE: 0,
@@ -125,6 +126,7 @@ export async function syncOwnerEntitlementToOwnedWorkspaces(
       },
     });
   }
+  await invalidateCompanySubscription(owned.map(({ companyId }) => companyId));
 }
 
 export async function activatePaidSubscription(input: {
@@ -183,7 +185,9 @@ export async function activatePaidSubscription(input: {
     }
   }
 
-  return prisma.subscription.findUnique({ where: { companyId } });
+  const subscription = await prisma.subscription.findUnique({ where: { companyId } });
+  await invalidateCompanySubscription([companyId]);
+  return subscription;
 }
 
 export async function expireTrialsNow(): Promise<number> {
@@ -205,5 +209,6 @@ export async function expireTrialsNow(): Promise<number> {
     });
   }
 
+  await invalidateCompanySubscription(expired.map((sub) => sub.companyId));
   return expired.length;
 }

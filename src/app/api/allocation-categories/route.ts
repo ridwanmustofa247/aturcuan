@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma';
 import { ALLOCATION_KIND } from '@/lib/bootstrap-company';
 import { requireAllocationCategoryLimit, subscriptionError } from '@/lib/subscription/enforce';
 import { requireCompanyAccess } from '@/lib/api-auth';
+import { invalidateCompanyData } from '@/lib/cache/company-view-cache';
 
 const accountSelect = { id: true, name: true, color: true, type: true };
 
@@ -75,6 +76,7 @@ export async function POST(req: Request) {
       include: includeRelations,
     });
 
+    await invalidateCompanyData(companyId);
     return NextResponse.json(category, { status: 201 });
   } catch (error) {
     console.error('API Error:', error);

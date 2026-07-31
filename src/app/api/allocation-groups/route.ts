@@ -5,6 +5,7 @@ import { getPocketBalances } from '@/lib/allocation-pockets';
 import { computeAccountBalances } from '@/lib/accounts';
 import { ALLOCATION_KIND } from '@/lib/bootstrap-company';
 import { requireCompanyAccess } from '@/lib/api-auth';
+import { invalidateCompanyData } from '@/lib/cache/company-view-cache';
 
 const pocketSelect = {
   id: true,
@@ -116,6 +117,7 @@ export async function POST(req: Request) {
       },
     });
 
+    await invalidateCompanyData(companyId);
     return NextResponse.json(
       {
         ...created,

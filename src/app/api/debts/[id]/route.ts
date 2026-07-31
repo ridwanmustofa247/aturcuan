@@ -20,6 +20,7 @@ import {
 } from '@/lib/subscription/enforce';
 import { requireSensitiveAccessForUser } from '@/lib/two-factor';
 import { requireCompanyAccess } from '@/lib/api-auth';
+import { invalidateCompanyData } from '@/lib/cache/company-view-cache';
 
 export async function GET(
   _req: Request,
@@ -98,6 +99,7 @@ export async function PUT(
           include: debtDetailInclude,
         });
       });
+      await invalidateCompanyData(companyId);
       return NextResponse.json(serializeDebt(debt));
     }
 
@@ -124,6 +126,7 @@ export async function PUT(
         data: { title, description, contactId },
         include: debtListInclude,
       });
+      await invalidateCompanyData(companyId);
       return NextResponse.json(serializeDebt(debt));
     }
 
@@ -257,6 +260,7 @@ export async function PUT(
       });
     });
 
+    await invalidateCompanyData(companyId);
     return NextResponse.json(serializeDebt(debt));
   } catch (error) {
     console.error('PUT /api/debts/[id]', error);
@@ -309,6 +313,7 @@ export async function DELETE(
       await tx.debt.delete({ where: { id } });
     });
 
+    await invalidateCompanyData(companyId);
     return NextResponse.json({ ok: true });
   } catch (error) {
     console.error('DELETE /api/debts/[id]', error);

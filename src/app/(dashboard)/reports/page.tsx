@@ -1,12 +1,14 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useSession } from 'next-auth/react';
 import { FileText, FileSpreadsheet } from 'lucide-react';
 import { formatCurrency, formatPeriod, getCurrentPeriod } from '@/lib/utils';
 import { useSubscriptionCapabilities } from '@/components/SubscriptionCapabilitiesProvider';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, Legend } from 'recharts';
+import { fetchJson, financeQueryKeys } from '@/lib/web-query';
 
 interface ReportData {
   incomeByCategory: { name: string; amount: number }[];
@@ -19,35 +21,31 @@ interface ReportData {
 
 export default function ReportsPage() {
   const { data: session } = useSession();
-  const user = session?.user as { companyName?: string | null } | undefined;
+  const user = session?.user as
+    | { companyName?: string | null; companyId?: string | null }
+    | undefined;
   const { features } = useSubscriptionCapabilities();
   const canExport = features.export_reports;
   const companyName = user?.companyName;
 
   const [activeTab, setActiveTab] = useState<'income-statement' | 'cash-flow'>('income-statement');
   const [period, setPeriod] = useState(getCurrentPeriod());
-  const [data, setData] = useState<ReportData | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
   const [isExporting, setIsExporting] = useState<'pdf' | 'excel' | null>(null);
-
-  useEffect(() => {
-    fetchData();
-  }, [period, activeTab]);
-
-  const fetchData = async () => {
-    setIsLoading(true);
-    try {
-      const res = await fetch(`/api/reports?period=${period}&type=${activeTab}`);
-      if (res.ok) {
-        const json = await res.json();
-        setData(json);
-      }
-    } catch (error) {
-      console.error('Error fetching report data:', error);
-    } finally {
-      setIsLoading(false);
-    }
-  };
+  const companyId = user?.companyId || null;
+  const reportQuery = useQuery({
+    queryKey: financeQueryKeys.reports(
+      companyId || 'none',
+      period,
+      activeTab
+    ),
+    enabled: Boolean(companyId),
+    queryFn: () =>
+      fetchJson<ReportData>(
+        `/api/reports?period=${period}&type=${activeTab}`
+      ),
+  });
+  const data = reportQuery.data || null;
+  const isLoading = reportQuery.isPending;
 
   const handleExportPDF = async () => {
     if (!canExport) {
@@ -146,7 +144,18 @@ export default function ReportsPage() {
         />
       </div>
 
-      {isLoading || !data ? (
+      {reportQuery.isError ? (
+        <div className="alert alert-danger">
+          {reportQuery.error.message || 'Gagal memuat laporan.'}
+          <button
+            className="btn btn-secondary btn-sm"
+            style={{ marginLeft: '12px' }}
+            onClick={() => reportQuery.refetch()}
+          >
+            Coba lagi
+          </button>
+        </div>
+      ) : isLoading || !data ? (
         <div className="glass-card-static" style={{ padding: '60px', textAlign: 'center' }}>
           Memuat laporan...
         </div>

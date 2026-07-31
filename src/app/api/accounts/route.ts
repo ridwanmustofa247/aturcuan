@@ -5,6 +5,10 @@ import { computeAllocationInsights } from '@/lib/allocation-insights';
 import { requireAccountLimit, subscriptionError } from '@/lib/subscription/enforce';
 import { withAccountLockFlags } from '@/lib/subscription/resource-lock';
 import { requireCompanyAccess } from '@/lib/api-auth';
+import {
+  getCachedCompanyView,
+  invalidateCompanyData,
+} from '@/lib/cache/company-view-cache';
 
 export async function GET(req: Request) {
   try {
@@ -12,15 +16,34 @@ export async function GET(req: Request) {
     if (!authResult.ok) return authResult.response;
     const { companyId } = authResult.auth;
 
-    const accounts = await withAccountLockFlags(companyId, await computeAccountBalances(companyId));
-
     const url = new URL(req.url);
-    if (url.searchParams.get('insights') === '1') {
-      const insights = await computeAllocationInsights(companyId);
-      return NextResponse.json({ accounts, insights });
-    }
+    const withInsights = url.searchParams.get('insights') === '1';
+    const payload = await getCachedCompanyView(
+      {
+        companyId,
+        resource: 'accounts',
+        params: { insights: withInsights },
+        dependencies: [
+          'company-data',
+          'company-subscription',
+          'global-plan-config',
+        ],
+      },
+      async () => {
+        const accounts = await withAccountLockFlags(
+          companyId,
+          await computeAccountBalances(companyId)
+        );
 
-    return NextResponse.json(accounts);
+        if (withInsights) {
+          const insights = await computeAllocationInsights(companyId);
+          return { accounts, insights };
+        }
+        return accounts;
+      }
+    );
+
+    return NextResponse.json(payload);
   } catch (error) {
     console.error('API Error:', error);
     return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
@@ -56,6 +79,7 @@ export async function POST(req: Request) {
       },
     });
 
+    await invalidateCompanyData(companyId);
     return NextResponse.json(account, { status: 201 });
   } catch (error) {
     console.error('API Error:', error);

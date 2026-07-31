@@ -1,6 +1,8 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { useSession } from 'next-auth/react';
 import Link from 'next/link';
 import {
   TrendingUp,
@@ -38,6 +40,7 @@ import DashboardPeriodFilter, {
 import type { DashboardPeriodInput } from '@/lib/dashboard-period';
 import ProductTour from '@/components/ProductTour';
 import { useSubscriptionCapabilities } from '@/components/SubscriptionCapabilitiesProvider';
+import { fetchJson, financeQueryKeys } from '@/lib/web-query';
 
 interface DashboardData {
   company: {
@@ -139,9 +142,9 @@ function DashboardChartTooltip({
 
 export default function DashboardPage() {
   const { loading: capabilitiesLoading, features } = useSubscriptionCapabilities();
-  const [data, setData] = useState<DashboardData | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState('');
+  const { data: session } = useSession();
+  const companyId =
+    (session?.user as { companyId?: string | null } | undefined)?.companyId || null;
   const [period, setPeriod] = useState<DashboardPeriodInput | null>(null);
 
   useEffect(() => {
@@ -168,68 +171,47 @@ export default function DashboardPage() {
     }
   }, [capabilitiesLoading, features.custom_dashboard_period, period?.preset]);
 
-  const fetchDashboard = useCallback(async () => {
-    if (!period) return;
-    try {
-      setError('');
-      const query = buildDashboardPeriodQuery(period);
-      const res = await fetch(`/api/dashboard?${query}`);
-      if (res.ok) {
-        const json = await res.json();
-        setData({
-          ...json,
-          omzetAllocations: json.omzetAllocations || [],
-          accountBalances: json.accountBalances || [],
-          expenseByCategory: json.expenseByCategory || [],
-          recentTransactions: json.recentTransactions || [],
-          monthlyTrend: json.monthlyTrend || [],
-          totalAllocated: json.totalAllocated || 0,
-          unallocated: json.unallocated || 0,
-          totalBalance: json.totalBalance || 0,
-          totalsMismatch: json.totalsMismatch || false,
-          allocationBalanceMismatch: json.allocationBalanceMismatch || false,
-          transferRecommendationCount: json.transferRecommendationCount || 0,
-          showAllocationTransferAlert: json.showAllocationTransferAlert || false,
-        });
-      } else if (res.status === 401) {
-        setError('Sesi login berakhir. Silakan masuk kembali.');
-      } else {
-        const body = await res.json().catch(() => null);
-        setError(body?.error || 'Gagal memuat dashboard. Silakan coba lagi.');
-      }
-    } catch (err) {
-      console.error('Failed to fetch dashboard data', err);
-      setError('Gagal memuat dashboard. Silakan coba lagi.');
-    } finally {
-      setIsLoading(false);
-    }
-  }, [period]);
-
-  useEffect(() => {
-    if (!period) return;
-    // Fetching is the external synchronization performed by this effect.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    fetchDashboard();
-
-    const onRefresh = () => fetchDashboard();
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible') onRefresh();
-    };
-    window.addEventListener('focus', onRefresh);
-    document.addEventListener('visibilitychange', onVisibility);
-
-    return () => {
-      window.removeEventListener('focus', onRefresh);
-      document.removeEventListener('visibilitychange', onVisibility);
-    };
-  }, [fetchDashboard, period]);
+  const dashboardQueryString = period ? buildDashboardPeriodQuery(period) : '';
+  const dashboardQuery = useQuery({
+    queryKey: financeQueryKeys.dashboard(companyId || 'none', dashboardQueryString),
+    enabled: Boolean(period && companyId),
+    refetchInterval: 30_000,
+    queryFn: async () => {
+      const json = await fetchJson<DashboardData>(
+        `/api/dashboard?${dashboardQueryString}`
+      );
+      return {
+        ...json,
+        omzetAllocations: json.omzetAllocations || [],
+        accountBalances: json.accountBalances || [],
+        expenseByCategory: json.expenseByCategory || [],
+        recentTransactions: json.recentTransactions || [],
+        monthlyTrend: json.monthlyTrend || [],
+        totalAllocated: json.totalAllocated || 0,
+        unallocated: json.unallocated || 0,
+        totalBalance: json.totalBalance || 0,
+        totalsMismatch: json.totalsMismatch || false,
+        allocationBalanceMismatch: json.allocationBalanceMismatch || false,
+        transferRecommendationCount: json.transferRecommendationCount || 0,
+        showAllocationTransferAlert: json.showAllocationTransferAlert || false,
+      };
+    },
+  });
+  const data = dashboardQuery.data || null;
+  const queryError = dashboardQuery.error as (Error & { status?: number }) | null;
+  const error =
+    queryError?.status === 401
+      ? 'Sesi login berakhir. Silakan masuk kembali.'
+      : queryError?.message || '';
+  const fetchDashboard = () => {
+    void dashboardQuery.refetch();
+  };
 
   const handlePeriodChange = (next: DashboardPeriodInput) => {
-    setIsLoading(true);
     setPeriod(next);
   };
 
-  if (!period || isLoading) {
+  if (!period || dashboardQuery.isPending) {
     return (
       <div className="dashboard-page dashboard-page-loading">
         <div className="page-header dashboard-page-header">

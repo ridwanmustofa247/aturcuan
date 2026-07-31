@@ -4,6 +4,7 @@ import { requireFeature, subscriptionError } from '@/lib/subscription/enforce';
 import { requireCompanyAccess } from '@/lib/api-auth';
 import { validateImageUpload } from '@/lib/image-upload';
 import { removeUploadByUrl, saveUpload } from '@/lib/uploads';
+import { invalidateCompanyData } from '@/lib/cache/company-view-cache';
 
 export async function GET() {
   try {
@@ -112,6 +113,7 @@ export async function PUT(req: Request) {
       },
     });
 
+    await invalidateCompanyData(companyId);
     return NextResponse.json(company);
   } catch (error) {
     console.error('API Error:', error);

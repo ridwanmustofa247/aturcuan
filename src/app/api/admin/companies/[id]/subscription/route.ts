@@ -8,6 +8,7 @@ import {
   entitlementSeedFromSubscription,
   syncOwnerEntitlementToOwnedWorkspaces,
 } from '@/lib/subscription/service';
+import { invalidateCompanySubscription } from '@/lib/cache/company-view-cache';
 import { writeAdminAuditLog } from '@/lib/admin-audit';
 
 const VALID_PLANS = ['FREE', 'BASIC', 'PRO', 'BUSINESS'] as const;
@@ -212,6 +213,7 @@ export async function PUT(
     }
 
     const refreshed = await prisma.subscription.findUnique({ where: { companyId } });
+    await invalidateCompanySubscription([companyId]);
     return NextResponse.json(refreshed);
   } catch (error) {
     console.error('PUT /api/admin/companies/[id]/subscription', error);

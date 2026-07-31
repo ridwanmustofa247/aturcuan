@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireCompanyAccess } from '@/lib/api-auth';
+import { invalidateCompanyData } from '@/lib/cache/company-view-cache';
 
 export async function PUT(req: Request) {
   try {
@@ -31,6 +32,7 @@ export async function PUT(req: Request) {
       )
     );
 
+    await invalidateCompanyData(companyId);
     return NextResponse.json({ ok: true });
   } catch (error) {
     console.error('API Error:', error);

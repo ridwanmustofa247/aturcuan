@@ -14,6 +14,7 @@ import {
   resolvePayrollPocket,
   serializePayrollRun,
 } from '@/lib/payroll-server';
+import { invalidateCompanyData } from '@/lib/cache/company-view-cache';
 
 export async function POST(
   req: Request,
@@ -134,6 +135,7 @@ export async function POST(
       });
     });
 
+    await invalidateCompanyData(companyId);
     return NextResponse.json(serializePayrollRun(updated));
   } catch (error) {
     console.error('POST /api/payroll/[id]/pay', error);

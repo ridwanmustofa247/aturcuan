@@ -3,6 +3,7 @@ import { getCompanyDashboardData } from '@/lib/dashboard-data';
 import { parseDashboardPeriodFromSearchParams } from '@/lib/dashboard-period';
 import { requireFeature, subscriptionError } from '@/lib/subscription/enforce';
 import { requireCompanyAccess } from '@/lib/api-auth';
+import { getCachedCompanyView } from '@/lib/cache/company-view-cache';
 
 export async function GET(request: NextRequest) {
   try {
@@ -17,7 +18,19 @@ export async function GET(request: NextRequest) {
       if (customViolation) return subscriptionError(customViolation);
     }
 
-    const data = await getCompanyDashboardData(companyId, periodInput);
+    const data = await getCachedCompanyView(
+      {
+        companyId,
+        resource: 'dashboard',
+        params: periodInput,
+        dependencies: [
+          'company-data',
+          'company-subscription',
+          'global-plan-config',
+        ],
+      },
+      () => getCompanyDashboardData(companyId, periodInput)
+    );
 
     return NextResponse.json(data);
   } catch (error) {

@@ -8,6 +8,7 @@ import {
   type SubscriptionViolation,
 } from '@/lib/subscription/enforce';
 import { requireAccountWritable } from '@/lib/subscription/resource-lock';
+import { invalidateCompanyData } from '@/lib/cache/company-view-cache';
 
 export type CreateTransactionInput = {
   companyId: string;
@@ -147,6 +148,7 @@ export async function createTransaction(
       allocationCategoryId,
       requireExpensePocket,
     });
+    await invalidateCompanyData(companyId);
     return { ok: true, transaction };
   } catch (error) {
     if (error instanceof Error && error.message.includes('kantong')) {
