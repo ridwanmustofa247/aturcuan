@@ -6,11 +6,38 @@ set -euo pipefail
 APP_DIR="${APP_DIR:-/var/www/aturcuan}"
 BRANCH="${DEPLOY_BRANCH:-main}"
 APP_NAME="${PM2_APP_NAME:-aturcuan}"
+# Daftar proses PM2 lain yang memakai dependency dari folder app yang sama.
+# Pisahkan dengan spasi jika ada lebih dari satu.
+RELATED_APP_NAMES="${PM2_RELATED_APPS:-aturcuan-webhook}"
 PORT="${APP_PORT:-3001}"
 LOG_FILE="${DEPLOY_LOG:-/var/log/aturcuan-deploy.log}"
 NEXT_BIN="./node_modules/next/dist/bin/next"
 
 export GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -o BatchMode=yes -o ConnectTimeout=20}"
+
+STOPPED_RELATED_APPS=()
+
+stop_related_pm2_apps() {
+  local related_app related_pid
+  for related_app in $RELATED_APP_NAMES; do
+    [ "$related_app" = "$APP_NAME" ] && continue
+    related_pid="$(pm2 pid "$related_app" 2>/dev/null || true)"
+    if [[ "$related_pid" =~ ^[1-9][0-9]*$ ]]; then
+      echo "-> pm2 stop proses terkait: $related_app"
+      pm2 stop "$related_app"
+      STOPPED_RELATED_APPS+=("$related_app")
+    fi
+  done
+}
+
+restart_related_pm2_apps() {
+  local related_app
+  for related_app in "${STOPPED_RELATED_APPS[@]}"; do
+    echo "-> pm2 restart proses terkait: $related_app"
+    pm2 restart "$related_app" --update-env
+  done
+  STOPPED_RELATED_APPS=()
+}
 
 mkdir -p "$(dirname "$LOG_FILE")"
 exec > >(tee -a "$LOG_FILE") 2>&1
@@ -145,10 +172,28 @@ echo "-> install dependensi web dari lockfile"
 if ! npm ci --include=dev --workspaces=false; then
   echo "WARNING: install pertama gagal; menghentikan aplikasi dan membersihkan dependensi lama"
   pm2 stop "$APP_NAME" 2>/dev/null || true
+  stop_related_pm2_apps
 
-  NODE_MODULES_DIR="$APP_DIR/node_modules"
-  if [ "$NODE_MODULES_DIR" != "/node_modules" ] && [ -d "$NODE_MODULES_DIR" ]; then
-    rm -rf -- "$NODE_MODULES_DIR"
+  APP_DIR_RESOLVED="$(pwd -P)"
+  NODE_MODULES_DIR="$APP_DIR_RESOLVED/node_modules"
+  if [ "$APP_DIR_RESOLVED" = "/" ] ||
+     [ "$(basename "$NODE_MODULES_DIR")" != "node_modules" ] ||
+     [ "$(dirname "$NODE_MODULES_DIR")" != "$APP_DIR_RESOLVED" ]; then
+    echo "ERROR: target pembersihan node_modules tidak aman: $NODE_MODULES_DIR"
+    exit 1
+  fi
+
+  for cleanup_attempt in 1 2 3; do
+    rm -rf -- "$NODE_MODULES_DIR" 2>/dev/null || true
+    [ ! -e "$NODE_MODULES_DIR" ] && break
+    echo "WARNING: node_modules masih dipakai; mencoba lagi ($cleanup_attempt/3)"
+    sleep 2
+  done
+  if [ -e "$NODE_MODULES_DIR" ]; then
+    echo "ERROR: node_modules tidak dapat dibersihkan."
+    echo "       Pastikan tidak ada proses Node/PM2 lain yang memakai $APP_DIR_RESOLVED"
+    pm2 list || true
+    exit 1
   fi
 
   echo "-> mengulang install dependensi dari kondisi bersih"
@@ -183,6 +228,7 @@ npm prune --omit=dev --workspaces=false
 echo "-> pm2 restart $APP_NAME pada port $PORT"
 pm2 delete "$APP_NAME" 2>/dev/null || true
 pm2 start "$NEXT_BIN" --name "$APP_NAME" -- start -p "$PORT"
+restart_related_pm2_apps
 pm2 save
 
 sleep 2
