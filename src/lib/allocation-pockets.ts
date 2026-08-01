@@ -2,6 +2,7 @@ import { endOfMonth, format, startOfMonth } from 'date-fns';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { ALLOCATION_KIND } from '@/lib/bootstrap-company';
+import { findEffectiveAllocationPeriod } from '@/lib/allocation-rules';
 import {
   ensureAllocationTracking,
   ensureIncomeAllocationPlan,
@@ -69,8 +70,11 @@ export function displayWeightWithinAccount(
 }
 
 async function getBudgetRules(db: DbClient, companyId: string, period: string) {
+  const effectivePeriod = await findEffectiveAllocationPeriod(db, companyId, period);
+  if (!effectivePeriod) return [];
+
   const rules = await db.budgetAllocation.findMany({
-    where: { companyId, period },
+    where: { companyId, period: effectivePeriod },
     include: {
       allocationCategory: {
         select: { id: true, name: true, sortOrder: true, kind: true },
@@ -297,6 +301,7 @@ export async function getPocketBalances(
   }
 ): Promise<PocketBalance[]> {
   const period = options?.period || format(new Date(), 'yyyy-MM');
+  const effectivePeriod = await findEffectiveAllocationPeriod(prisma, companyId, period);
   const flowStart =
     options?.flowRange?.start ??
     startOfMonth(options?.period ? new Date(`${period}-01T12:00:00`) : new Date());
@@ -314,7 +319,7 @@ export async function getPocketBalances(
     include: {
       account: { select: { id: true, name: true, color: true } },
       allocationGroup: { select: { id: true, name: true, color: true, sortOrder: true } },
-      budgets: { where: { period } },
+      budgets: { where: { period: effectivePeriod ?? period } },
     },
     orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
   });
@@ -483,6 +488,9 @@ export async function ensureLedgersBackfilled(companyId: string) {
   if (txCount > 0 && ledgerCount === 0) {
     await backfillLedgers(companyId, true);
   } else {
+    // A new month inherits the latest allocation percentages. Repair income
+    // snapshots that were created before those inherited rules were resolved.
+    await repairMissingIncomeAllocationPlans(companyId);
     // Repair expenses that never wrote a pocket ledger (no kategori link / old logic)
     await repairMissingExpenseLedgers(companyId);
   }
@@ -491,6 +499,47 @@ export async function ensureLedgersBackfilled(companyId: string) {
   await stripDebtAllocationLedgers(companyId);
 
   return { skipped: true, ledgerCount, txCount };
+}
+
+/** Sync tracked split-income plans that were created without allocation targets. */
+export async function repairMissingIncomeAllocationPlans(companyId: string) {
+  const plans = await prisma.incomeAllocationPlan.findMany({
+    where: {
+      companyId,
+      tracked: true,
+      mode: 'SPLIT',
+      targets: { none: {} },
+    },
+    select: {
+      transaction: {
+        select: {
+          id: true,
+          date: true,
+          amount: true,
+          type: true,
+          categoryId: true,
+          companyId: true,
+          description: true,
+          accountId: true,
+          allocationCategoryId: true,
+        },
+      },
+    },
+  });
+  if (plans.length === 0) return { repaired: 0 };
+
+  let repaired = 0;
+  await prisma.$transaction(async (db) => {
+    for (const { transaction } of plans) {
+      await syncLedgerForTransaction(db, transaction);
+      const targetCount = await db.incomeAllocationTarget.count({
+        where: { plan: { transactionId: transaction.id } },
+      });
+      if (targetCount > 0) repaired += 1;
+    }
+  });
+
+  return { repaired };
 }
 
 /** Hapus ledger kantong yang tersambung ke transaksi utang/piutang. */

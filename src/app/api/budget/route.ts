@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { computeAccountBalances } from '@/lib/accounts';
+import { findEffectiveAllocationPeriod } from '@/lib/allocation-rules';
 import { ALLOCATION_KIND } from '@/lib/bootstrap-company';
 import { ensureLedgersBackfilled, getPocketBalances, backfillLedgers } from '@/lib/allocation-pockets';
 import { ensureAllocationTracking } from '@/lib/allocation-tracking';
@@ -32,9 +33,18 @@ export async function GET(req: Request) {
       async () => {
         await ensureLedgersBackfilled(companyId);
 
+        const effectivePeriod = await findEffectiveAllocationPeriod(
+          prisma,
+          companyId,
+          period
+        );
+
         const [budgets, accountBalances] = await Promise.all([
           prisma.budgetAllocation.findMany({
-            where: { companyId, period },
+            where: {
+              companyId,
+              ...(effectivePeriod ? { period: effectivePeriod } : { period }),
+            },
             include: {
               allocationCategory: {
                 include: {
@@ -71,6 +81,9 @@ export async function GET(req: Request) {
           budgets: enriched,
           pockets,
           accounts: accountBalances,
+          effectivePeriod,
+          inheritedFromPeriod:
+            effectivePeriod && effectivePeriod !== period ? effectivePeriod : null,
         };
       }
     );

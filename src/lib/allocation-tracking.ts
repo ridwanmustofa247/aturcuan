@@ -3,6 +3,7 @@ import 'server-only';
 import { endOfMonth, format, startOfMonth } from 'date-fns';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { ALLOCATION_KIND } from '@/lib/bootstrap-company';
+import { findEffectiveAllocationPeriod } from '@/lib/allocation-rules';
 import { prisma } from '@/lib/prisma';
 import { whereOperatingTransaction } from '@/lib/transactions/filters';
 
@@ -116,7 +117,14 @@ async function targetSnapshotsFromRules(db: DbClient, tx: AllocationIncomeTx) {
     ];
   }
 
-  const period = format(tx.date, 'yyyy-MM');
+  const requestedPeriod = format(tx.date, 'yyyy-MM');
+  const period = await findEffectiveAllocationPeriod(
+    db,
+    tx.companyId,
+    requestedPeriod
+  );
+  if (!period) return [];
+
   const rules = await db.budgetAllocation.findMany({
     where: { companyId: tx.companyId, period, percentage: { gt: 0 } },
     include: {
@@ -170,6 +178,11 @@ export async function ensureIncomeAllocationPlan(
   const source = await sourceAccountSnapshot(db, tx.companyId, tx.accountId);
 
   if (existing) {
+    const missingSnapshots =
+      existing.mode === 'SPLIT' && existing.targets.length === 0
+        ? await targetSnapshotsFromRules(db, tx)
+        : [];
+
     await db.incomeAllocationPlan.update({
       where: { id: existing.id },
       data: {
@@ -177,6 +190,9 @@ export async function ensureIncomeAllocationPlan(
         incomeAmount: tx.amount,
         sourceAccountId: tx.accountId ?? null,
         sourceAccountName: source?.name ?? existing.sourceAccountName,
+        ...(missingSnapshots.length
+          ? { targets: { create: missingSnapshots } }
+          : {}),
       },
     });
     await Promise.all(
