@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ArrowUpDown, Edit2, Eye, FileText, Plus, Search, WalletCards } from 'lucide-react';
 import { formatCurrency } from '@/lib/utils';
+import DashboardHeaderActions from '@/components/DashboardHeaderActions';
 import SortableTh, { toggleSort } from '@/components/SortableTh';
 
 type Invoice = {
@@ -258,9 +259,14 @@ export default function InvoicesView() {
             Reset
           </button>
         )}
-        <Link href="/invoices/new" className="btn btn-primary" style={{ marginLeft: 'auto' }}>
-          <Plus size={18} /> Buat Invoice
-        </Link>
+        <DashboardHeaderActions>
+          <Link href="/invoices/new" className="btn btn-primary">
+            <Plus size={18} />{' '}
+            <span className="dashboard-header-action-label" data-mobile-label="Buat">
+              Buat Invoice
+            </span>
+          </Link>
+        </DashboardHeaderActions>
       </div>
 
       <div className="table-container glass-card-static">

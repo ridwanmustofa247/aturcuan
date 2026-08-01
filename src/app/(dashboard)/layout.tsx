@@ -6,8 +6,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import {
   LayoutDashboard,
-  TrendingUp,
-  TrendingDown,
+  ArrowLeftRight,
   FileBarChart,
   Settings,
   X,
@@ -37,6 +36,18 @@ import SupportUnreadBadge from '@/components/SupportUnreadBadge';
 
 const SIDEBAR_COLLAPSE_KEY = 'aturcuan-sidebar-collapsed';
 const LEGACY_SIDEBAR_COLLAPSE_KEY = 'laporanku-sidebar-collapsed';
+const GLOBAL_PAGE_HEADER_ROUTES = new Set([
+  '/transactions',
+  '/invoices',
+  '/debts',
+  '/payroll',
+  '/accounts',
+  '/reports',
+  '/marketplace',
+  '/billing',
+  '/support',
+  '/settings',
+]);
 
 interface DashboardSessionUser {
   companyId?: string | null;
@@ -110,8 +121,7 @@ function DashboardSidebar({
       section: 'UTAMA',
       items: [
         { name: 'Dashboard', path: '/dashboard', icon: LayoutDashboard },
-        { name: 'Pemasukan', path: '/income', icon: TrendingUp },
-        { name: 'Pengeluaran', path: '/expenses', icon: TrendingDown },
+        { name: 'Transaksi', path: '/transactions', icon: ArrowLeftRight },
         {
           name: 'Invoice & Penjualan',
           path: '/invoices',
@@ -390,7 +400,7 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
 
       <div className="dashboard-main">
         <MobileDashboardHeader pathname={pathname} onMenuClick={() => setIsSidebarOpen(true)} />
-        <main className="main-content">
+        <main className={`main-content${GLOBAL_PAGE_HEADER_ROUTES.has(pathname) ? ' global-page-header' : ''}`}>
           <TrialBanner />
           {children}
         </main>

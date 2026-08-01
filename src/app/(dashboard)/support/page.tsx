@@ -15,6 +15,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
+import DashboardHeaderActions from '@/components/DashboardHeaderActions';
 
 type Ticket = {
   id: string;
@@ -125,10 +126,17 @@ export default function SupportPage() {
           <div className="support-title-row"><LifeBuoy size={24} /><h1 className="page-title">Pusat Bantuan</h1></div>
           <p className="page-subtitle">Temukan jawaban cepat atau laporkan masalah kepada Tim AturCuan.</p>
         </div>
-        <button className="btn btn-primary" onClick={() => setShowForm((value) => !value)}>
-          {showForm ? <X size={17} /> : <Plus size={17} />}
-          {showForm ? 'Tutup formulir' : 'Buat tiket'}
-        </button>
+        <DashboardHeaderActions>
+          <button className="btn btn-primary" onClick={() => setShowForm((value) => !value)}>
+            {showForm ? <X size={17} /> : <Plus size={17} />}
+            <span
+              className="dashboard-header-action-label"
+              data-mobile-label={showForm ? 'Tutup' : 'Buat Tiket'}
+            >
+              {showForm ? 'Tutup formulir' : 'Buat tiket'}
+            </span>
+          </button>
+        </DashboardHeaderActions>
       </div>
 
       {error ? <div className="alert alert-danger">{error}</div> : null}

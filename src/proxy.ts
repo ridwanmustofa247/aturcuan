@@ -7,6 +7,7 @@ import { resolveNextAuthSecret } from '@/lib/auth-secret';
 
 const PROTECTED_PREFIXES = [
   '/dashboard',
+  '/transactions',
   '/income',
   '/expenses',
   '/accounts',

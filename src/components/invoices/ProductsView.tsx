@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import CurrencyInput from '@/components/CurrencyInput';
+import DashboardHeaderActions from '@/components/DashboardHeaderActions';
 import { formatCurrency } from '@/lib/utils';
 
 type Product = {
@@ -207,14 +208,14 @@ export default function ProductsView() {
           <option value="true">Aktif</option>
           <option value="false">Nonaktif</option>
         </select>
-        <button
-          type="button"
-          className="btn btn-primary"
-          style={{ marginLeft: 'auto' }}
-          onClick={openCreate}
-        >
-          <Plus size={18} /> Tambah Produk
-        </button>
+        <DashboardHeaderActions>
+          <button type="button" className="btn btn-primary" onClick={openCreate}>
+            <Plus size={18} />{' '}
+            <span className="dashboard-header-action-label" data-mobile-label="Tambah">
+              Tambah Produk
+            </span>
+          </button>
+        </DashboardHeaderActions>
       </div>
 
       <div className="table-container glass-card-static">

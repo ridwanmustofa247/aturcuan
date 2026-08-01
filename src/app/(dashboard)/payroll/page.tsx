@@ -34,6 +34,7 @@ import {
 } from 'lucide-react';
 import { formatCurrency, formatPeriod, getCurrentPeriod } from '@/lib/utils';
 import CurrencyInput from '@/components/CurrencyInput';
+import DashboardHeaderActions from '@/components/DashboardHeaderActions';
 import UpgradePrompt from '@/components/UpgradePrompt';
 import { useGuardedFetch } from '@/components/TwoFactorSensitiveProvider';
 import {
@@ -1108,11 +1109,14 @@ function PayrollPageInner() {
 
       {activeTab === 'karyawan' && (
         <div>
-          <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 16 }}>
+          <DashboardHeaderActions>
             <button type="button" className="btn btn-primary" onClick={() => openEmpModal()}>
-              <Plus size={18} /> Tambah Karyawan
+              <Plus size={18} />{' '}
+              <span className="dashboard-header-action-label" data-mobile-label="Tambah">
+                Tambah Karyawan
+              </span>
             </button>
-          </div>
+          </DashboardHeaderActions>
           <div className="glass-card" style={{ overflowX: 'auto' }}>
             <table className="data-table">
               <thead>
@@ -1477,14 +1481,19 @@ function PayrollPageInner() {
               onChange={(e) => setGenPeriod(e.target.value)}
               style={{ maxWidth: 180 }}
             />
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={generateRun}
-              disabled={savingRun}
-            >
-              <Plus size={18} /> Buat Draft Gajian
-            </button>
+            <DashboardHeaderActions>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={generateRun}
+                disabled={savingRun}
+              >
+                <Plus size={18} />{' '}
+                <span className="dashboard-header-action-label" data-mobile-label="Buat Draft">
+                  Buat Draft Gajian
+                </span>
+              </button>
+            </DashboardHeaderActions>
           </div>
 
           <div
@@ -1884,14 +1893,21 @@ function PayrollPageInner() {
                 />
               </div>
 
-              <button
-                type="submit"
-                className="btn btn-primary"
-                style={{ marginTop: 16 }}
-                disabled={!isOwnerOrAdmin || savingSettings}
-              >
-                <Save size={18} /> {savingSettings ? 'Menyimpan…' : 'Simpan Pengaturan'}
-              </button>
+              <DashboardHeaderActions>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={!isOwnerOrAdmin || savingSettings}
+                >
+                  <Save size={18} />{' '}
+                  <span
+                    className="dashboard-header-action-label"
+                    data-mobile-label={savingSettings ? 'Menyimpan…' : 'Simpan'}
+                  >
+                    {savingSettings ? 'Menyimpan…' : 'Simpan Pengaturan'}
+                  </span>
+                </button>
+              </DashboardHeaderActions>
               {!isOwnerOrAdmin && (
                 <p style={{ fontSize: '0.8125rem', color: 'var(--amber)', marginTop: 8 }}>
                   Hanya Admin/Owner yang dapat mengubah pengaturan.

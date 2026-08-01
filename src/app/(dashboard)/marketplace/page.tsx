@@ -34,6 +34,7 @@ import SyncDateRangePicker, {
   type SyncDateRange,
 } from '@/components/marketplace/SyncDateRangePicker';
 import CurrencyInput from '@/components/CurrencyInput';
+import DashboardHeaderActions from '@/components/DashboardHeaderActions';
 import UpgradePrompt from '@/components/UpgradePrompt';
 import { useSubscriptionCapabilities } from '@/components/SubscriptionCapabilitiesProvider';
 import { formatCurrency, parseInputCurrency } from '@/lib/utils';
@@ -1040,18 +1041,40 @@ export default function MarketplacePage() {
               }}
               disabled={Boolean(busy?.startsWith('sync-'))}
             />
+          </div>
+          <DashboardHeaderActions>
             <button
               className="btn btn-primary"
               onClick={() => void syncSelectedPlatform()}
               disabled={Boolean(busy?.startsWith('sync-'))}
             >
               <RefreshCw size={17} className={busy?.startsWith('sync-') ? 'spin' : ''} />
-              {busy?.startsWith('sync-') ? 'Menyinkronkan…' : 'Sinkronisasi Data'}
+              <span
+                className="dashboard-header-action-label"
+                data-mobile-label={busy?.startsWith('sync-') ? 'Sinkron…' : 'Sinkron'}
+              >
+                {busy?.startsWith('sync-') ? 'Menyinkronkan…' : 'Sinkronisasi Data'}
+              </span>
             </button>
-          </div>
-          <button className="btn btn-secondary" onClick={exportData} disabled={!overview || busy === 'export'}>
-            <Download size={17} /> {busy === 'export' ? 'Menyiapkan…' : 'Export'}
-          </button>
+            <details className="dashboard-header-menu">
+              <summary className="btn btn-secondary" aria-label="Aksi marketplace lainnya">
+                <Download size={17} /> <span className="dashboard-header-action-label">Lainnya</span>
+              </summary>
+              <div className="dashboard-header-menu-popover">
+                <button
+                  type="button"
+                  className="dashboard-header-menu-item"
+                  onClick={(event) => {
+                    event.currentTarget.closest('details')?.removeAttribute('open');
+                    exportData();
+                  }}
+                  disabled={!overview || busy === 'export'}
+                >
+                  <Download size={17} /> {busy === 'export' ? 'Menyiapkan…' : 'Export data'}
+                </button>
+              </div>
+            </details>
+          </DashboardHeaderActions>
         </div>
       </div>
 

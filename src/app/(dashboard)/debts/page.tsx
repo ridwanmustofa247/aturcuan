@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import CurrencyInput from '@/components/CurrencyInput';
+import DashboardHeaderActions from '@/components/DashboardHeaderActions';
 import UpgradePrompt from '@/components/UpgradePrompt';
 import SortableTh, { toggleSort } from '@/components/SortableTh';
 import { useGuardedFetch } from '@/components/TwoFactorSensitiveProvider';
@@ -668,9 +669,12 @@ export default function DebtsPage() {
           <h1 className="page-title">Utang & Piutang</h1>
           <p className="page-subtitle">Catat utang, piutang, dan pelunasan yang masuk ke kas</p>
         </div>
-        <button className="btn btn-primary" onClick={() => openNewDebt('UTANG')}>
-          <Plus size={18} /> Tambah
-        </button>
+        <DashboardHeaderActions>
+          <button className="btn btn-primary" onClick={() => openNewDebt('UTANG')}>
+            <Plus size={18} />{' '}
+            <span className="dashboard-header-action-label" data-mobile-label="Tambah">Tambah</span>
+          </button>
+        </DashboardHeaderActions>
       </div>
 
       {error && (

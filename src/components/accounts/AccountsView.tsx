@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { formatCurrency, formatDate, getAccountTypeLabel } from '@/lib/utils';
 import CurrencyInput from '@/components/CurrencyInput';
+import DashboardHeaderActions from '@/components/DashboardHeaderActions';
 import SortableList from '@/components/SortableList';
 import { useGuardedFetch } from '@/components/TwoFactorSensitiveProvider';
 import {
@@ -610,16 +611,21 @@ export default function AccountsView() {
           </div>
         </div>
         <div className="accounts-actions">
-          <button
-            className="btn btn-primary"
-            data-tour="accounts-add"
-            onClick={() => {
-              setAccForm({ id: '', name: '', type: 'CASH', initialBalance: '0', color: '#10b981' });
-              setIsAccModalOpen(true);
-            }}
-          >
-            <Plus size={18} /> Tambah Rekening
-          </button>
+          <DashboardHeaderActions>
+            <button
+              className="btn btn-primary"
+              data-tour="accounts-add"
+              onClick={() => {
+                setAccForm({ id: '', name: '', type: 'CASH', initialBalance: '0', color: '#10b981' });
+                setIsAccModalOpen(true);
+              }}
+            >
+              <Plus size={18} />{' '}
+              <span className="dashboard-header-action-label" data-mobile-label="Tambah">
+                Tambah Rekening
+              </span>
+            </button>
+          </DashboardHeaderActions>
           <button
             className="btn btn-secondary"
             data-tour="accounts-transfer"

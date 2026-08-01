@@ -6,6 +6,7 @@ import BrandLogo from '@/components/BrandLogo';
 
 const PAGE_TITLES: Record<string, string> = {
   '/dashboard': 'Dashboard',
+  '/transactions': 'Transaksi',
   '/income': 'Pemasukan',
   '/expenses': 'Pengeluaran',
   '/invoices': 'Invoice & Penjualan',
@@ -18,13 +19,34 @@ const PAGE_TITLES: Record<string, string> = {
   '/budget': 'Rekening & Kantong',
   '/reports': 'Laporan',
   '/marketplace': 'Marketplace',
+  '/billing': 'Langganan & Billing',
   '/support': 'Bantuan',
   '/settings': 'Pengaturan',
   '/admin': 'Admin Panel',
 };
 
+const PAGE_DESCRIPTIONS: Record<string, string> = {
+  '/dashboard': 'Pantau posisi keuangan dan aktivitas terbaru',
+  '/transactions': 'Catat dan kelola semua uang masuk maupun keluar',
+  '/debts': 'Catat utang, piutang, dan pelunasan yang masuk ke kas',
+  '/payroll': 'Kelola karyawan, absensi, gajian bulanan, dan slip gaji',
+  '/accounts': 'Kelola rekening, kantong, alokasi, dan transfer dana',
+  '/reports': 'Analisis dan ekspor laporan keuangan berdasarkan periode',
+  '/marketplace': 'Pantau penjualan, biaya, dan laba toko online dari satu tempat',
+  '/billing': 'Kelola paket langganan dan batas penggunaan workspace',
+  '/support': 'Temukan jawaban cepat atau laporkan masalah kepada Tim AturCuan',
+  '/settings': 'Kelola profil, keamanan, kategori, anggota, dan WhatsApp',
+};
+
+const INVOICE_PAGE_META: Record<string, Pick<PageHeaderMeta, 'title' | 'description'>> = {
+  invoice: { title: 'Invoice', description: 'Pantau penagihan dan pembayaran pelanggan' },
+  pelanggan: { title: 'Pelanggan', description: 'Kelola data pelanggan untuk pembuatan invoice' },
+  produk: { title: 'Produk & Jasa', description: 'Kelola katalog produk dan jasa untuk item invoice' },
+  inventori: { title: 'Inventori', description: 'Stok produk, penyesuaian manual, dan riwayat gerakan' },
+};
+
 type PageHeaderMeta = {
-  eyebrow: string;
+  eyebrow?: string;
   title: string;
   description?: string;
 };
@@ -62,16 +84,23 @@ function getPageMeta(pathname: string, tab?: string | null): PageHeaderMeta {
   }
 
   if (pathname === '/settings' && tab === 'whatsapp') {
-    return { eyebrow: 'Workspace keuangan', title: 'WhatsApp' };
+    return { title: 'WhatsApp', description: 'Hubungkan WhatsApp untuk pencatatan transaksi yang lebih cepat' };
+  }
+
+  if (pathname === '/invoices') {
+    const invoiceTab = tab === 'pelanggan' || tab === 'produk' || tab === 'inventori' ? tab : 'invoice';
+    return INVOICE_PAGE_META[invoiceTab];
   }
 
   if (PAGE_TITLES[pathname]) {
-    return { eyebrow: 'Workspace keuangan', title: PAGE_TITLES[pathname] };
+    return {
+      title: PAGE_TITLES[pathname],
+      description: PAGE_DESCRIPTIONS[pathname],
+    };
   }
 
   const match = Object.entries(PAGE_TITLES).find(([path]) => pathname.startsWith(`${path}/`));
   return {
-    eyebrow: 'Workspace keuangan',
     title: match?.[1] ?? 'AturCuan',
   };
 }
@@ -90,7 +119,7 @@ export default function MobileDashboardHeader({
     <>
       <header className="desktop-dashboard-header">
         <div className={`desktop-dashboard-header-copy${meta.description ? ' has-description' : ''}`}>
-          <span>{meta.eyebrow}</span>
+          {meta.eyebrow ? <span>{meta.eyebrow}</span> : null}
           <h1>{meta.title}</h1>
           {meta.description ? <p>{meta.description}</p> : null}
         </div>
@@ -106,7 +135,7 @@ export default function MobileDashboardHeader({
           <Menu size={20} />
         </button>
         <div className="mobile-header-title-wrap">
-          <span className="mobile-header-eyebrow">{meta.eyebrow}</span>
+          {meta.eyebrow ? <span className="mobile-header-eyebrow">{meta.eyebrow}</span> : null}
           <h1 className="mobile-header-title">{meta.title}</h1>
         </div>
         <div className="mobile-header-brand" aria-hidden="true">

@@ -69,7 +69,7 @@ export const PAGE_TOURS: Record<Exclude<TutorialStep, 'SETUP' | 'DONE'>, PageTou
   CATEGORIES: {
     phase: 'CATEGORIES',
     completeStep: 'INCOME',
-    completeHref: '/income?tour=1',
+    completeHref: '/transactions?type=income&tour=1',
     completeLabel: 'Lanjut ke pemasukan',
     beats: [
       {
@@ -83,7 +83,7 @@ export const PAGE_TOURS: Record<Exclude<TutorialStep, 'SETUP' | 'DONE'>, PageTou
   INCOME: {
     phase: 'INCOME',
     completeStep: 'EXPENSE',
-    completeHref: '/expenses?tour=1',
+    completeHref: '/transactions?type=expense&tour=1',
     completeLabel: 'Lanjut ke pengeluaran',
     beats: [
       {

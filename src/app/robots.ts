@@ -5,6 +5,7 @@ const PRIVATE_PATHS = [
   '/api/',
   '/admin',
   '/dashboard',
+  '/transactions',
   '/income',
   '/expenses',
   '/accounts',

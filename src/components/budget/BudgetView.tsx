@@ -18,6 +18,7 @@ import {
 import { formatCurrency, getCurrentPeriod } from '@/lib/utils';
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip as RechartsTooltip } from 'recharts';
 import SortableList from '@/components/SortableList';
+import DashboardHeaderActions from '@/components/DashboardHeaderActions';
 import { useGuardedFetch } from '@/components/TwoFactorSensitiveProvider';
 import {
   fetchJson,
@@ -597,14 +598,22 @@ export default function BudgetView() {
               setPeriod(e.target.value);
             }}
           />
-          <button
-            className="btn btn-primary"
-            data-tour="budget-save"
-            onClick={handleSave}
-            disabled={isSaving || totalPercentage > 100}
-          >
-            <Save size={18} /> {isSaving ? 'Menyimpan...' : 'Simpan Pengaturan'}
-          </button>
+          <DashboardHeaderActions>
+            <button
+              className="btn btn-primary"
+              data-tour="budget-save"
+              onClick={handleSave}
+              disabled={isSaving || totalPercentage > 100}
+            >
+              <Save size={18} />{' '}
+              <span
+                className="dashboard-header-action-label"
+                data-mobile-label={isSaving ? 'Menyimpan…' : 'Simpan'}
+              >
+                {isSaving ? 'Menyimpan...' : 'Simpan Pengaturan'}
+              </span>
+            </button>
+          </DashboardHeaderActions>
       </div>
 
       {feedback && (

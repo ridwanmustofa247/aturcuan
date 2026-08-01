@@ -4,8 +4,9 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
 import { useSession } from 'next-auth/react';
-import { FileText, FileSpreadsheet } from 'lucide-react';
+import { Download, FileText, FileSpreadsheet } from 'lucide-react';
 import { formatCurrency, formatPeriod, getCurrentPeriod } from '@/lib/utils';
+import DashboardHeaderActions from '@/components/DashboardHeaderActions';
 import { useSubscriptionCapabilities } from '@/components/SubscriptionCapabilitiesProvider';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer, Legend } from 'recharts';
 import { fetchJson, financeQueryKeys } from '@/lib/web-query';
@@ -96,28 +97,42 @@ export default function ReportsPage() {
           <h1 className="page-title">Laporan Keuangan</h1>
           <p className="page-subtitle">Generate dan export laporan untuk periode {formatPeriod(period)}</p>
         </div>
-        <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap' }}>
-          {!canExport && (
-            <Link href="/billing" className="btn btn-secondary btn-sm">
-              Upgrade untuk export
-            </Link>
-          )}
-          <button
-            className="btn btn-secondary"
-            onClick={handleExportPDF}
-            disabled={!canExport || !data || isExporting !== null}
-          >
-            <FileText size={18} /> {isExporting === 'pdf' ? 'Menyiapkan…' : 'Export PDF'}
-          </button>
-          <button
-            className="btn btn-primary"
-            onClick={handleExportExcel}
-            style={{ background: 'var(--emerald)' }}
-            disabled={!canExport || !data || isExporting !== null}
-          >
-            <FileSpreadsheet size={18} /> {isExporting === 'excel' ? 'Menyiapkan…' : 'Export Excel'}
-          </button>
-        </div>
+        <DashboardHeaderActions>
+          <details className="dashboard-header-menu">
+            <summary className="btn btn-secondary" aria-label="Pilihan export laporan">
+              <Download size={18} /> <span className="dashboard-header-action-label">Export</span>
+            </summary>
+            <div className="dashboard-header-menu-popover">
+              {!canExport && (
+                <Link href="/billing" className="dashboard-header-menu-item">
+                  Upgrade untuk export
+                </Link>
+              )}
+              <button
+                type="button"
+                className="dashboard-header-menu-item"
+                onClick={(event) => {
+                  event.currentTarget.closest('details')?.removeAttribute('open');
+                  void handleExportPDF();
+                }}
+                disabled={!canExport || !data || isExporting !== null}
+              >
+                <FileText size={17} /> {isExporting === 'pdf' ? 'Menyiapkan PDF…' : 'Export PDF'}
+              </button>
+              <button
+                type="button"
+                className="dashboard-header-menu-item"
+                onClick={(event) => {
+                  event.currentTarget.closest('details')?.removeAttribute('open');
+                  void handleExportExcel();
+                }}
+                disabled={!canExport || !data || isExporting !== null}
+              >
+                <FileSpreadsheet size={17} /> {isExporting === 'excel' ? 'Menyiapkan Excel…' : 'Export Excel'}
+              </button>
+            </div>
+          </details>
+        </DashboardHeaderActions>
       </div>
 
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '24px' }}>
