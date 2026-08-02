@@ -1,18 +1,20 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { signIn } from 'next-auth/react';
+import { signIn, useSession } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { ShieldCheck, Mail } from 'lucide-react';
 import AuthShell from '@/components/AuthShell';
 import GoogleSignInButton from '@/components/GoogleSignInButton';
 import { TWO_FACTOR_REQUIRED } from '@/lib/two-factor-constants';
+import { safeInternalRedirectPath } from '@/lib/safe-redirect';
 
 type Step = 'credentials' | 'otp';
 
 export default function LoginPage() {
   const router = useRouter();
+  const { status } = useSession();
   const [step, setStep] = useState<Step>('credentials');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -22,14 +24,26 @@ export default function LoginPage() {
   const [isLoading, setIsLoading] = useState(false);
 
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const authError = params.get('error');
-    if (authError === 'OAuthAccountNotLinked') {
-      setError('Email sudah terdaftar dengan metode lain. Gunakan email dan password.');
-    } else if (authError) {
-      setError('Gagal masuk dengan Google. Silakan coba lagi.');
-    }
+    const timer = window.setTimeout(() => {
+      const params = new URLSearchParams(window.location.search);
+      const authError = params.get('error');
+      if (authError === 'OAuthAccountNotLinked') {
+        setError('Email sudah terdaftar dengan metode lain. Gunakan email dan password.');
+      } else if (authError) {
+        setError('Gagal masuk dengan Google. Silakan coba lagi.');
+      }
+    }, 0);
+
+    return () => window.clearTimeout(timer);
   }, []);
+
+  useEffect(() => {
+    if (status !== 'authenticated') return;
+
+    const callbackUrl = new URLSearchParams(window.location.search).get('callbackUrl');
+    const destination = safeInternalRedirectPath(callbackUrl);
+    router.replace(destination === '/login' ? '/dashboard' : destination);
+  }, [router, status]);
 
   const isTwoFactorRequired = (value?: string | null) =>
     Boolean(value && (value === TWO_FACTOR_REQUIRED || value.includes(TWO_FACTOR_REQUIRED)));
@@ -138,6 +152,17 @@ export default function LoginPage() {
       setIsLoading(false);
     }
   };
+
+  if (status === 'loading' || status === 'authenticated') {
+    return (
+      <AuthShell
+        title="Memeriksa sesi"
+        subtitle={status === 'authenticated' ? 'Membuka dashboard Anda...' : 'Mohon tunggu sebentar...'}
+      >
+        <div className="alert alert-success">Sesi aman Anda sedang dipulihkan.</div>
+      </AuthShell>
+    );
+  }
 
   return (
     <AuthShell

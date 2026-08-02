@@ -50,8 +50,8 @@ function contentSecurityPolicy(nonce: string) {
     "img-src 'self' data: blob: https:",
     "font-src 'self' data: https://fonts.gstatic.com",
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${development ? " 'unsafe-eval'" : ''}`,
-    `connect-src 'self'${development ? ' ws: wss:' : ''}`,
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' https://connect.facebook.net https://analytics.tiktok.com https://aanlytics-ipv6.tiktokw.us${development ? " 'unsafe-eval'" : ''}`,
+    `connect-src 'self' https://connect.facebook.net https://www.facebook.com https://analytics.tiktok.com https://aanlytics-ipv6.tiktokw.us${development ? ' ws: wss:' : ''}`,
     ...(development ? [] : ['upgrade-insecure-requests']),
   ].join('; ');
 }

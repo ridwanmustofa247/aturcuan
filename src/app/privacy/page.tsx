@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   alternates: { canonical: '/privacy' },
 };
 
-const updatedAt = '30 Juli 2026';
+const updatedAt = '2 Agustus 2026';
 
 export default function PrivacyPage() {
   return (
@@ -107,7 +107,21 @@ export default function PrivacyPage() {
 
         <section>
           <h2>Pasal 7 — Cookie</h2>
-          <p>Kami menggunakan cookie sesi untuk autentikasi dan preferensi tampilan (misalnya tema gelap/terang).</p>
+          <p>
+            Kami menggunakan cookie esensial untuk autentikasi, keamanan sesi, dan preferensi
+            tampilan. Cookie ini diperlukan agar layanan dapat berfungsi.
+          </p>
+          <p>
+            Dengan persetujuan Anda, kami juga menggunakan Meta Pixel dan TikTok Pixel pada
+            halaman publik untuk mengukur efektivitas iklan Facebook, Instagram, dan TikTok.
+            Pelacakan pemasaran tidak dimuat sebelum persetujuan diberikan dan tidak digunakan
+            pada halaman keuangan yang telah diautentikasi. Kami tidak mengirimkan saldo,
+            transaksi, invoice, payroll, password, OTP, atau isi akun kepada Meta maupun TikTok.
+          </p>
+          <p>
+            Anda dapat menolak cookie non-esensial tanpa kehilangan akses ke fungsi AturCuan dan
+            dapat mengubah pilihan melalui tombol Pengaturan cookie pada halaman publik.
+          </p>
         </section>
 
         <section>

@@ -3416,6 +3416,137 @@ select option:checked {
   gap: var(--space-4);
 }
 
+.cookie-consent {
+  position: fixed;
+  z-index: 1200;
+  right: 1rem;
+  bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+  left: 1rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.25rem;
+  max-width: 920px;
+  margin: 0 auto;
+  padding: 1rem 1.1rem;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--bg-secondary) 96%, transparent);
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.3);
+  backdrop-filter: blur(18px);
+}
+
+.cookie-consent-copy h2 {
+  margin: 0 0 0.35rem;
+  font-size: 1rem;
+}
+
+.cookie-consent-copy p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 0.875rem;
+  line-height: 1.55;
+}
+
+.cookie-consent-actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 0.65rem;
+}
+
+.cookie-consent--manage {
+  align-items: stretch;
+  flex-direction: column;
+  max-width: 680px;
+}
+
+.cookie-consent--manage .cookie-consent-actions {
+  justify-content: flex-end;
+}
+
+.cookie-preferences {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.cookie-choice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--bg-tertiary) 72%, transparent);
+}
+
+.cookie-choice > div {
+  display: grid;
+  gap: 0.2rem;
+}
+
+.cookie-choice strong {
+  font-size: 0.875rem;
+}
+
+.cookie-choice span {
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+  line-height: 1.4;
+}
+
+.cookie-choice input {
+  width: 1.15rem;
+  height: 1.15rem;
+  flex: 0 0 auto;
+  accent-color: var(--emerald);
+}
+
+.cookie-choice .cookie-choice-required {
+  flex: 0 0 auto;
+  color: var(--emerald-light);
+  font-weight: 600;
+}
+
+.cookie-settings-trigger {
+  position: fixed;
+  z-index: 1100;
+  left: 0.75rem;
+  bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+  font: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.cookie-settings-trigger:hover {
+  color: var(--text-primary);
+  border-color: var(--emerald);
+}
+
+@media (max-width: 680px) {
+  .cookie-consent {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .cookie-consent-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (max-width: 420px) {
+  .cookie-consent-actions {
+    grid-template-columns: 1fr;
+  }
+}
+
 .page-header-actions-only {
   justify-content: flex-end;
 }
