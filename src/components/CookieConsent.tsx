@@ -58,9 +58,9 @@ export default function CookieConsent() {
         type="button"
         className="cookie-settings-trigger"
         onClick={openSettings}
-        aria-label="Buka pengaturan cookie"
+        aria-label="Open cookie settings"
       >
-        Pengaturan cookie
+        Cookie settings
       </button>
     );
   }
@@ -74,24 +74,24 @@ export default function CookieConsent() {
         aria-labelledby="cookie-manage-title"
       >
         <div className="cookie-consent-copy">
-          <h2 id="cookie-manage-title">Kelola cookie</h2>
-          <p>Pilih cookie non-esensial yang Anda izinkan pada halaman publik AturCuan.</p>
+          <h2 id="cookie-manage-title">Manage cookies</h2>
+          <p>Choose which non-essential cookies you allow on AturCuan&apos;s public pages.</p>
         </div>
 
         <div className="cookie-preferences">
           <div className="cookie-choice">
             <div>
-              <strong>Cookie esensial</strong>
-              <span>Menjaga login, keamanan sesi, dan preferensi aplikasi.</span>
+              <strong>Essential cookies</strong>
+              <span>Keep sign-in, session security, and app preferences working.</span>
             </div>
-            <span className="cookie-choice-required">Selalu aktif</span>
+            <span className="cookie-choice-required">Always active</span>
           </div>
 
           <label className="cookie-choice" htmlFor="marketing-cookie">
             <div>
-              <strong>Cookie pemasaran</strong>
+              <strong>Marketing cookies</strong>
               <span>
-                Mengukur hasil iklan Facebook, Instagram, dan TikTok melalui Meta Pixel dan
+                Measure Facebook, Instagram, and TikTok ad performance using Meta Pixel and
                 TikTok Pixel.
               </span>
             </div>
@@ -106,14 +106,14 @@ export default function CookieConsent() {
 
         <div className="cookie-consent-actions">
           <button type="button" className="btn btn-secondary" onClick={() => choose('denied')}>
-            Tolak non-esensial
+            Reject non-essential
           </button>
           <button
             type="button"
             className="btn btn-primary"
             onClick={() => choose(marketingEnabled ? 'granted' : 'denied')}
           >
-            Simpan pilihan
+            Save preferences
           </button>
         </div>
       </section>
@@ -123,20 +123,19 @@ export default function CookieConsent() {
   return (
     <section className="cookie-consent" role="dialog" aria-modal="false" aria-labelledby="cookie-title">
       <div className="cookie-consent-copy">
-        <h2 id="cookie-title">Pilihan privasi Anda</h2>
+        <h2 id="cookie-title">Your privacy choices</h2>
         <p>
-          Cookie esensial menjaga login dan keamanan. Dengan izin Anda, Meta Pixel dan TikTok
-          Pixel digunakan untuk mengukur hasil iklan. Kami tidak mengirimkan data keuangan atau
-          isi akun.{' '}
-          <Link href="/privacy">Pelajari selengkapnya</Link>.
+          Essential cookies keep sign-in and security working. With your permission, Meta Pixel
+          and TikTok Pixel measure ad performance. We do not send financial data or account
+          content. <Link href="/privacy">Learn more</Link>.
         </p>
       </div>
       <div className="cookie-consent-actions">
         <button type="button" className="btn btn-secondary" onClick={openSettings}>
-          Kelola cookie
+          Manage cookies
         </button>
         <button type="button" className="btn btn-primary" onClick={() => choose('granted')}>
-          Izinkan
+          Allow
         </button>
       </div>
     </section>
