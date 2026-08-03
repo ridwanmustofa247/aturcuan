@@ -14748,6 +14748,10 @@ select option:checked {
     flex-basis: auto;
   }
 
+  .marketplace-fulfillment-toolbar .marketplace-order-filter:first-child {
+    flex-basis: auto;
+  }
+
   .marketplace-fulfillment-refresh {
     align-self: start;
   }
