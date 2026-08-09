@@ -38,6 +38,22 @@ export async function DELETE(
       metadata: {
         fromAccountName: result.value.fromAccount.name,
         toAccountName: result.value.toAccount.name,
+        snapshot: {
+          version: 1,
+          id: result.value.id,
+          date: result.value.date.toISOString(),
+          amount: result.value.amount,
+          description: result.value.description,
+          fromAccountId: result.value.fromAccountId,
+          toAccountId: result.value.toAccountId,
+          companyId: result.value.companyId,
+          createdById: result.value.createdById,
+          purpose: result.value.purpose,
+          recommendationId: result.value.recommendationId,
+          recommendationAmount: result.value.recommendationAmount,
+          recommendationDetails: result.value.recommendationDetails,
+          createdAt: result.value.createdAt.toISOString(),
+        },
       },
     });
     return NextResponse.json({ message: 'Transfer berhasil dihapus' });

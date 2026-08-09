@@ -113,7 +113,20 @@ export async function DELETE(
       title: 'Rekening dihapus',
       description: existing.name,
       amount: existing.initialBalance,
-      metadata: { type: existing.type },
+      metadata: {
+        type: existing.type,
+        snapshot: {
+          version: 1,
+          id: existing.id,
+          name: existing.name,
+          type: existing.type,
+          initialBalance: existing.initialBalance,
+          color: existing.color,
+          sortOrder: existing.sortOrder,
+          companyId: existing.companyId,
+          accountGroupId: existing.accountGroupId,
+        },
+      },
     });
     await invalidateCompanyData(companyId);
     return NextResponse.json({ message: 'Rekening berhasil dihapus' });

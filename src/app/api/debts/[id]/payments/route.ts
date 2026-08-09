@@ -252,7 +252,11 @@ export async function DELETE(
 
     const payment = await prisma.debtPayment.findFirst({
       where: { id: paymentId, debtId, companyId },
-      include: { account: { select: { name: true } } },
+      include: {
+        account: { select: { name: true } },
+        transaction: true,
+        installment: true,
+      },
     });
     if (!payment) {
       return NextResponse.json({ error: 'Pembayaran tidak ditemukan' }, { status: 404 });
@@ -285,7 +289,7 @@ export async function DELETE(
       companyId,
       actorUserId: userId,
       action: 'DELETE',
-      resourceType: 'TRANSACTION',
+      resourceType: 'DEBT_PAYMENT',
       resourceId: payment.transactionId || payment.id,
       title: debt.type === 'UTANG' ? 'Pembayaran utang dihapus' : 'Penerimaan piutang dihapus',
       description: payment.note || debt.title,
@@ -295,6 +299,38 @@ export async function DELETE(
         debtId,
         paymentId: payment.id,
         accountName: payment.account?.name,
+        snapshot: {
+          version: 1,
+          companyId,
+          payment: {
+            id: payment.id,
+            debtId: payment.debtId,
+            companyId: payment.companyId,
+            amount: payment.amount,
+            date: payment.date.toISOString(),
+            note: payment.note,
+            accountId: payment.accountId,
+            installmentId: payment.installmentId,
+            transactionId: payment.transactionId,
+            createdById: payment.createdById,
+            createdAt: payment.createdAt.toISOString(),
+          },
+          transaction: payment.transaction
+            ? {
+                id: payment.transaction.id,
+                date: payment.transaction.date.toISOString(),
+                amount: payment.transaction.amount,
+                description: payment.transaction.description,
+                type: payment.transaction.type,
+                categoryId: payment.transaction.categoryId,
+                accountId: payment.transaction.accountId,
+                allocationCategoryId: payment.transaction.allocationCategoryId,
+                companyId: payment.transaction.companyId,
+                createdById: payment.transaction.createdById,
+                createdAt: payment.transaction.createdAt.toISOString(),
+              }
+            : null,
+        },
       },
     });
     await invalidateCompanyData(companyId);

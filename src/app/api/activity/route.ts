@@ -13,17 +13,23 @@ function parseMetadata(value: string | null) {
   }
 }
 
+function objectValue(value: unknown) {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
 export async function GET(request: Request) {
   try {
     const authResult = await requireCompanyAccess();
     if (!authResult.ok) return authResult.response;
 
-    const { companyId } = authResult.auth;
+    const { companyId, role } = authResult.auth;
     const { searchParams } = new URL(request.url);
     const rawLimit = Number(searchParams.get('limit') || 60);
     const limit = Math.min(Math.max(Number.isFinite(rawLimit) ? rawLimit : 60, 10), 100);
 
-    const [transactions, transfers, logs] = await Promise.all([
+    const [transactions, transfers, logs, restoreLogs] = await Promise.all([
       prisma.transaction.findMany({
         where: { companyId },
         orderBy: [{ createdAt: 'desc' }],
@@ -50,7 +56,24 @@ export async function GET(request: Request) {
           actor: { select: { name: true, email: true } },
         },
       }),
+      prisma.workspaceActivityLog.findMany({
+        where: { companyId, action: 'RESTORE' },
+        orderBy: [{ createdAt: 'desc' }],
+        take: 1000,
+        select: { resourceType: true, resourceId: true, metadataJson: true },
+      }),
     ]);
+
+    const restoredActivityIds = new Set(
+      restoreLogs
+        .map((restoreLog) => {
+          const metadata = parseMetadata(restoreLog.metadataJson);
+          return typeof metadata?.restoredFromActivityId === 'string'
+            ? metadata.restoredFromActivityId
+            : null;
+        })
+        .filter((id): id is string => Boolean(id))
+    );
 
     const loggedResourceKeys = new Set(
       logs
@@ -100,6 +123,9 @@ export async function GET(request: Request) {
           actorById.get(transaction.createdById)?.email ||
           null,
         actorRole: actorRoleById.get(transaction.createdById) || null,
+        sourceActivityId: null,
+        canRestore: false,
+        restored: false,
       }));
 
     const transferItems = transfers
@@ -122,11 +148,15 @@ export async function GET(request: Request) {
           actorById.get(transfer.createdById)?.email ||
           null,
         actorRole: actorRoleById.get(transfer.createdById) || null,
+        sourceActivityId: null,
+        canRestore: false,
+        restored: false,
       }));
 
     const activityItems = logs.map((log) => {
       const metadata = parseMetadata(log.metadataJson);
       const type = typeof metadata?.type === 'string' ? metadata.type : null;
+      const snapshot = objectValue(metadata?.snapshot);
       const kind: ActivityKind =
         log.resourceType === 'TRANSACTION' && type === 'INCOME'
           ? 'INCOME'
@@ -154,6 +184,21 @@ export async function GET(request: Request) {
           log.actor?.email ||
           null,
         actorRole: log.actorUserId ? actorRoleById.get(log.actorUserId) || null : null,
+        sourceActivityId: log.id,
+        canRestore:
+          role === 'OWNER' &&
+          log.action === 'DELETE' &&
+          Boolean(snapshot) &&
+          snapshot?.restorable !== false &&
+          !restoredActivityIds.has(log.id),
+        restored: restoredActivityIds.has(log.id),
+        restoreUnavailableReason:
+          role === 'OWNER' &&
+          log.action === 'DELETE' &&
+          snapshot?.restorable === false &&
+          typeof snapshot.restoreReason === 'string'
+            ? snapshot.restoreReason
+            : null,
       };
     });
 

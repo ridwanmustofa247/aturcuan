@@ -7,6 +7,7 @@ import {
   ArrowRightLeft,
   ArrowUpRight,
   RefreshCw,
+  Undo2,
   UserRound,
 } from 'lucide-react';
 import DashboardHeaderActions from '@/components/DashboardHeaderActions';
@@ -30,6 +31,10 @@ type ActivityItem = {
   toAccountName: string | null;
   actorName: string | null;
   actorRole: string | null;
+  sourceActivityId: string | null;
+  canRestore: boolean;
+  restored: boolean;
+  restoreUnavailableReason: string | null;
 };
 
 type ActivityResponse = { items: ActivityItem[] };
@@ -111,6 +116,9 @@ export default function ActivityPage() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [restoringId, setRestoringId] = useState<string | null>(null);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
+  const [restoreErrorId, setRestoreErrorId] = useState<string | null>(null);
 
   const loadActivity = useCallback(async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true);
@@ -128,6 +136,31 @@ export default function ActivityPage() {
       setRefreshing(false);
     }
   }, []);
+
+  const restoreActivity = useCallback(async (item: ActivityItem) => {
+    if (!item.canRestore || !item.sourceActivityId) return;
+    const confirmed = window.confirm(
+      'Pulihkan data ini? Saldo dan laporan akan dikembalikan seperti sebelum dihapus.'
+    );
+    if (!confirmed) return;
+
+    setRestoringId(item.id);
+    setRestoreError(null);
+    setRestoreErrorId(null);
+    try {
+      const response = await fetch(`/api/activity/${item.sourceActivityId}/restore`, {
+        method: 'POST',
+      });
+      const payload = (await response.json().catch(() => null)) as { error?: string } | null;
+      if (!response.ok) throw new Error(payload?.error || 'Gagal memulihkan data');
+      await loadActivity(true);
+    } catch (reason) {
+      setRestoreErrorId(item.id);
+      setRestoreError(reason instanceof Error ? reason.message : 'Gagal memulihkan data');
+    } finally {
+      setRestoringId(null);
+    }
+  }, [loadActivity]);
 
   useEffect(() => {
     // The initial fetch intentionally hydrates this client-only activity feed.
@@ -314,10 +347,36 @@ export default function ActivityPage() {
                       </div>
                     ) : null}
                   </div>
-                  <div style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
+                  <div className="activity-item-actions">
                     <strong style={{ color: meta.color, fontSize: '0.88rem' }}>
                       {meta.amountPrefix}{formatCurrency(Math.abs(item.amount))}
                     </strong>
+                    {item.restored ? (
+                      <span className="activity-restored-badge">Sudah dipulihkan</span>
+                    ) : null}
+                    {item.restoreUnavailableReason ? (
+                      <span
+                        className="activity-restore-unavailable"
+                        title={item.restoreUnavailableReason}
+                      >
+                        Tidak dapat dipulihkan otomatis
+                      </span>
+                    ) : null}
+                    {item.canRestore ? (
+                      <button
+                        type="button"
+                        className="activity-restore-button"
+                        onClick={() => void restoreActivity(item)}
+                        disabled={restoringId === item.id}
+                        aria-label={`Pulihkan ${item.title.toLowerCase()}`}
+                      >
+                        <Undo2 size={13} />
+                        {restoringId === item.id ? 'Memulihkan…' : 'Pulihkan'}
+                      </button>
+                    ) : null}
+                    {restoreError && restoreErrorId === item.id && restoringId === null && item.canRestore ? (
+                      <span className="activity-restore-error">{restoreError}</span>
+                    ) : null}
                   </div>
                 </div>
               );

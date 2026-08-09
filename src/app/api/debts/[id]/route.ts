@@ -324,7 +324,11 @@ export async function DELETE(
 
     const existing = await prisma.debt.findFirst({
       where: { id, companyId },
-      include: { payments: true },
+      include: {
+        payments: true,
+        installments: true,
+        openingTransaction: true,
+      },
     });
     if (!existing) {
       return NextResponse.json({ error: 'Data tidak ditemukan' }, { status: 404 });
@@ -356,7 +360,61 @@ export async function DELETE(
       title: existing.type === 'UTANG' ? 'Utang dihapus' : 'Piutang dihapus',
       description: existing.title,
       amount: existing.type === 'UTANG' ? -existing.amount : existing.amount,
-      metadata: { type: existing.type },
+      metadata: {
+        type: existing.type,
+        snapshot:
+          existing.payments.length > 0
+            ? { version: 1, restorable: false, restoreReason: 'Memiliki riwayat pembayaran' }
+            : {
+                version: 1,
+                companyId: existing.companyId,
+                debt: {
+                  id: existing.id,
+                  companyId: existing.companyId,
+                  contactId: existing.contactId,
+                  type: existing.type,
+                  title: existing.title,
+                  description: existing.description,
+                  amount: existing.amount,
+                  tenorMonths: existing.tenorMonths,
+                  interestRatePercent: existing.interestRatePercent,
+                  interestPeriod: existing.interestPeriod,
+                  totalInterest: existing.totalInterest,
+                  totalPayable: existing.totalPayable,
+                  issueDate: existing.issueDate.toISOString(),
+                  dueDate: existing.dueDate?.toISOString() ?? null,
+                  status: existing.status,
+                  accountId: existing.accountId,
+                  createdById: existing.createdById,
+                  createdAt: existing.createdAt.toISOString(),
+                },
+                openingTransaction: existing.openingTransaction
+                  ? {
+                      id: existing.openingTransaction.id,
+                      date: existing.openingTransaction.date.toISOString(),
+                      amount: existing.openingTransaction.amount,
+                      description: existing.openingTransaction.description,
+                      type: existing.openingTransaction.type,
+                      categoryId: existing.openingTransaction.categoryId,
+                      accountId: existing.openingTransaction.accountId,
+                      allocationCategoryId: existing.openingTransaction.allocationCategoryId,
+                      companyId: existing.openingTransaction.companyId,
+                      createdById: existing.openingTransaction.createdById,
+                      createdAt: existing.openingTransaction.createdAt.toISOString(),
+                    }
+                  : null,
+                installments: existing.installments.map((installment) => ({
+                  id: installment.id,
+                  sequence: installment.sequence,
+                  dueDate: installment.dueDate.toISOString(),
+                  principalDue: installment.principalDue,
+                  interestDue: installment.interestDue,
+                  amountDue: installment.amountDue,
+                  paidAmount: installment.paidAmount,
+                  status: installment.status,
+                })),
+              },
+      },
     });
     await invalidateCompanyData(companyId);
     return NextResponse.json({ ok: true });

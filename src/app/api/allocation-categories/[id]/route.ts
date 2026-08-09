@@ -108,6 +108,7 @@ export async function DELETE(
 
     const existing = await prisma.allocationCategory.findFirst({
       where: { id, companyId },
+      include: { budgets: true },
     });
 
     if (!existing) {
@@ -131,7 +132,29 @@ export async function DELETE(
       resourceId: existing.id,
       title: 'Kantong dihapus',
       description: existing.name,
-      metadata: { accountId: existing.accountId },
+      metadata: {
+        accountId: existing.accountId,
+        snapshot: {
+          version: 1,
+          id: existing.id,
+          name: existing.name,
+          color: existing.color,
+          icon: existing.icon,
+          sortOrder: existing.sortOrder,
+          kind: existing.kind,
+          sharePercent: existing.sharePercent,
+          companyId: existing.companyId,
+          accountId: existing.accountId,
+          allocationGroupId: existing.allocationGroupId,
+          budgets: existing.budgets.map((budget) => ({
+            id: budget.id,
+            mode: budget.mode,
+            percentage: budget.percentage,
+            nominalAmount: budget.nominalAmount,
+            period: budget.period,
+          })),
+        },
+      },
     });
     await invalidateCompanyData(companyId);
     return NextResponse.json({ message: 'Pos alokasi berhasil dihapus' });

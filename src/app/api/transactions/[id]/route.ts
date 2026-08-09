@@ -152,7 +152,23 @@ export async function DELETE(
       title: 'Transaksi dihapus',
       description: existing.description,
       amount: existing.type === 'INCOME' ? existing.amount : -existing.amount,
-      metadata: { type: existing.type },
+      metadata: {
+        type: existing.type,
+        snapshot: {
+          version: 1,
+          id: existing.id,
+          date: existing.date.toISOString(),
+          amount: existing.amount,
+          description: existing.description,
+          type: existing.type,
+          categoryId: existing.categoryId,
+          accountId: existing.accountId,
+          allocationCategoryId: existing.allocationCategoryId,
+          companyId: existing.companyId,
+          createdById: existing.createdById,
+          createdAt: existing.createdAt.toISOString(),
+        },
+      },
     });
     await invalidateCompanyData(companyId);
     return NextResponse.json({ message: 'Transaksi berhasil dihapus' });

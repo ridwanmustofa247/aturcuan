@@ -144,8 +144,18 @@ export async function deleteAccountTransfer(
 ): Promise<
   TransferServiceResult<{
     id: string;
+    date: Date;
     amount: number;
     description: string | null;
+    fromAccountId: string;
+    toAccountId: string;
+    companyId: string;
+    createdById: string;
+    purpose: string | null;
+    recommendationId: string | null;
+    recommendationAmount: number | null;
+    recommendationDetails: Prisma.JsonValue | null;
+    createdAt: Date;
     fromAccount: { name: string };
     toAccount: { name: string };
   }>
@@ -154,10 +164,18 @@ export async function deleteAccountTransfer(
     where: { id: transferId, companyId },
     select: {
       id: true,
+      date: true,
       amount: true,
       description: true,
       fromAccountId: true,
       toAccountId: true,
+      companyId: true,
+      createdById: true,
+      purpose: true,
+      recommendationId: true,
+      recommendationAmount: true,
+      recommendationDetails: true,
+      createdAt: true,
       fromAccount: { select: { name: true } },
       toAccount: { select: { name: true } },
     },
