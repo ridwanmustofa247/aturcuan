@@ -1,3 +1,4 @@
+import { writeWorkspaceActivity } from '@/lib/workspace-activity';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import {
@@ -187,6 +188,17 @@ export async function POST(req: Request) {
       });
     });
 
+    await writeWorkspaceActivity({
+      companyId,
+      actorUserId: userId,
+      action: 'CREATE',
+      resourceType: 'DEBT',
+      resourceId: debt.id,
+      title: type === 'UTANG' ? 'Utang ditambahkan' : 'Piutang ditambahkan',
+      description: title,
+      amount: type === 'UTANG' ? -amount : amount,
+      metadata: { type, contactName: contact.name },
+    });
     await invalidateCompanyData(companyId);
     return NextResponse.json(serializeDebt(debt), { status: 201 });
   } catch (error) {

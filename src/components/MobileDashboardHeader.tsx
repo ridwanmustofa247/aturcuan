@@ -6,6 +6,7 @@ import BrandLogo from '@/components/BrandLogo';
 
 const PAGE_TITLES: Record<string, string> = {
   '/dashboard': 'Dashboard',
+  '/activity': 'Aktivitas',
   '/transactions': 'Transaksi',
   '/income': 'Pemasukan',
   '/expenses': 'Pengeluaran',
@@ -27,6 +28,7 @@ const PAGE_TITLES: Record<string, string> = {
 
 const PAGE_DESCRIPTIONS: Record<string, string> = {
   '/dashboard': 'Pantau posisi keuangan dan aktivitas terbaru',
+  '/activity': 'Pantau pemasukan, pengeluaran, dan transfer terbaru',
   '/transactions': 'Catat dan kelola semua uang masuk maupun keluar',
   '/debts': 'Catat utang, piutang, dan pelunasan yang masuk ke kas',
   '/payroll': 'Kelola karyawan, absensi, gajian bulanan, dan slip gaji',

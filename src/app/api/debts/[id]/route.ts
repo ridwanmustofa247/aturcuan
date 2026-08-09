@@ -21,6 +21,7 @@ import {
 import { requireSensitiveAccessForUser } from '@/lib/two-factor';
 import { requireCompanyAccess } from '@/lib/api-auth';
 import { invalidateCompanyData } from '@/lib/cache/company-view-cache';
+import { writeWorkspaceActivity } from '@/lib/workspace-activity';
 
 export async function GET(
   _req: Request,
@@ -99,6 +100,17 @@ export async function PUT(
           include: debtDetailInclude,
         });
       });
+      await writeWorkspaceActivity({
+        companyId,
+        actorUserId: userId,
+        action: 'UPDATE',
+        resourceType: 'DEBT',
+        resourceId: existing.id,
+        title: existing.type === 'UTANG' ? 'Utang dibatalkan' : 'Piutang dibatalkan',
+        description: existing.title,
+        amount: existing.type === 'UTANG' ? -existing.amount : existing.amount,
+        metadata: { type: existing.type, status: 'CANCELED' },
+      });
       await invalidateCompanyData(companyId);
       return NextResponse.json(serializeDebt(debt));
     }
@@ -125,6 +137,17 @@ export async function PUT(
         where: { id },
         data: { title, description, contactId },
         include: debtListInclude,
+      });
+      await writeWorkspaceActivity({
+        companyId,
+        actorUserId: userId,
+        action: 'UPDATE',
+        resourceType: 'DEBT',
+        resourceId: existing.id,
+        title: 'Utang/piutang diperbarui',
+        description: title,
+        amount: existing.type === 'UTANG' ? -existing.amount : existing.amount,
+        metadata: { type: existing.type },
       });
       await invalidateCompanyData(companyId);
       return NextResponse.json(serializeDebt(debt));
@@ -260,6 +283,17 @@ export async function PUT(
       });
     });
 
+    await writeWorkspaceActivity({
+      companyId,
+      actorUserId: userId,
+      action: 'UPDATE',
+      resourceType: 'DEBT',
+      resourceId: existing.id,
+      title: 'Utang/piutang diperbarui',
+      description: title,
+      amount: existing.type === 'UTANG' ? -amount : amount,
+      metadata: { type: existing.type },
+    });
     await invalidateCompanyData(companyId);
     return NextResponse.json(serializeDebt(debt));
   } catch (error) {
@@ -313,6 +347,17 @@ export async function DELETE(
       await tx.debt.delete({ where: { id } });
     });
 
+    await writeWorkspaceActivity({
+      companyId,
+      actorUserId: userId,
+      action: 'DELETE',
+      resourceType: 'DEBT',
+      resourceId: existing.id,
+      title: existing.type === 'UTANG' ? 'Utang dihapus' : 'Piutang dihapus',
+      description: existing.title,
+      amount: existing.type === 'UTANG' ? -existing.amount : existing.amount,
+      metadata: { type: existing.type },
+    });
     await invalidateCompanyData(companyId);
     return NextResponse.json({ ok: true });
   } catch (error) {

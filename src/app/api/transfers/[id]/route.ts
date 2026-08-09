@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { requireSensitiveAccessForUser } from '@/lib/two-factor';
 import { requireCompanyAccess } from '@/lib/api-auth';
 import { deleteAccountTransfer } from '@/lib/transfers';
+import { writeWorkspaceActivity } from '@/lib/workspace-activity';
 
 export async function DELETE(
   _req: Request,
@@ -25,6 +26,20 @@ export async function DELETE(
       );
     }
 
+    await writeWorkspaceActivity({
+      companyId,
+      actorUserId: userId,
+      action: 'DELETE',
+      resourceType: 'TRANSFER',
+      resourceId: result.value.id,
+      title: 'Transfer antar rekening dihapus',
+      description: result.value.description,
+      amount: -result.value.amount,
+      metadata: {
+        fromAccountName: result.value.fromAccount.name,
+        toAccountName: result.value.toAccount.name,
+      },
+    });
     return NextResponse.json({ message: 'Transfer berhasil dihapus' });
   } catch (error) {
     console.error('API Error:', error);

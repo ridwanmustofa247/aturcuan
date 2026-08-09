@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { requireCompanyAccess } from '@/lib/api-auth';
 import { createAccountTransfer } from '@/lib/transfers';
+import { writeWorkspaceActivity } from '@/lib/workspace-activity';
 
 export async function GET() {
   try {
@@ -51,6 +52,20 @@ export async function POST(req: Request) {
         { status: result.status }
       );
     }
+    await writeWorkspaceActivity({
+      companyId,
+      actorUserId: userId,
+      action: 'CREATE',
+      resourceType: 'TRANSFER',
+      resourceId: result.value.id,
+      title: 'Transfer antar rekening dibuat',
+      description: result.value.description,
+      amount: -result.value.amount,
+      metadata: {
+        fromAccountName: result.value.fromAccount?.name,
+        toAccountName: result.value.toAccount?.name,
+      },
+    });
     return NextResponse.json(result.value, { status: 201 });
   } catch (error) {
     console.error('API Error:', error);

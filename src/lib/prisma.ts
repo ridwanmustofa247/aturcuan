@@ -2,7 +2,7 @@ import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 
 /** Bump when adding models so HMR drops a stale PrismaClient. */
-const PRISMA_SCHEMA_VERSION = 21;
+const PRISMA_SCHEMA_VERSION = 22;
 
 const globalForPrisma = globalThis as unknown as {
   prisma: PrismaClient | undefined;
@@ -70,6 +70,13 @@ function getPrismaClient() {
         | { planEntitlementConfig?: { findMany?: unknown } }
         | undefined
     )?.planEntitlementConfig?.findMany === 'function';
+  const hasWorkspaceActivity =
+    typeof (
+      cached as
+        | { workspaceActivityLog?: { findMany?: unknown } }
+        | undefined
+    )?.workspaceActivityLog?.findMany === 'function';
+
   const hasAllocationTracking =
     typeof (
       cached as
@@ -91,6 +98,7 @@ function getPrismaClient() {
     hasWhatsAppAudit &&
     hasMarketplace &&
     hasAdminRoadmap &&
+    hasWorkspaceActivity &&
     hasAllocationTracking
   ) {
     return cached;

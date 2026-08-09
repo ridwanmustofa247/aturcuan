@@ -5,6 +5,7 @@ import { requireCompanyAccess } from '@/lib/api-auth';
 import { subscriptionError } from '@/lib/subscription/enforce';
 import { requireAccountWritable } from '@/lib/subscription/resource-lock';
 import { invalidateCompanyData } from '@/lib/cache/company-view-cache';
+import { writeWorkspaceActivity } from '@/lib/workspace-activity';
 
 export async function PUT(
   req: Request,
@@ -13,7 +14,7 @@ export async function PUT(
   try {
     const authResult = await requireCompanyAccess({ write: true });
     if (!authResult.ok) return authResult.response;
-    const { companyId } = authResult.auth;
+    const { companyId, userId } = authResult.auth;
     const { id } = await params;
 
     const existing = await prisma.account.findFirst({ where: { id, companyId } });
@@ -37,6 +38,17 @@ export async function PUT(
       },
     });
 
+    await writeWorkspaceActivity({
+      companyId,
+      actorUserId: userId,
+      action: 'UPDATE',
+      resourceType: 'ACCOUNT',
+      resourceId: updated.id,
+      title: 'Rekening diperbarui',
+      description: updated.name,
+      amount: updated.initialBalance,
+      metadata: { type: updated.type },
+    });
     await invalidateCompanyData(companyId);
     return NextResponse.json(updated);
   } catch (error) {
@@ -92,6 +104,17 @@ export async function DELETE(
     }
 
     await prisma.account.delete({ where: { id } });
+    await writeWorkspaceActivity({
+      companyId,
+      actorUserId: userId,
+      action: 'DELETE',
+      resourceType: 'ACCOUNT',
+      resourceId: existing.id,
+      title: 'Rekening dihapus',
+      description: existing.name,
+      amount: existing.initialBalance,
+      metadata: { type: existing.type },
+    });
     await invalidateCompanyData(companyId);
     return NextResponse.json({ message: 'Rekening berhasil dihapus' });
   } catch (error) {

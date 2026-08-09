@@ -6,6 +6,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import {
   LayoutDashboard,
+  Activity,
   ArrowLeftRight,
   FileBarChart,
   Settings,
@@ -37,6 +38,7 @@ import SupportUnreadBadge from '@/components/SupportUnreadBadge';
 const SIDEBAR_COLLAPSE_KEY = 'aturcuan-sidebar-collapsed';
 const LEGACY_SIDEBAR_COLLAPSE_KEY = 'laporanku-sidebar-collapsed';
 const GLOBAL_PAGE_HEADER_ROUTES = new Set([
+  '/activity',
   '/transactions',
   '/invoices',
   '/debts',
@@ -121,6 +123,7 @@ function DashboardSidebar({
       section: 'UTAMA',
       items: [
         { name: 'Dashboard', path: '/dashboard', icon: LayoutDashboard },
+        { name: 'Aktivitas', path: '/activity', icon: Activity },
         { name: 'Transaksi', path: '/transactions', icon: ArrowLeftRight },
         {
           name: 'Invoice & Penjualan',

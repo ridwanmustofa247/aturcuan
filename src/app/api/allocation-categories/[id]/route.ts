@@ -6,6 +6,7 @@ import { requireCompanyAccess } from '@/lib/api-auth';
 import { subscriptionError } from '@/lib/subscription/enforce';
 import { requireAllocationWritable } from '@/lib/subscription/resource-lock';
 import { invalidateCompanyData } from '@/lib/cache/company-view-cache';
+import { writeWorkspaceActivity } from '@/lib/workspace-activity';
 
 const accountSelect = { id: true, name: true, color: true, type: true };
 
@@ -21,7 +22,7 @@ export async function PUT(
   try {
     const authResult = await requireCompanyAccess({ write: true });
     if (!authResult.ok) return authResult.response;
-    const { companyId } = authResult.auth;
+    const { companyId, userId } = authResult.auth;
     const { id } = await params;
 
     const body = await req.json();
@@ -73,6 +74,16 @@ export async function PUT(
       include: includeRelations,
     });
 
+    await writeWorkspaceActivity({
+      companyId,
+      actorUserId: userId,
+      action: 'UPDATE',
+      resourceType: 'POCKET',
+      resourceId: updated.id,
+      title: 'Kantong diperbarui',
+      description: updated.name,
+      metadata: { accountName: updated.account?.name },
+    });
     await invalidateCompanyData(companyId);
     return NextResponse.json(updated);
   } catch (error) {
@@ -112,6 +123,16 @@ export async function DELETE(
     });
     await prisma.allocationCategory.delete({ where: { id } });
 
+    await writeWorkspaceActivity({
+      companyId,
+      actorUserId: userId,
+      action: 'DELETE',
+      resourceType: 'POCKET',
+      resourceId: existing.id,
+      title: 'Kantong dihapus',
+      description: existing.name,
+      metadata: { accountId: existing.accountId },
+    });
     await invalidateCompanyData(companyId);
     return NextResponse.json({ message: 'Pos alokasi berhasil dihapus' });
   } catch (error) {

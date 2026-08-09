@@ -20,6 +20,7 @@ import {
 import { requireSensitiveAccessForUser } from '@/lib/two-factor';
 import { requireCompanyAccess } from '@/lib/api-auth';
 import { invalidateCompanyData } from '@/lib/cache/company-view-cache';
+import { writeWorkspaceActivity } from '@/lib/workspace-activity';
 
 export async function GET(
   _req: Request,
@@ -201,6 +202,23 @@ export async function POST(
       return { payment, debt: serializeDebt(refreshed) };
     });
 
+    await writeWorkspaceActivity({
+      companyId,
+      actorUserId: userId,
+      action: 'CREATE',
+      resourceType: 'TRANSACTION',
+      resourceId: result.payment.transactionId,
+      title: debt.type === 'UTANG' ? 'Pembayaran utang dicatat' : 'Penerimaan piutang dicatat',
+      description: result.payment.note || debt.title,
+      amount: debt.type === 'UTANG' ? -result.payment.amount : result.payment.amount,
+      metadata: {
+        type: txType,
+        debtType: debt.type,
+        debtId: id,
+        paymentId: result.payment.id,
+        accountName: result.payment.account?.name,
+      },
+    });
     await invalidateCompanyData(companyId);
     return NextResponse.json(result, { status: 201 });
   } catch (error) {
@@ -234,6 +252,7 @@ export async function DELETE(
 
     const payment = await prisma.debtPayment.findFirst({
       where: { id: paymentId, debtId, companyId },
+      include: { account: { select: { name: true } } },
     });
     if (!payment) {
       return NextResponse.json({ error: 'Pembayaran tidak ditemukan' }, { status: 404 });
@@ -262,6 +281,22 @@ export async function DELETE(
       await tx.debt.update({ where: { id: debtId }, data: { status } });
     });
 
+    await writeWorkspaceActivity({
+      companyId,
+      actorUserId: userId,
+      action: 'DELETE',
+      resourceType: 'TRANSACTION',
+      resourceId: payment.transactionId || payment.id,
+      title: debt.type === 'UTANG' ? 'Pembayaran utang dihapus' : 'Penerimaan piutang dihapus',
+      description: payment.note || debt.title,
+      amount: debt.type === 'UTANG' ? -payment.amount : payment.amount,
+      metadata: {
+        debtType: debt.type,
+        debtId,
+        paymentId: payment.id,
+        accountName: payment.account?.name,
+      },
+    });
     await invalidateCompanyData(companyId);
     return NextResponse.json({ ok: true });
   } catch (error) {

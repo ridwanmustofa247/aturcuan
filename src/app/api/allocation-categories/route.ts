@@ -1,3 +1,4 @@
+import { writeWorkspaceActivity } from '@/lib/workspace-activity';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { ALLOCATION_KIND } from '@/lib/bootstrap-company';
@@ -35,7 +36,7 @@ export async function POST(req: Request) {
   try {
     const authResult = await requireCompanyAccess({ write: true });
     if (!authResult.ok) return authResult.response;
-    const { companyId } = authResult.auth;
+    const { companyId, userId } = authResult.auth;
 
     const body = await req.json();
     const { name, color, icon, accountId } = body;
@@ -76,6 +77,16 @@ export async function POST(req: Request) {
       include: includeRelations,
     });
 
+    await writeWorkspaceActivity({
+      companyId,
+      actorUserId: userId,
+      action: 'CREATE',
+      resourceType: 'POCKET',
+      resourceId: category.id,
+      title: 'Kantong ditambahkan',
+      description: category.name,
+      metadata: { accountName: category.account?.name },
+    });
     await invalidateCompanyData(companyId);
     return NextResponse.json(category, { status: 201 });
   } catch (error) {

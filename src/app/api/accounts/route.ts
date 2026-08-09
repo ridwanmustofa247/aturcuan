@@ -1,3 +1,4 @@
+import { writeWorkspaceActivity } from '@/lib/workspace-activity';
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { computeAccountBalances } from '@/lib/accounts';
@@ -54,7 +55,7 @@ export async function POST(req: Request) {
   try {
     const authResult = await requireCompanyAccess({ write: true });
     if (!authResult.ok) return authResult.response;
-    const { companyId } = authResult.auth;
+    const { companyId, userId } = authResult.auth;
 
     const body = await req.json();
     const { name, type, initialBalance, color } = body;
@@ -79,6 +80,17 @@ export async function POST(req: Request) {
       },
     });
 
+    await writeWorkspaceActivity({
+      companyId,
+      actorUserId: userId,
+      action: 'CREATE',
+      resourceType: 'ACCOUNT',
+      resourceId: account.id,
+      title: 'Rekening ditambahkan',
+      description: account.name,
+      amount: account.initialBalance,
+      metadata: { type: account.type },
+    });
     await invalidateCompanyData(companyId);
     return NextResponse.json(account, { status: 201 });
   } catch (error) {

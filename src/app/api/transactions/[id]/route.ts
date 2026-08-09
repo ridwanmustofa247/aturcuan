@@ -10,6 +10,7 @@ import { requireCompanyAccess } from '@/lib/api-auth';
 import { subscriptionError } from '@/lib/subscription/enforce';
 import { requireAccountWritable } from '@/lib/subscription/resource-lock';
 import { invalidateCompanyData } from '@/lib/cache/company-view-cache';
+import { writeWorkspaceActivity } from '@/lib/workspace-activity';
 
 export async function PUT(
   req: Request,
@@ -18,7 +19,7 @@ export async function PUT(
   try {
     const authResult = await requireCompanyAccess({ write: true });
     if (!authResult.ok) return authResult.response;
-    const { companyId } = authResult.auth;
+    const { companyId, userId } = authResult.auth;
     const { id } = await params;
 
     const body = await req.json();
@@ -96,6 +97,17 @@ export async function PUT(
       return row;
     });
 
+    await writeWorkspaceActivity({
+      companyId,
+      actorUserId: userId,
+      action: 'UPDATE',
+      resourceType: 'TRANSACTION',
+      resourceId: updated.id,
+      title: 'Transaksi diperbarui',
+      description: updated.description,
+      amount: updated.type === 'INCOME' ? updated.amount : -updated.amount,
+      metadata: { type: updated.type },
+    });
     await invalidateCompanyData(companyId);
     return NextResponse.json(updated);
   } catch (error) {
@@ -131,6 +143,17 @@ export async function DELETE(
       await db.transaction.delete({ where: { id } });
     });
 
+    await writeWorkspaceActivity({
+      companyId,
+      actorUserId: userId,
+      action: 'DELETE',
+      resourceType: 'TRANSACTION',
+      resourceId: existing.id,
+      title: 'Transaksi dihapus',
+      description: existing.description,
+      amount: existing.type === 'INCOME' ? existing.amount : -existing.amount,
+      metadata: { type: existing.type },
+    });
     await invalidateCompanyData(companyId);
     return NextResponse.json({ message: 'Transaksi berhasil dihapus' });
   } catch (error) {

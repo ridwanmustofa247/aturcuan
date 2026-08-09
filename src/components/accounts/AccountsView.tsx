@@ -469,17 +469,17 @@ export default function AccountsView() {
         key={acc.id}
         className={nested ? undefined : 'glass-card'}
         style={{
-          padding: nested ? '12px 14px' : '16px 18px',
+          padding: nested ? '9px 11px' : '12px 14px',
           background: nested ? 'var(--bg-secondary)' : undefined,
           borderRadius: nested ? '10px' : undefined,
         }}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-          <div style={{ display: 'flex', gap: '12px', alignItems: 'center', minWidth: 0 }}>
+          <div style={{ display: 'flex', gap: '9px', alignItems: 'center', minWidth: 0 }}>
             <div
               style={{
-                width: nested ? '32px' : '36px',
-                height: nested ? '32px' : '36px',
+                width: nested ? '28px' : '32px',
+                height: nested ? '28px' : '32px',
                 borderRadius: '10px',
                 background: `${acc.color}20`,
                 color: acc.color,
@@ -555,9 +555,9 @@ export default function AccountsView() {
         <div
           className="currency"
           style={{
-            fontSize: nested ? '1.1rem' : '1.25rem',
+            fontSize: nested ? '1rem' : '1.1rem',
             fontWeight: 700,
-            marginTop: '12px',
+            marginTop: '8px',
             color: acc.balance >= 0 ? 'var(--emerald)' : 'var(--rose)',
           }}
         >
@@ -566,7 +566,7 @@ export default function AccountsView() {
         {summary && (
           <div
             className="account-card-meta"
-            style={{ marginTop: '10px', fontSize: '0.75rem', color: 'var(--text-secondary)' }}
+            style={{ marginTop: '6px', fontSize: '0.72rem', color: 'var(--text-secondary)' }}
           >
             <span>Kantong tertaut: {formatCurrency(summary.pocketTotal)}</span>
             <span
@@ -614,25 +614,25 @@ export default function AccountsView() {
           <DashboardHeaderActions>
             <button
               className="btn btn-primary"
-              data-tour="accounts-add"
-              onClick={() => {
-                setAccForm({ id: '', name: '', type: 'CASH', initialBalance: '0', color: '#10b981' });
-                setIsAccModalOpen(true);
-              }}
+              data-tour="accounts-transfer"
+              onClick={() => openTransfer()}
+              disabled={accounts.length < 2}
             >
-              <Plus size={18} />{' '}
-              <span className="dashboard-header-action-label" data-mobile-label="Tambah">
-                Tambah Rekening
+              <ArrowRightLeft size={18} />{' '}
+              <span className="dashboard-header-action-label" data-mobile-label="Transfer">
+                Transfer
               </span>
             </button>
           </DashboardHeaderActions>
           <button
             className="btn btn-secondary"
-            data-tour="accounts-transfer"
-            onClick={() => openTransfer()}
-            disabled={accounts.length < 2}
+            data-tour="accounts-add"
+            onClick={() => {
+              setAccForm({ id: '', name: '', type: 'CASH', initialBalance: '0', color: '#10b981' });
+              setIsAccModalOpen(true);
+            }}
           >
-            <ArrowRightLeft size={18} /> Transfer
+            <Plus size={18} /> Tambah Rekening
           </button>
           <button
             className="btn btn-secondary"
@@ -835,17 +835,17 @@ export default function AccountsView() {
             items={accounts}
             onReorder={handleReorderAccounts}
             disabled={!isReorderMode}
-            style={{ display: 'grid', gap: '12px' }}
+            style={{ display: 'grid', gap: '8px' }}
             renderItem={(acc) => renderAccountCard(acc)}
           />
           ) : (
-            <div style={{ display: 'grid', gap: '16px' }}>
+            <div style={{ display: 'grid', gap: '8px' }}>
               {groupsWithBalances.map((g) => (
                 <div
                   key={g.id}
                   className="glass-card"
                   style={{
-                    padding: '16px 18px',
+                    padding: '12px 14px',
                     borderLeft: `3px solid ${g.color || '#3b82f6'}`,
                   }}
                 >
@@ -855,7 +855,7 @@ export default function AccountsView() {
                       justifyContent: 'space-between',
                       alignItems: 'flex-start',
                       gap: '12px',
-                      marginBottom: '12px',
+                      marginBottom: '8px',
                     }}
                   >
                     <div style={{ minWidth: 0 }}>
@@ -892,7 +892,7 @@ export default function AccountsView() {
                       </button>
                     </div>
                   </div>
-                  <div style={{ display: 'grid', gap: '10px' }}>
+                  <div style={{ display: 'grid', gap: '8px' }}>
                     {g.members.map((acc) => renderAccountCard(acc, true))}
                     {g.members.length === 0 && (
                       <p style={{ margin: 0, fontSize: '0.8125rem', color: 'var(--text-muted)' }}>
@@ -917,7 +917,7 @@ export default function AccountsView() {
                       Tanpa grup
                     </h4>
                   )}
-                  <div style={{ display: 'grid', gap: '12px' }}>
+                  <div style={{ display: 'grid', gap: '8px' }}>
                     {ungroupedAccounts.map((acc) => renderAccountCard(acc))}
                   </div>
                 </div>

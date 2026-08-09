@@ -9,6 +9,7 @@ import {
 import { subscriptionError } from '@/lib/subscription/enforce';
 import { requireCompanyAccess } from '@/lib/api-auth';
 import { getCachedCompanyView } from '@/lib/cache/company-view-cache';
+import { writeWorkspaceActivity } from '@/lib/workspace-activity';
 
 export async function GET(req: Request) {
   try {
@@ -91,6 +92,18 @@ export async function POST(req: Request) {
       if (result.violation) return subscriptionError(result.violation);
       return NextResponse.json({ error: result.error }, { status: result.status });
     }
+
+    await writeWorkspaceActivity({
+      companyId,
+      actorUserId: userId,
+      action: 'CREATE',
+      resourceType: 'TRANSACTION',
+      resourceId: result.transaction.id,
+      title: result.transaction.type === 'INCOME' ? 'Pemasukan dicatat' : 'Pengeluaran dicatat',
+      description: result.transaction.description,
+      amount: result.transaction.type === 'INCOME' ? result.transaction.amount : -result.transaction.amount,
+      metadata: { type: result.transaction.type },
+    });
 
     return NextResponse.json(result.transaction, { status: 201 });
   } catch (error) {

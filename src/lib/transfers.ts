@@ -141,10 +141,26 @@ async function createTransferRecord(
 export async function deleteAccountTransfer(
   companyId: string,
   transferId: string
-): Promise<TransferServiceResult<{ id: string }>> {
+): Promise<
+  TransferServiceResult<{
+    id: string;
+    amount: number;
+    description: string | null;
+    fromAccount: { name: string };
+    toAccount: { name: string };
+  }>
+> {
   const existing = await prisma.accountTransfer.findFirst({
     where: { id: transferId, companyId },
-    select: { id: true, fromAccountId: true, toAccountId: true },
+    select: {
+      id: true,
+      amount: true,
+      description: true,
+      fromAccountId: true,
+      toAccountId: true,
+      fromAccount: { select: { name: true } },
+      toAccount: { select: { name: true } },
+    },
   });
   if (!existing) {
     return { ok: false, error: 'Transfer tidak ditemukan', status: 404 };
@@ -160,5 +176,5 @@ export async function deleteAccountTransfer(
 
   await prisma.accountTransfer.delete({ where: { id: existing.id } });
   await invalidateCompanyData(companyId);
-  return { ok: true, value: { id: existing.id } };
+  return { ok: true, value: existing };
 }

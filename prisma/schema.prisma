@@ -101,6 +101,7 @@ model User {
   supportTicketsAssigned   SupportTicket[]         @relation("SupportTicketAssignee")
   supportMessages          SupportMessage[]
   supportTicketReads       SupportTicketRead[]
+  workspaceActivityLogs    WorkspaceActivityLog[]  @relation("WorkspaceActivityActor")
 }
 
 model DeviceSession {
@@ -405,6 +406,28 @@ model Company {
   billingEntitlements       BillingEntitlement[]
   billingCheckoutSessions   BillingCheckoutSession[]
   supportTickets            SupportTicket[]
+  workspaceActivityLogs     WorkspaceActivityLog[]
+}
+
+/// User-facing audit trail for important workspace activity.
+model WorkspaceActivityLog {
+  id           String   @id @default(cuid())
+  companyId    String
+  actorUserId  String?
+  action       String
+  resourceType String
+  resourceId   String?
+  title        String
+  description  String?
+  amount       Float?
+  metadataJson String?
+  createdAt    DateTime @default(now())
+  company      Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  actor        User?    @relation("WorkspaceActivityActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([companyId, createdAt])
+  @@index([companyId, resourceType, createdAt])
+  @@index([actorUserId, createdAt])
 }
 
 model SupportTicket {
