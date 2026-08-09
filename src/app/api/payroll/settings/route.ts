@@ -12,6 +12,8 @@ type PayslipSettingsRow = {
   logo: string | null;
   payslipSignature: string | null;
   payslipSignerName: string | null;
+  payslipPrimaryColor: string | null;
+  payslipAccentColor: string | null;
 };
 
 async function getPayslipSettings(companyId: string): Promise<PayslipSettingsRow | null> {
@@ -24,6 +26,8 @@ async function getPayslipSettings(companyId: string): Promise<PayslipSettingsRow
       logo: true,
       payslipSignature: true,
       payslipSignerName: true,
+      payslipPrimaryColor: true,
+      payslipAccentColor: true,
     },
   });
 }
@@ -63,6 +67,29 @@ export async function PUT(req: Request) {
     const removeLogo = formData.get('removeLogo') === 'true';
     const removeSignature = formData.get('removeSignature') === 'true';
     const signerRaw = formData.get('payslipSignerName');
+    const nameRaw = formData.get('name');
+    const phoneRaw = formData.get('phone');
+    const addressRaw = formData.get('address');
+    const companyName = nameRaw != null ? String(nameRaw).trim() : undefined;
+    const companyPhone = phoneRaw != null ? String(phoneRaw).trim() : undefined;
+    const companyAddress = addressRaw != null ? String(addressRaw).trim() : undefined;
+    if (companyName !== undefined && (companyName.length < 2 || companyName.length > 160)) {
+      return NextResponse.json({ error: 'Nama perusahaan harus 2-160 karakter' }, { status: 400 });
+    }
+    if (companyPhone !== undefined && companyPhone.length > 40) {
+      return NextResponse.json({ error: 'Nomor telepon maksimal 40 karakter' }, { status: 400 });
+    }
+    if (companyAddress !== undefined && companyAddress.length > 500) {
+      return NextResponse.json({ error: 'Alamat maksimal 500 karakter' }, { status: 400 });
+    }
+    const primaryColorRaw = formData.get('payslipPrimaryColor');
+    const accentColorRaw = formData.get('payslipAccentColor');
+    const hexColor = /^#[0-9a-fA-F]{6}$/;
+    const payslipPrimaryColor = primaryColorRaw != null ? String(primaryColorRaw).trim() : undefined;
+    const payslipAccentColor = accentColorRaw != null ? String(accentColorRaw).trim() : undefined;
+    if ((payslipPrimaryColor && !hexColor.test(payslipPrimaryColor)) || (payslipAccentColor && !hexColor.test(payslipAccentColor))) {
+      return NextResponse.json({ error: 'Warna slip gaji harus berupa kode HEX 6 digit' }, { status: 400 });
+    }
     const payslipSignerName =
       signerRaw != null ? String(signerRaw).trim() || null : undefined;
     if (payslipSignerName && payslipSignerName.length > 120) {
@@ -117,7 +144,12 @@ export async function PUT(req: Request) {
       data: {
         ...(logoPath !== undefined ? { logo: logoPath } : {}),
         ...(signaturePath !== undefined ? { payslipSignature: signaturePath } : {}),
+        ...(companyName !== undefined ? { name: companyName } : {}),
+        ...(companyPhone !== undefined ? { phone: companyPhone || null } : {}),
+        ...(companyAddress !== undefined ? { address: companyAddress || null } : {}),
         ...(payslipSignerName !== undefined ? { payslipSignerName } : {}),
+        ...(payslipPrimaryColor !== undefined ? { payslipPrimaryColor } : {}),
+        ...(payslipAccentColor !== undefined ? { payslipAccentColor } : {}),
       },
     });
 

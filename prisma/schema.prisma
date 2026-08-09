@@ -352,6 +352,9 @@ model Company {
   payslipSignature          String?
   /// Nama penandatangan di slip gaji (opsional)
   payslipSignerName         String?
+  /// Warna utama dan aksen untuk slip gaji PDF
+  payslipPrimaryColor       String?                    @default("#0f172a")
+  payslipAccentColor        String?                    @default("#0d9488")
   fiscalYearStart           Int                        @default(1)
   /// SETUP | ALLOCATION | CATEGORIES | INCOME | EXPENSE | DASHBOARD | DONE
   tutorialStep              String                     @default("SETUP")

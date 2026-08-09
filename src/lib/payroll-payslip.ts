@@ -16,6 +16,8 @@ export type PayslipData = {
   companyLogoUrl?: string | null;
   signatureUrl?: string | null;
   signerName?: string | null;
+  primaryColor?: string | null;
+  accentColor?: string | null;
   employeeName: string;
   roleTitle?: string | null;
   period: string;
@@ -39,6 +41,10 @@ type LoadedImage = {
   width: number;
   height: number;
 };
+
+const NAVY = [15, 23, 42] as const;
+const TEAL = [13, 148, 136] as const;
+const SLATE = [71, 85, 105] as const;
 
 /** jsPDF Helvetica lacks many Unicode glyphs — keep ASCII-safe. */
 function formatIdr(amount: number) {
@@ -134,8 +140,8 @@ async function loadImage(url?: string | null): Promise<LoadedImage | null> {
     const res = await fetch(url);
     if (!res.ok) return null;
     const blob = await res.blob();
-    let format = mimeToJsPdfFormat(blob.type);
-    let dataBlob = blob;
+    const format = mimeToJsPdfFormat(blob.type);
+    const dataBlob = blob;
 
     // GIF / unknown → convert via canvas to PNG
     if (!format) {
@@ -192,6 +198,23 @@ function fitImage(img: LoadedImage, maxW: number, maxH: number) {
 }
 
 /** Individual workspaces are stored as "Keuangan Pribadi {name}" — show name only on slip. */
+function hexToRgb(value: string | null | undefined, fallback: readonly [number, number, number]) {
+  const match = /^#([0-9a-f]{6})$/i.exec(value?.trim() || '');
+  if (!match) return [...fallback] as [number, number, number];
+  return [
+    Number.parseInt(match[1].slice(0, 2), 16),
+    Number.parseInt(match[1].slice(2, 4), 16),
+    Number.parseInt(match[1].slice(4, 6), 16),
+  ] as [number, number, number];
+}
+function isLightHex(value: string | null | undefined) {
+  const hex = (value || '').replace('#', '');
+  if (hex.length !== 6) return false;
+  const r = parseInt(hex.slice(0, 2), 16);
+  const g = parseInt(hex.slice(2, 4), 16);
+  const b = parseInt(hex.slice(4, 6), 16);
+  return (r * 299 + g * 587 + b * 114) / 1000 > 175;
+}
 function displayCompanyName(name: string) {
   return name.replace(/^Keuangan\s+Pribadi\s+/i, '').trim() || name;
 }
@@ -207,9 +230,13 @@ function drawPayslipHeader(
     statusText?: string;
     logo: LoadedImage | null;
     pageW: number;
+    primaryColor?: string | null;
+    accentColor?: string | null;
   }
 ) {
   const { brand, address, phone, periodLabel, payDateLabel, statusText, logo, pageW } = opts;
+  const primary = hexToRgb(opts.primaryColor, NAVY);
+  const accent = hexToRgb(opts.accentColor, TEAL);
   const padX = 10;
   const displayBrand = displayCompanyName(brand);
   const contactBits = [address?.trim() || null, phone?.trim() ? `Telp. ${phone.trim()}` : null].filter(
@@ -221,7 +248,7 @@ function drawPayslipHeader(
   let logoH = 0;
 
   if (logo) {
-    const size = fitImage(logo, 20, 20);
+    const size = fitImage(logo, 18, 18);
     logoW = size.w;
     logoH = size.h;
     textX = padX + size.w + 5;
@@ -247,24 +274,25 @@ function drawPayslipHeader(
   const headerH = Math.max(32, contentH + 0);
   const headerTop = 10;
 
-  // White header band
-  doc.setFillColor(255, 255, 255);
+  // Branded header band with a small teal signature stripe.
+  doc.setFillColor(...primary);
   doc.rect(0, 0, pageW, headerH, 'F');
+  doc.setFillColor(...accent);
+  doc.rect(0, headerH - 2, pageW, 2, 'F');
 
-  // Thin gray edge line
-  doc.setDrawColor(180, 180, 180);
-  doc.setLineWidth(0.25);
-  doc.line(3, headerH, pageW, headerH);
-
+  const textY = headerTop + Math.max(0, (contentH - textBlockH) / 2) + brandLineH - 1;
+  // Align the logo to the visual center of the brand/contact block rather
+  // than the raw image box, which may contain transparent padding.
   if (logo) {
-    const logoY = headerTop + (contentH - logoH) / 2;
-    doc.addImage(logo!.dataUrl, logo!.format, padX, logoY, logoW, logoH);
+    const textBlockTop = textY - brandLineH + 1;
+    const logoY = textBlockTop + Math.max(0, (textBlockH - logoH) / 2) - 4;
+    doc.addImage(logo.dataUrl, logo.format, padX, logoY, logoW, logoH);
   }
-
-  let textY = headerTop + Math.max(0, (contentH - textBlockH) / 2) + brandLineH - 1;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(18);
-  doc.setTextColor(15, 23, 42);
+  const headerText: [number, number, number] = isLightHex(opts.primaryColor) ? [15, 23, 42] : [255, 255, 255];
+  const headerMuted: [number, number, number] = isLightHex(opts.primaryColor) ? [71, 85, 105] : [203, 213, 225];
+  doc.setTextColor(...headerText);
   for (let i = 0; i < brandLines.length; i += 1) {
     doc.text(brandLines[i], textX, textY + i * brandLineH);
   }
@@ -273,7 +301,7 @@ function drawPayslipHeader(
     const contactY = textY + brandLines.length * brandLineH + 0;
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.5);
-    doc.setTextColor(120, 120, 120);
+    doc.setTextColor(...headerMuted);
     for (let i = 0; i < contactLines.length; i += 1) {
       doc.text(contactLines[i], textX, contactY + i * contactLineH);
     }
@@ -281,7 +309,7 @@ function drawPayslipHeader(
 
   // Title row
   let y = headerH + 8;
-  doc.setTextColor(15, 23, 42);
+  doc.setTextColor(...primary);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(14);
   doc.text('SLIP GAJI', padX, y);
@@ -306,8 +334,8 @@ function drawPayslipHeader(
   }
 
   y += 5;
-  doc.setDrawColor(226, 232, 240);
-  doc.setLineWidth(0.3);
+  doc.setDrawColor(...accent);
+  doc.setLineWidth(0.7);
   doc.line(padX, y, pageW - padX, y);
 
   y += 6;
@@ -335,6 +363,8 @@ export async function exportPayslipPdf(data: PayslipData) {
   const contentWidth = pageW - marginX * 2;
   const brand = data.companyName?.trim() || 'AturCuan';
   const periodLabel = formatPeriod(data.period);
+  const primary = hexToRgb(data.primaryColor, NAVY);
+  const accent = hexToRgb(data.accentColor, TEAL);
   const safeName = data.employeeName.replace(/[^\w\-]+/g, '_').slice(0, 40);
 
   const [logo, signature] = await Promise.all([
@@ -351,6 +381,8 @@ export async function exportPayslipPdf(data: PayslipData) {
     statusText: data.status ? statusLabel(data.status) : undefined,
     logo,
     pageW,
+    primaryColor: data.primaryColor,
+    accentColor: data.accentColor,
   });
 
   // Employee card
@@ -368,7 +400,7 @@ export async function exportPayslipPdf(data: PayslipData) {
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8);
-  doc.setTextColor(100, 116, 139);
+  doc.setTextColor(...SLATE);
   const empMeta = [
     data.roleTitle?.trim() || null,
     `${payRateTypeLabel(data.payRateType)} - ${formatIdr(data.rateAmount)}`,
@@ -403,7 +435,7 @@ export async function exportPayslipPdf(data: PayslipData) {
   body.push(['', 'Total potongan', formatIdr(-Math.abs(data.deductionTotal))]);
   body.push([
     '',
-    { content: 'Take-home / Netto', styles: { fontStyle: 'bold' } },
+    { content: 'Gaji bersih', styles: { fontStyle: 'bold' } },
     { content: formatIdr(data.netAmount), styles: { fontStyle: 'bold' } },
   ]);
 
@@ -414,7 +446,16 @@ export async function exportPayslipPdf(data: PayslipData) {
     head: [['Jenis', 'Keterangan', 'Jumlah']],
     body,
     styles: { fontSize: 8, cellPadding: 2.2 },
-    headStyles: { fillColor: [15, 23, 42], textColor: 255 },
+    headStyles: { fillColor: primary, textColor: 255, fontStyle: 'bold' },
+    alternateRowStyles: { fillColor: [248, 250, 252] },
+    didParseCell: (hookData) => {
+      if (hookData.row.index === body.length - 1) {
+        hookData.cell.styles.fillColor = accent;
+        hookData.cell.styles.textColor = 255;
+        hookData.cell.styles.fontStyle = 'bold';
+      }
+
+    },
     columnStyles: {
       0: { cellWidth: 28 },
       1: { cellWidth: contentWidth - 28 - 36 },
@@ -426,20 +467,35 @@ export async function exportPayslipPdf(data: PayslipData) {
     (doc as jsPDF & { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? cursorY + 40;
   finalY += 10;
 
+  // Net pay callout: the most important number on the slip.
+  const netY = finalY - 2;
+  const netW = 78;
+  const netX = marginX;
+  const netPanelColor: [number, number, number] = isLightHex(data.primaryColor) ? [15, 23, 42] : primary;
+  doc.setFillColor(...netPanelColor);
+  doc.roundedRect(netX, netY, netW, 19, 2, 2, 'F');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7);
+  doc.setTextColor(148, 163, 184);
+  doc.text('GAJI BERSIH', netX + 5, netY + 6);
+  doc.setFontSize(14);
+  doc.setTextColor(255, 255, 255);
+  doc.text(formatIdr(data.netAmount), netX + 5, netY + 14);
+
   const sigBlockX = pageW - marginX - 50;
 
   doc.setFontSize(8);
   doc.setTextColor(80);
   doc.text('Mengetahui,', sigBlockX + 25, finalY, { align: 'center' });
-  finalY += 4;
+  finalY += 2;
 
   if (signature) {
-    const size = fitImage(signature, 42, 18);
+    const size = fitImage(signature, 48, 24);
     const sigX = sigBlockX + (50 - size.w) / 2;
     doc.addImage(signature.dataUrl, signature.format, sigX, finalY, size.w, size.h);
-    finalY += size.h + 3;
+    finalY += size.h + 1;
   } else {
-    finalY += 14;
+    finalY += 8;
   }
 
   doc.setTextColor(0);

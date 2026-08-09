@@ -191,18 +191,23 @@ export function calculatePayrollAmounts(input: PayrollCalcInput): PayrollCalcRes
     }
   }
 
-  // Also count HOURLY hours on weekend overtime if recorded as PRESENT/LATE
-  if (input.payRateType === 'HOURLY') {
+  // Daily workers are paid for every day they actually worked, including
+  // weekends. Hourly workers likewise keep weekend overtime hours. The old
+  // logic only visited Mon–Fri for DAILY, which dropped weekend attendance
+  // (for example, 5 entered days could become 3 counted days).
+  if (input.payRateType === 'MONTHLY' || input.payRateType === 'DAILY' || input.payRateType === 'HOURLY') {
     for (const row of input.attendance) {
       const key = dateKey(toUtcDateOnly(row.date));
       if (workingKeys.has(key)) continue;
       if (!PAID_ATTENDANCE.includes(row.status)) continue;
       attendanceDays += 1;
-      const hours =
-        row.hoursWorked != null && Number.isFinite(row.hoursWorked) && row.hoursWorked > 0
-          ? row.hoursWorked
-          : input.defaultHoursPerDay;
-      hoursWorked += hours;
+      if (input.payRateType === 'HOURLY') {
+        const hours =
+          row.hoursWorked != null && Number.isFinite(row.hoursWorked) && row.hoursWorked > 0
+            ? row.hoursWorked
+            : input.defaultHoursPerDay;
+        hoursWorked += hours;
+      }
     }
   }
 

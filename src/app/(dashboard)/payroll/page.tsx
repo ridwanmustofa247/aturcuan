@@ -46,6 +46,30 @@ import { isSundayDate, isTodayDate } from '@/lib/payroll';
 
 const MOBILE_ATT_MQ = '(max-width: 768px)';
 
+const payslipCompanyName = (name: string) => name.replace(/^Keuangan\s+Pribadi\s+/i, '').trim();
+
+const PAYSLIP_COLOR_PRESETS = [
+  { name: 'AturCuan', primary: '#0f172a', accent: '#0d9488' },
+  { name: 'Emerald', primary: '#064e3b', accent: '#10b981' },
+  { name: 'Royal', primary: '#312e81', accent: '#8b5cf6' },
+  { name: 'Terracotta', primary: '#7c2d12', accent: '#f97316' },
+  { name: 'Minimal Putih', primary: '#ffffff', accent: '#0d9488' },
+  { name: 'Ocean', primary: '#0f3d56', accent: '#38bdf8' },
+  { name: 'Forest', primary: '#163b2a', accent: '#84cc16' },
+  { name: 'Plum', primary: '#3b1d4a', accent: '#d946ef' },
+  { name: 'Ruby', primary: '#4c0519', accent: '#fb7185' },
+  { name: 'Slate', primary: '#1e293b', accent: '#64748b' },
+] as const;
+
+const isLightHex = (hex: string) => {
+  const value = hex.replace('#', '');
+  if (value.length !== 6) return false;
+  const r = parseInt(value.slice(0, 2), 16);
+  const g = parseInt(value.slice(2, 4), 16);
+  const b = parseInt(value.slice(4, 6), 16);
+  return (r * 299 + g * 587 + b * 114) / 1000 > 175;
+};
+
 function subscribeMobileAtt(onChange: () => void) {
   const mq = window.matchMedia(MOBILE_ATT_MQ);
   mq.addEventListener('change', onChange);
@@ -68,6 +92,8 @@ interface PayslipSettings {
   logo: string | null;
   payslipSignature: string | null;
   payslipSignerName: string | null;
+  payslipPrimaryColor: string | null;
+  payslipAccentColor: string | null;
 }
 
 interface Employee {
@@ -439,7 +465,12 @@ function PayrollPageInner() {
 
   // Payslip settings
   const [payslipSettings, setPayslipSettings] = useState<PayslipSettings | null>(null);
+  const [companyNameDraft, setCompanyNameDraft] = useState('');
+  const [companyPhoneDraft, setCompanyPhoneDraft] = useState('');
+  const [companyAddressDraft, setCompanyAddressDraft] = useState('');
   const [signerNameDraft, setSignerNameDraft] = useState('');
+  const [primaryColorDraft, setPrimaryColorDraft] = useState('#0f172a');
+  const [accentColorDraft, setAccentColorDraft] = useState('#0d9488');
   const [logoFile, setLogoFile] = useState<File | null>(null);
   const [logoPreview, setLogoPreview] = useState<string | null>(null);
   const [removeLogo, setRemoveLogo] = useState(false);
@@ -522,7 +553,12 @@ function PayrollPageInner() {
 
   const applyPayslipSettings = useCallback((data: PayslipSettings) => {
     setPayslipSettings(data);
+    setCompanyNameDraft(data.name || '');
+    setCompanyPhoneDraft(data.phone || '');
+    setCompanyAddressDraft(data.address || '');
     setSignerNameDraft(data.payslipSignerName || '');
+    setPrimaryColorDraft(data.payslipPrimaryColor || '#0f172a');
+    setAccentColorDraft(data.payslipAccentColor || '#0d9488');
     setLogoFile(null);
     setSignatureFile(null);
     setRemoveLogo(false);
@@ -943,6 +979,8 @@ function PayrollPageInner() {
       companyLogoUrl: settings?.logo || null,
       signatureUrl: settings?.payslipSignature || null,
       signerName: settings?.payslipSignerName || null,
+      primaryColor: settings?.payslipPrimaryColor || '#0f172a',
+      accentColor: settings?.payslipAccentColor || '#0d9488',
       employeeName: item.employee.name,
       roleTitle: item.employee.roleTitle,
       period: selectedRun.period,
@@ -999,7 +1037,12 @@ function PayrollPageInner() {
     setSavingSettings(true);
     try {
       const formData = new FormData();
+      formData.set('name', companyNameDraft);
+      formData.set('phone', companyPhoneDraft);
+      formData.set('address', companyAddressDraft);
       formData.set('payslipSignerName', signerNameDraft);
+      formData.set('payslipPrimaryColor', primaryColorDraft);
+      formData.set('payslipAccentColor', accentColorDraft);
       if (logoFile) formData.set('logo', logoFile);
       if (removeLogo) formData.set('removeLogo', 'true');
       if (signatureFile) formData.set('signature', signatureFile);
@@ -1735,7 +1778,7 @@ function PayrollPageInner() {
       )}
 
       {activeTab === 'pengaturan' && (
-        <div className="glass-card" style={{ padding: 24, maxWidth: 640 }}>
+        <div style={{ maxWidth: 1280 }}>
           <h2 style={{ fontSize: '1.05rem', fontWeight: 700, marginBottom: 6 }}>
             Pengaturan slip gaji
           </h2>
@@ -1752,158 +1795,265 @@ function PayrollPageInner() {
                 void savePayslipSettings();
               }}
             >
-              <div className="form-group">
-                <label className="form-label">Logo perusahaan</label>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
+                  gap: 28,
+                  alignItems: 'start',
+                }}
+              >
+                <div className="glass-card-static" style={{ padding: 20, display: 'grid', gap: 14 }}>
+                  <h3 style={{ margin: 0, fontSize: '1rem' }}>Informasi & aset slip</h3>
+                  <div className="form-group" style={{ marginTop: 0 }}>
+                    <label className="form-label">Informasi perusahaan pada slip</label>
+                    <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', margin: '0 0 12px' }}>
+                      Atur identitas yang tampil di bagian atas slip gaji.
+                    </p>
+                    <div style={{ display: 'grid', gap: 12 }}>
+                      <input
+                        type="text"
+                        className="form-input"
+                        value={payslipCompanyName(companyNameDraft)}
+                        disabled={!isOwnerOrAdmin}
+                        placeholder="Nama perusahaan"
+                        maxLength={160}
+                        onChange={(e) => setCompanyNameDraft(e.target.value)}
+                      />
+                      <input
+                        type="text"
+                        className="form-input"
+                        value={companyPhoneDraft}
+                        disabled={!isOwnerOrAdmin}
+                        placeholder="Nomor telepon"
+                        maxLength={40}
+                        onChange={(e) => setCompanyPhoneDraft(e.target.value)}
+                      />
+                      <textarea
+                        className="form-input"
+                        value={companyAddressDraft}
+                        disabled={!isOwnerOrAdmin}
+                        placeholder="Alamat perusahaan"
+                        maxLength={500}
+                        rows={3}
+                        onChange={(e) => setCompanyAddressDraft(e.target.value)}
+                      />
+                    </div>
+                  </div>
+
                   <div
+                    className="form-group"
                     style={{
-                      width: 72,
-                      height: 72,
-                      borderRadius: 14,
-                      background: 'var(--surface, var(--bg-secondary))',
+                      marginTop: 0,
+                      padding: 12,
+                      borderRadius: 12,
                       border: '1px solid var(--border)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      overflow: 'hidden',
-                      color: 'var(--text-secondary)',
+                      background: 'rgba(255,255,255,0.02)',
                     }}
                   >
-                    {logoPreview ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={logoPreview}
-                        alt="Preview logo"
-                        style={{ width: '100%', height: '100%', objectFit: 'contain' }}
-                      />
-                    ) : (
-                      <ImageIcon size={28} />
-                    )}
-                  </div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    <input
-                      ref={logoInputRef}
-                      type="file"
-                      accept="image/png,image/jpeg,image/webp,image/gif"
-                      disabled={!isOwnerOrAdmin}
-                      style={{ display: 'none' }}
-                      onChange={(e) => onLogoPicked(e.target.files?.[0] || null)}
-                    />
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      disabled={!isOwnerOrAdmin}
-                      onClick={() => logoInputRef.current?.click()}
-                    >
-                      <Upload size={16} /> {logoPreview ? 'Ganti Logo' : 'Upload Logo'}
-                    </button>
-                    {logoPreview && isOwnerOrAdmin && (
-                      <button
-                        type="button"
-                        className="btn-ghost"
-                        style={{ color: 'var(--rose)', justifyContent: 'flex-start' }}
-                        onClick={clearLogo}
+                    <label className="form-label">Logo perusahaan</label>
+                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
+                      <div
+                        style={{
+                          width: 72,
+                          height: 72,
+                          borderRadius: 14,
+                          background: 'var(--surface, var(--bg-secondary))',
+                          border: '1px solid var(--border)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          overflow: 'hidden',
+                          color: 'var(--text-secondary)',
+                        }}
                       >
-                        Hapus Logo
-                      </button>
-                    )}
-                    <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', margin: 0 }}>
-                      JPG, PNG, WEBP, atau GIF. Maksimal 2MB.
-                    </p>
+                        {logoPreview ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={logoPreview} alt="Preview logo" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+                        ) : (
+                          <ImageIcon size={28} />
+                        )}
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, flex: 1, minWidth: 180 }}>
+                        <input
+                          ref={logoInputRef}
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp,image/gif"
+                          disabled={!isOwnerOrAdmin}
+                          style={{ display: 'none' }}
+                          onChange={(e) => onLogoPicked(e.target.files?.[0] || null)}
+                        />
+                        <button type="button" className="btn btn-secondary btn-sm" disabled={!isOwnerOrAdmin} onClick={() => logoInputRef.current?.click()}>
+                          <Upload size={16} /> {logoPreview ? 'Ganti Logo' : 'Upload Logo'}
+                        </button>
+                        {logoPreview && isOwnerOrAdmin && (
+                          <button type="button" className="btn-ghost" style={{ color: 'var(--rose)', justifyContent: 'flex-start' }} onClick={clearLogo}>
+                            Hapus Logo
+                          </button>
+                        )}
+                        <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', margin: 0 }}>
+                          JPG, PNG, WEBP, atau GIF. Maksimal 2MB.
+                        </p>
+                      </div>
+                    </div>
                   </div>
-                </div>
-              </div>
 
-              <div className="form-group" style={{ marginTop: 20 }}>
-                <label className="form-label">Tanda tangan</label>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
                   <div
+                    className="form-group"
                     style={{
-                      width: 140,
-                      height: 72,
-                      borderRadius: 14,
-                      background: 'var(--surface, var(--bg-secondary))',
+                      marginTop: 0,
+                      padding: 12,
+                      borderRadius: 12,
                       border: '1px solid var(--border)',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      overflow: 'hidden',
-                      color: 'var(--text-secondary)',
-                      padding: 8,
+                      background: 'rgba(255,255,255,0.02)',
                     }}
                   >
-                    {signaturePreview ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={signaturePreview}
-                        alt="Preview tanda tangan"
-                        style={{ width: '100%', height: '100%', objectFit: 'contain' }}
-                      />
-                    ) : (
-                      <PenLine size={28} />
-                    )}
-                  </div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    <input
-                      ref={signatureInputRef}
-                      type="file"
-                      accept="image/png,image/jpeg,image/webp,image/gif"
-                      disabled={!isOwnerOrAdmin}
-                      style={{ display: 'none' }}
-                      onChange={(e) => onSignaturePicked(e.target.files?.[0] || null)}
-                    />
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm"
-                      disabled={!isOwnerOrAdmin}
-                      onClick={() => signatureInputRef.current?.click()}
-                    >
-                      <Upload size={16} />{' '}
-                      {signaturePreview ? 'Ganti Tanda Tangan' : 'Upload Tanda Tangan'}
-                    </button>
-                    {signaturePreview && isOwnerOrAdmin && (
-                      <button
-                        type="button"
-                        className="btn-ghost"
-                        style={{ color: 'var(--rose)', justifyContent: 'flex-start' }}
-                        onClick={clearSignature}
+                    <label className="form-label">Tanda tangan</label>
+                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
+                      <div
+                        style={{
+                          width: 140,
+                          height: 72,
+                          borderRadius: 14,
+                          background: '#ffffff',
+                          border: '1px solid var(--border)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          overflow: 'hidden',
+                          color: 'var(--text-secondary)',
+                          padding: 8,
+                        }}
                       >
-                        Hapus Tanda Tangan
-                      </button>
-                    )}
-                    <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', margin: 0 }}>
-                      Disarankan PNG transparan. Maksimal 2MB.
-                    </p>
+                        {signaturePreview ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={signaturePreview} alt="Preview tanda tangan" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+                        ) : (
+                          <PenLine size={28} color="#64748b" />
+                        )}
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, flex: 1, minWidth: 180 }}>
+                        <input
+                          ref={signatureInputRef}
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp,image/gif"
+                          disabled={!isOwnerOrAdmin}
+                          style={{ display: 'none' }}
+                          onChange={(e) => onSignaturePicked(e.target.files?.[0] || null)}
+                        />
+                        <button type="button" className="btn btn-secondary btn-sm" disabled={!isOwnerOrAdmin} onClick={() => signatureInputRef.current?.click()}>
+                          <Upload size={16} /> {signaturePreview ? 'Ganti Tanda Tangan' : 'Upload Tanda Tangan'}
+                        </button>
+                        {signaturePreview && isOwnerOrAdmin && (
+                          <button type="button" className="btn-ghost" style={{ color: 'var(--rose)', justifyContent: 'flex-start' }} onClick={clearSignature}>
+                            Hapus Tanda Tangan
+                          </button>
+                        )}
+                        <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', margin: 0 }}>
+                          Disarankan PNG transparan. Maksimal 2MB.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div
+                    className="form-group"
+                    style={{
+                      marginTop: 0,
+                      padding: 12,
+                      borderRadius: 12,
+                      border: '1px solid var(--border)',
+                      background: 'rgba(255,255,255,0.02)',
+                    }}
+                  >
+                    <label className="form-label">
+                      Nama penandatangan <span className="form-label-optional">opsional</span>
+                    </label>
+                    <input
+                      type="text"
+                      className="form-input"
+                      value={signerNameDraft}
+                      disabled={!isOwnerOrAdmin}
+                      placeholder="Contoh: Budi Santoso"
+                      onChange={(e) => setSignerNameDraft(e.target.value)}
+                    />
                   </div>
                 </div>
-              </div>
 
-              <div className="form-group" style={{ marginTop: 20 }}>
-                <label className="form-label">
-                  Nama penandatangan
-                  <span className="form-label-optional">opsional</span>
-                </label>
-                <input
-                  type="text"
-                  className="form-input"
-                  value={signerNameDraft}
-                  disabled={!isOwnerOrAdmin}
-                  placeholder="Contoh: Budi Santoso"
-                  onChange={(e) => setSignerNameDraft(e.target.value)}
-                />
+                <div className="glass-card-static" style={{ padding: 20, display: 'grid', gap: 14 }}>
+                  <h3 style={{ margin: 0, fontSize: '1rem' }}>Tema & preview slip</h3>
+                  <div className="form-group" style={{ marginTop: 0 }}>
+                    <label className="form-label">Tema warna slip gaji</label>
+                    <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', margin: '0 0 12px' }}>
+                      Pilih preset atau sesuaikan warna brand perusahaan. Warna ini dipakai pada header, garis aksen, tabel, dan panel gaji bersih.
+                    </p>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
+                      {PAYSLIP_COLOR_PRESETS.map((preset) => (
+                        <button
+                          key={preset.name}
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          disabled={!isOwnerOrAdmin}
+                          onClick={() => {
+                            setPrimaryColorDraft(preset.primary);
+                            setAccentColorDraft(preset.accent);
+                          }}
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}
+                        >
+                          <span style={{ width: 14, height: 14, borderRadius: 999, background: preset.primary, border: `3px solid ${preset.accent}` }} />
+                          {preset.name}
+                        </button>
+                      ))}
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.8rem' }}>
+                        <input type="color" value={primaryColorDraft} disabled={!isOwnerOrAdmin} onChange={(e) => setPrimaryColorDraft(e.target.value)} />
+                        Warna utama
+                      </label>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.8rem' }}>
+                        <input type="color" value={accentColorDraft} disabled={!isOwnerOrAdmin} onChange={(e) => setAccentColorDraft(e.target.value)} />
+                        Warna aksen
+                      </label>
+                    </div>
+                  </div>
+
+                  <div style={{ borderRadius: 12, overflow: 'hidden', border: '1px solid var(--border)', background: '#fff', color: '#0f172a', boxShadow: '0 12px 28px rgba(15,23,42,0.16)' }}>
+                    <div style={{ background: primaryColorDraft, borderBottom: `5px solid ${accentColorDraft}`, padding: '22px 20px 18px', color: isLightHex(primaryColorDraft) ? '#0f172a' : '#fff' }}>
+                      <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+                        {logoPreview ? <img src={logoPreview} alt="" style={{ width: 48, height: 48, objectFit: 'contain' }} /> : <div style={{ width: 48, height: 48, borderRadius: 10, background: 'rgba(128,128,128,0.16)' }} />}
+                        <div>
+                          <strong style={{ display: 'block', fontSize: '1rem' }}>{payslipCompanyName(companyNameDraft) || 'Nama Perusahaan'}</strong>
+                          <small style={{ display: 'block', opacity: 0.8, marginTop: 3 }}>{companyAddressDraft || 'Alamat perusahaan'}{companyPhoneDraft ? ` | Telp. ${companyPhoneDraft}` : ''}</small>
+                        </div>
+                      </div>
+                    </div>
+                    <div style={{ padding: '18px 20px' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 14 }}>
+                        <div><strong style={{ fontSize: '1.1rem' }}>SLIP GAJI</strong><small style={{ display: 'block', color: '#64748b', marginTop: 4 }}>Agustus 2026 · Tanggal bayar</small></div>
+                        <span style={{ background: '#e2e8f0', color: '#475569', borderRadius: 6, padding: '4px 8px', fontSize: 10, fontWeight: 700 }}>DRAFT</span>
+                      </div>
+                      <div style={{ background: '#f8fafc', borderRadius: 8, padding: '12px 14px', marginBottom: 14 }}><strong style={{ display: 'block', fontSize: '0.9rem' }}>Nama Karyawan</strong><small style={{ color: '#64748b' }}>Jabatan · Bulanan</small></div>
+                      <div style={{ display: 'grid', gap: 7, fontSize: 11 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Kehadiran</span><span style={{ color: '#64748b' }}>22 hari hadir</span></div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Upah pokok</span><strong>Rp 5.000.000</strong></div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Tunjangan</span><strong>Rp 500.000</strong></div>
+                        <div style={{ borderTop: '1px solid #e2e8f0', paddingTop: 8, marginTop: 3, display: 'flex', justifyContent: 'space-between', fontWeight: 700 }}><span>Penghasilan kotor</span><span>Rp 5.500.000</span></div>
+                      </div>
+                      <div style={{ marginTop: 16, background: isLightHex(primaryColorDraft) ? '#0f172a' : primaryColorDraft, borderRadius: 9, padding: '13px 15px', color: '#fff', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <span style={{ fontSize: 11, opacity: 0.78 }}>GAJI BERSIH</span><strong style={{ fontSize: '1.15rem' }}>Rp 5.130.000</strong>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'flex-end', textAlign: 'right', marginTop: 20, fontSize: 10, color: '#64748b' }}>
+                        <div><div>Mengetahui,</div><div style={{ height: 32 }} /> <strong style={{ color: '#0f172a' }}>{signerNameDraft || 'Nama Penandatangan'}</strong></div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
               </div>
 
               <DashboardHeaderActions>
-                <button
-                  type="submit"
-                  className="btn btn-primary"
-                  disabled={!isOwnerOrAdmin || savingSettings}
-                >
+                <button type="submit" className="btn btn-primary" disabled={!isOwnerOrAdmin || savingSettings}>
                   <Save size={18} />{' '}
-                  <span
-                    className="dashboard-header-action-label"
-                    data-mobile-label={savingSettings ? 'Menyimpan…' : 'Simpan'}
-                  >
+                  <span className="dashboard-header-action-label" data-mobile-label={savingSettings ? 'Menyimpan…' : 'Simpan'}>
                     {savingSettings ? 'Menyimpan…' : 'Simpan Pengaturan'}
                   </span>
                 </button>
@@ -1917,7 +2067,6 @@ function PayrollPageInner() {
           )}
         </div>
       )}
-
       {/* Employee modal */}
       {empModal && (
         <div className="modal-overlay" onClick={() => setEmpModal(false)}>
