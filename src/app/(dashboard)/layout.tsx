@@ -105,10 +105,12 @@ function DashboardSidebar({
 
   const user = session?.user as DashboardSessionUser | undefined;
 
+  const storedWorkspaceName = user?.companyName?.trim();
   const workspaceName =
     user?.accountType === 'INDIVIDUAL'
-      ? user?.companyName || 'Akun individu'
-      : user?.companyName || 'Workspace';
+      ? storedWorkspaceName?.replace(/^Keuangan\s+Pribadi(?:\s+|$)/i, '').trim() ||
+        'Akun individu'
+      : storedWorkspaceName || 'Workspace';
   const workspacePlan = user?.planLabel || user?.effectivePlan || 'Free';
   const workspaceTypeLabel = user?.accountType === 'INDIVIDUAL' ? 'Individu' : 'Bisnis';
   const workspaceLogo = user?.companyLogo || null;
@@ -123,8 +125,12 @@ function DashboardSidebar({
       section: 'UTAMA',
       items: [
         { name: 'Dashboard', path: '/dashboard', icon: LayoutDashboard },
-        { name: 'Aktivitas', path: '/activity', icon: Activity },
         { name: 'Transaksi', path: '/transactions', icon: ArrowLeftRight },
+      ],
+    },
+    {
+      section: 'OPERASIONAL',
+      items: [
         {
           name: 'Invoice & Penjualan',
           path: '/invoices',
@@ -137,31 +143,24 @@ function DashboardSidebar({
           icon: HandCoins,
           badge: canUseDebts ? undefined : 'Pro',
         },
+        { name: 'Rekening & Kantong', path: '/accounts', icon: Wallet },
         {
           name: 'Gaji Karyawan',
           path: '/payroll',
           icon: Users,
           badge: canUsePayroll ? undefined : 'Pro',
         },
-        { name: 'Rekening & Kantong', path: '/accounts', icon: Wallet },
       ],
     },
     {
-      section: 'ANALISIS',
+      section: 'INTEGRASI',
       items: [
-        { name: 'Laporan', path: '/reports', icon: FileBarChart },
         {
           name: 'Marketplace',
           path: '/marketplace',
           icon: ShoppingBag,
           badge: canUseMarketplace ? undefined : 'Pro',
         },
-      ],
-    },
-    {
-      section: 'LAINNYA',
-      items: [
-        { name: 'Langganan', path: '/billing', icon: CreditCard },
         {
           name: 'WhatsApp',
           path: '/settings?tab=whatsapp',
@@ -170,18 +169,31 @@ function DashboardSidebar({
           match: (path: string, tab: string | null) =>
             path === '/settings' && tab === 'whatsapp',
         },
-        {
-          name: 'Bantuan',
-          path: '/support',
-          icon: CircleHelp,
-          suffix: <SupportUnreadBadge />,
-        },
+      ],
+    },
+    {
+      section: 'ANALISIS & KONTROL',
+      items: [
+        { name: 'Laporan', path: '/reports', icon: FileBarChart },
+        { name: 'Aktivitas', path: '/activity', icon: Activity },
+      ],
+    },
+    {
+      section: 'SISTEM',
+      items: [
+        { name: 'Langganan', path: '/billing', icon: CreditCard },
         {
           name: 'Pengaturan',
           path: '/settings',
           icon: Settings,
           match: (path: string, tab: string | null) =>
             path === '/settings' && tab !== 'whatsapp',
+        },
+        {
+          name: 'Bantuan',
+          path: '/support',
+          icon: CircleHelp,
+          suffix: <SupportUnreadBadge />,
         },
         ...(user?.isSuperAdmin || (user?.adminAccessEnabled && user?.adminRole)
           ? [{ name: 'Admin Panel', path: '/admin', icon: Shield }]
