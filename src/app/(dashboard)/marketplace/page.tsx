@@ -772,9 +772,18 @@ export default function MarketplacePage() {
         const response = await fetch(`/api/marketplace/orders?${params}`);
         const body = await response.json().catch(() => null);
         if (Array.isArray(body?.orders)) {
-          newOrders = (body.orders as Order[]).filter(
-            (order) => order.createdAt >= syncStartedIso
-          );
+          const fetchedOrders = body.orders as Order[];
+          newOrders = fetchedOrders.filter((order) => order.createdAt >= syncStartedIso);
+
+          // `created` is calculated on the server while `createdAt` is compared
+          // in the browser. If the two clocks differ slightly, a genuinely new
+          // order can have a server timestamp just before the browser timestamp.
+          // Keep the server-side counter authoritative and use the newest rows
+          // as a detail fallback when the timestamp filter misses them all.
+          const createdOrderCount = stats.ORDERS.created;
+          if (createdOrderCount > 0 && newOrders.length === 0) {
+            newOrders = fetchedOrders.slice(0, createdOrderCount);
+          }
         }
       } catch {
         // The summary modal can render without the detail rows.
@@ -787,7 +796,10 @@ export default function MarketplacePage() {
         totalBefore,
         totalAfter,
         newOrders: newOrders.slice(0, 4),
-        newOrderCount: newOrders.length,
+        // The sync result is the authoritative source for the count. The
+        // orders endpoint is paginated and its timestamps may be affected by
+        // small browser/server clock skew.
+        newOrderCount: stats.ORDERS.created,
         warnings,
         failures,
       });

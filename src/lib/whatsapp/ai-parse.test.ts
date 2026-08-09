@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   heuristicParseFinanceMessage,
   parseInvoiceItems,
@@ -184,13 +184,26 @@ describe('WhatsApp deterministic finance parser', () => {
 
   it.each([
     ['laporan laba rugi Juli 2026', 'profit_loss_report', '2026-07'],
-    ['arus kas bulan ini', 'cash_flow_report', '2026-07'],
     ['ringkasan utang', 'debt_report', undefined],
     ['invoice belum lunas', 'invoice_report', undefined],
   ])('maps report command %s', (input, intent, period) => {
     const result = heuristicParseFinanceMessage(input);
     expect(result?.intent).toBe(intent);
     if (period) expect(result?.period).toBe(period);
+  });
+
+  it('maps report command arus kas bulan ini', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 6, 18));
+
+    try {
+      expect(heuristicParseFinanceMessage('arus kas bulan ini')).toMatchObject({
+        intent: 'cash_flow_report',
+        period: '2026-07',
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('parses account, category, and pocket CRUD commands', () => {

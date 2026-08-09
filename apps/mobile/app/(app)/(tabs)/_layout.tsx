@@ -2,8 +2,47 @@ import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '@/components/ui';
 
-const icon = (name: keyof typeof Ionicons.glyphMap) => ({ color, size }: { color: string; size: number }) => <Ionicons name={name} color={color} size={size} />;
+function createTabBarIcon(name: keyof typeof Ionicons.glyphMap) {
+  function TabBarIcon({ color, size }: { color: string; size: number }) {
+    return <Ionicons name={name} color={color} size={size} />;
+  }
+
+  return TabBarIcon;
+}
 
 export default function TabLayout() {
-  return <Tabs screenOptions={{ headerStyle: { backgroundColor: '#f8fafc' }, headerShadowVisible: false, tabBarActiveTintColor: colors.brand, tabBarStyle: { borderTopColor: '#e2e8f0' } }}><Tabs.Screen name="index" options={{ title: 'Beranda', tabBarIcon: icon('home-outline') }} /><Tabs.Screen name="transactions" options={{ title: 'Transaksi', tabBarIcon: icon('swap-horizontal-outline') }} /><Tabs.Screen name="accounts" options={{ title: 'Rekening', tabBarIcon: icon('wallet-outline') }} /><Tabs.Screen name="budget" options={{ title: 'Kantong', tabBarIcon: icon('pie-chart-outline') }} /><Tabs.Screen name="more" options={{ title: 'Lainnya', tabBarIcon: icon('grid-outline') }} /></Tabs>;
+  return (
+    <Tabs
+      screenOptions={{
+        headerStyle: { backgroundColor: '#f8fafc' },
+        headerShadowVisible: false,
+        tabBarActiveTintColor: colors.brand,
+        tabBarStyle: { borderTopColor: '#e2e8f0' },
+      }}
+    >
+      <Tabs.Screen
+        name="index"
+        options={{ title: 'Beranda', tabBarIcon: createTabBarIcon('home-outline') }}
+      />
+      <Tabs.Screen
+        name="transactions"
+        options={{
+          title: 'Transaksi',
+          tabBarIcon: createTabBarIcon('swap-horizontal-outline'),
+        }}
+      />
+      <Tabs.Screen
+        name="accounts"
+        options={{ title: 'Rekening', tabBarIcon: createTabBarIcon('wallet-outline') }}
+      />
+      <Tabs.Screen
+        name="budget"
+        options={{ title: 'Kantong', tabBarIcon: createTabBarIcon('pie-chart-outline') }}
+      />
+      <Tabs.Screen
+        name="more"
+        options={{ title: 'Lainnya', tabBarIcon: createTabBarIcon('grid-outline') }}
+      />
+    </Tabs>
+  );
 }

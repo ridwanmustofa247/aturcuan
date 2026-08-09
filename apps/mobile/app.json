@@ -36,7 +36,8 @@
         {
           "faceIDPermission": "Izinkan AturCuan memakai Face ID untuk membuka aplikasi."
         }
-      ]
+      ],
+      "expo-build-properties"
     ],
     "experiments": {
       "typedRoutes": true
