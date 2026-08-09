@@ -55,6 +55,7 @@ interface Transaction {
   category: Category;
   account?: { id: string; name: string } | null;
   allocationCategory?: { id: string; name: string; color: string | null } | null;
+  incomeAllocationPlan?: { mode: string } | null;
 }
 
 type SortColumn =
@@ -75,6 +76,7 @@ type TransactionForm = {
   categoryId: string;
   accountId: string;
   allocationCategoryId: string;
+  allocateIncome: boolean;
   amount: string;
   description: string;
 };
@@ -105,6 +107,7 @@ function emptyForm(
     categoryId: '',
     accountId,
     allocationCategoryId,
+    allocateIncome: true,
     amount: '',
     description: '',
   };
@@ -222,6 +225,7 @@ export default function TransactionsView() {
           ? transaction.allocationCategory?.id ||
             (linked.length === 1 ? linked[0].id : '')
           : '',
+      allocateIncome: transaction.incomeAllocationPlan?.mode !== 'NONE',
       amount: transaction.amount.toString(),
       description: transaction.description,
     });
@@ -279,6 +283,9 @@ export default function TransactionsView() {
         amount: formData.amount,
         description: formData.description,
       };
+      if (formData.type === 'INCOME') {
+        payload.allocateIncome = formData.allocateIncome;
+      }
       if (formData.type === 'EXPENSE' && formData.allocationCategoryId) {
         payload.allocationCategoryId = formData.allocationCategoryId;
       }
@@ -635,7 +642,22 @@ export default function TransactionsView() {
                       {transaction.account?.name || '-'}
                     </td>
                     <td style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)' }}>
-                      {transaction.allocationCategory?.name || '-'}
+                      {isIncome ? (
+                        <span
+                          className={
+                            'transaction-allocation-state ' +
+                            (transaction.incomeAllocationPlan?.mode === 'NONE'
+                              ? 'is-unallocated'
+                              : 'is-allocated')
+                          }
+                        >
+                          {transaction.incomeAllocationPlan?.mode === 'NONE'
+                            ? 'Tidak dialokasikan'
+                            : 'Dialokasikan'}
+                        </span>
+                      ) : (
+                        transaction.allocationCategory?.name || '-'
+                      )}
                     </td>
                     <td
                       className="currency"
@@ -784,6 +806,60 @@ export default function TransactionsView() {
                     ))}
                   </select>
                 </div>
+                {formData.type === 'INCOME' && (
+                  <fieldset className="form-group income-allocation-fieldset" disabled={saving}>
+                    <legend className="form-label">Alokasi Pemasukan</legend>
+                    <div
+                      className="income-allocation-selector"
+                      role="radiogroup"
+                      aria-label="Alokasi pemasukan"
+                    >
+                      <label
+                        className={
+                          'income-allocation-option ' +
+                          (formData.allocateIncome ? 'active' : '')
+                        }
+                      >
+                        <input
+                          type="radio"
+                          name="allocateIncome"
+                          checked={formData.allocateIncome}
+                          onChange={() =>
+                            setFormData({ ...formData, allocateIncome: true })
+                          }
+                        />
+                        <span>
+                          <strong>Alokasikan</strong>
+                          <small>Buat pembagian sesuai aturan kantong.</small>
+                        </span>
+                      </label>
+                      <label
+                        className={
+                          'income-allocation-option ' +
+                          (!formData.allocateIncome ? 'active' : '')
+                        }
+                      >
+                        <input
+                          type="radio"
+                          name="allocateIncome"
+                          checked={!formData.allocateIncome}
+                          onChange={() =>
+                            setFormData({ ...formData, allocateIncome: false })
+                          }
+                        />
+                        <span>
+                          <strong>Tidak dialokasikan</strong>
+                          <small>Lewati pembagian untuk pemasukan ini.</small>
+                        </span>
+                      </label>
+                    </div>
+                    <p className="form-help-text" role="status">
+                      {formData.allocateIncome
+                        ? 'Pemasukan menjadi dasar pembagian dan rekomendasi transfer kantong.'
+                        : 'Dana menambah saldo rekening tanpa membuat alokasi atau rekomendasi transfer.'}
+                    </p>
+                  </fieldset>
+                )}
                 {showPocketSelect && (
                   <div className="form-group">
                     <label className="form-label">Kantong Sumber</label>

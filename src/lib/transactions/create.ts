@@ -20,6 +20,8 @@ export type CreateTransactionInput = {
   categoryId: string;
   accountId: string;
   allocationCategoryId?: string | null;
+  /** Income defaults to automatic pocket allocation unless explicitly disabled. */
+  allocateIncome?: boolean;
   /** When false, multi-pocket expenses without pick split by % (debt/WhatsApp). Default true for UI. */
   requireExpensePocket?: boolean;
 };
@@ -72,8 +74,18 @@ async function createTransactionRecord(input: CreateTransactionInput) {
       },
     });
 
-    await syncLedgerForTransaction(db, created);
-    return created;
+    await syncLedgerForTransaction(db, created, {
+      allocateIncome: input.type === 'INCOME' ? input.allocateIncome !== false : undefined,
+    });
+    return db.transaction.findUniqueOrThrow({
+      where: { id: created.id },
+      include: {
+        category: true,
+        account: true,
+        allocationCategory: { select: { id: true, name: true, color: true } },
+        incomeAllocationPlan: { select: { mode: true } },
+      },
+    });
   });
 }
 
@@ -90,6 +102,7 @@ export async function createTransaction(
     categoryId,
     accountId,
     allocationCategoryId,
+    allocateIncome,
     requireExpensePocket,
   } = input;
 
@@ -146,6 +159,7 @@ export async function createTransaction(
       categoryId,
       accountId,
       allocationCategoryId,
+      allocateIncome,
       requireExpensePocket,
     });
     await invalidateCompanyData(companyId);

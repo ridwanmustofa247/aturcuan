@@ -6,6 +6,7 @@ import { findEffectiveAllocationPeriod } from '@/lib/allocation-rules';
 import {
   ensureAllocationTracking,
   ensureIncomeAllocationPlan,
+  ensureUnallocatedIncomePlan,
 } from '@/lib/allocation-tracking';
 import { whereOperatingTransaction } from '@/lib/transactions/filters';
 
@@ -279,9 +280,26 @@ export async function applyExpenseToPocket(db: DbClient, tx: TxLike) {
   });
 }
 
-export async function syncLedgerForTransaction(db: DbClient, tx: TxLike) {
+export type SyncLedgerOptions = {
+  allocateIncome?: boolean;
+};
+
+export async function syncLedgerForTransaction(
+  db: DbClient,
+  tx: TxLike,
+  options?: SyncLedgerOptions
+) {
   await removeLedgerForTransaction(db, tx.id);
   if (tx.type === 'INCOME') {
+    if (options?.allocateIncome === false) {
+      await ensureUnallocatedIncomePlan(db, tx);
+      return;
+    }
+    if (options?.allocateIncome === true) {
+      await db.incomeAllocationPlan.deleteMany({
+        where: { transactionId: tx.id, mode: 'NONE' },
+      });
+    }
     await distributeIncomeToPockets(db, tx);
   } else if (tx.type === 'EXPENSE') {
     await db.incomeAllocationPlan.deleteMany({ where: { transactionId: tx.id } });

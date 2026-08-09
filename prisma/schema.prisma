@@ -765,7 +765,7 @@ model IncomeAllocationPlan {
   sourceAccountName String?
   date              DateTime
   incomeAmount      Float
-  /// SPLIT | DIRECT
+  /// SPLIT | DIRECT | NONE (income intentionally left outside pocket allocation)
   mode              String
   /// Legacy rows before cutover stay visible in history but do not create old carry-over debt.
   tracked           Boolean                  @default(true)

@@ -52,6 +52,7 @@ export async function GET(req: Request) {
             category: true,
             account: true,
             allocationCategory: { select: { id: true, name: true, color: true } },
+            incomeAllocationPlan: { select: { mode: true } },
           },
           orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
         });
@@ -73,7 +74,20 @@ export async function POST(req: Request) {
     const { companyId, userId } = authResult.auth;
 
     const body = await req.json();
-    const { date, amount, description, type, categoryId, accountId, allocationCategoryId } = body;
+    const {
+      date,
+      amount,
+      description,
+      type,
+      categoryId,
+      accountId,
+      allocationCategoryId,
+      allocateIncome,
+    } = body;
+
+    if (allocateIncome !== undefined && typeof allocateIncome !== 'boolean') {
+      return NextResponse.json({ error: 'Pilihan alokasi pemasukan tidak valid' }, { status: 400 });
+    }
 
     const result = await createTransaction({
       companyId,
@@ -85,6 +99,7 @@ export async function POST(req: Request) {
       categoryId,
       accountId,
       allocationCategoryId: allocationCategoryId || null,
+      allocateIncome: type === 'INCOME' ? allocateIncome !== false : undefined,
       requireExpensePocket: true,
     });
 
@@ -102,7 +117,12 @@ export async function POST(req: Request) {
       title: result.transaction.type === 'INCOME' ? 'Pemasukan dicatat' : 'Pengeluaran dicatat',
       description: result.transaction.description,
       amount: result.transaction.type === 'INCOME' ? result.transaction.amount : -result.transaction.amount,
-      metadata: { type: result.transaction.type },
+      metadata: {
+        type: result.transaction.type,
+        ...(result.transaction.type === 'INCOME'
+          ? { allocateIncome: result.transaction.incomeAllocationPlan?.mode !== 'NONE' }
+          : {}),
+      },
     });
 
     return NextResponse.json(result.transaction, { status: 201 });

@@ -5,6 +5,7 @@ import {
   ArrowRightLeft,
   ChevronDown,
   CircleDollarSign,
+  CircleOff,
   History,
   LockKeyhole,
 } from 'lucide-react';
@@ -203,11 +204,12 @@ export default function AllocationHistoryView() {
                 );
               }
 
+              const isUnallocated = item.mode === 'NONE';
               const isExpanded = expanded.has(item.id);
               return (
                 <article className="allocation-history-item" key={item.id}>
                   <div className="allocation-history-icon">
-                    <LockKeyhole size={18} />
+                    {isUnallocated ? <CircleOff size={18} /> : <LockKeyhole size={18} />}
                   </div>
                   <div className="allocation-history-main">
                     <div className="allocation-history-head">
@@ -215,43 +217,68 @@ export default function AllocationHistoryView() {
                         <span>{formatDate(item.date)}</span>
                         <h3>{item.description}</h3>
                       </div>
-                      <span className="allocation-status allocation-status--locked">
-                        Aturan terkunci
+                      <span
+                        className={
+                          'allocation-status ' +
+                          (isUnallocated
+                            ? 'allocation-status--none'
+                            : 'allocation-status--locked')
+                        }
+                      >
+                        {isUnallocated ? 'Tanpa alokasi' : 'Aturan terkunci'}
                       </span>
                     </div>
                     <div className="allocation-history-income">
                       <span>Masuk ke {item.sourceAccountName || 'rekening belum dipilih'}</span>
                       <strong className="currency">+{formatCurrency(item.amount)}</strong>
                     </div>
-                    <button
-                      type="button"
-                      className="allocation-history-toggle"
-                      onClick={() => toggleExpanded(item.id)}
-                      aria-expanded={isExpanded}
-                    >
-                      {isExpanded ? 'Sembunyikan pembagian' : 'Lihat pembagian'}
-                      <ChevronDown size={16} className={isExpanded ? 'is-open' : ''} />
-                    </button>
-                    {isExpanded ? (
-                      <div className="allocation-history-targets">
-                        {item.targets.length ? (
-                          item.targets.map((target) => (
-                            <div key={target.id}>
-                              <span>
-                                <i style={{ background: target.pocketColor || '#64748b' }} />
-                                {target.pocketName} ({target.percentage.toLocaleString('id-ID')}%)
-                                {target.targetAccountName
-                                  ? ` → ${target.targetAccountName}`
-                                  : ' → belum ditautkan'}
-                              </span>
-                              <strong className="currency">{formatCurrency(target.amount)}</strong>
-                            </div>
-                          ))
-                        ) : (
-                          <p>Belum ada aturan alokasi saat income ini dicatat.</p>
-                        )}
-                      </div>
-                    ) : null}
+                    {isUnallocated ? (
+                      <p className="allocation-history-unallocated-note">
+                        Pemasukan ini dipilih tanpa pembagian atau rekomendasi kantong.
+                      </p>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          className="allocation-history-toggle"
+                          onClick={() => toggleExpanded(item.id)}
+                          aria-expanded={isExpanded}
+                        >
+                          {isExpanded ? 'Sembunyikan pembagian' : 'Lihat pembagian'}
+                          <ChevronDown
+                            size={16}
+                            className={isExpanded ? 'is-open' : ''}
+                          />
+                        </button>
+                        {isExpanded ? (
+                          <div className="allocation-history-targets">
+                            {item.targets.length ? (
+                              item.targets.map((target) => (
+                                <div key={target.id}>
+                                  <span>
+                                    <i
+                                      style={{
+                                        background: target.pocketColor || '#64748b',
+                                      }}
+                                    />
+                                    {target.pocketName} (
+                                    {target.percentage.toLocaleString('id-ID')}%)
+                                    {target.targetAccountName
+                                      ? ' → ' + target.targetAccountName
+                                      : ' → belum ditautkan'}
+                                  </span>
+                                  <strong className="currency">
+                                    {formatCurrency(target.amount)}
+                                  </strong>
+                                </div>
+                              ))
+                            ) : (
+                              <p>Belum ada aturan alokasi saat income ini dicatat.</p>
+                            )}
+                          </div>
+                        ) : null}
+                      </>
+                    )}
                   </div>
                 </article>
               );

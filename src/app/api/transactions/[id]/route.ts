@@ -23,11 +23,24 @@ export async function PUT(
     const { id } = await params;
 
     const body = await req.json();
-    const { date, amount, description, categoryId, accountId, type, allocationCategoryId } =
-      body;
+    const {
+      date,
+      amount,
+      description,
+      categoryId,
+      accountId,
+      type,
+      allocationCategoryId,
+      allocateIncome,
+    } = body;
+
+    if (allocateIncome !== undefined && typeof allocateIncome !== 'boolean') {
+      return NextResponse.json({ error: 'Pilihan alokasi pemasukan tidak valid' }, { status: 400 });
+    }
 
     const existing = await prisma.transaction.findFirst({
       where: { id, companyId },
+      include: { incomeAllocationPlan: { select: { mode: true } } },
     });
 
     if (!existing) {
@@ -36,6 +49,12 @@ export async function PUT(
 
     const nextAccountId = accountId || existing.accountId;
     const nextType = type || existing.type;
+    const nextAllocateIncome =
+      nextType === 'INCOME'
+        ? typeof allocateIncome === 'boolean'
+          ? allocateIncome
+          : existing.incomeAllocationPlan?.mode !== 'NONE'
+        : undefined;
 
     if (nextAccountId) {
       const account = await prisma.account.findFirst({
@@ -93,8 +112,16 @@ export async function PUT(
         },
       });
 
-      await syncLedgerForTransaction(db, row);
-      return row;
+      await syncLedgerForTransaction(db, row, { allocateIncome: nextAllocateIncome });
+      return db.transaction.findUniqueOrThrow({
+        where: { id: row.id },
+        include: {
+          category: true,
+          account: true,
+          allocationCategory: { select: { id: true, name: true, color: true } },
+          incomeAllocationPlan: { select: { mode: true } },
+        },
+      });
     });
 
     await writeWorkspaceActivity({
@@ -106,7 +133,12 @@ export async function PUT(
       title: 'Transaksi diperbarui',
       description: updated.description,
       amount: updated.type === 'INCOME' ? updated.amount : -updated.amount,
-      metadata: { type: updated.type },
+      metadata: {
+        type: updated.type,
+        ...(updated.type === 'INCOME'
+          ? { allocateIncome: updated.incomeAllocationPlan?.mode !== 'NONE' }
+          : {}),
+      },
     });
     await invalidateCompanyData(companyId);
     return NextResponse.json(updated);
@@ -132,6 +164,7 @@ export async function DELETE(
 
     const existing = await prisma.transaction.findFirst({
       where: { id, companyId },
+      include: { incomeAllocationPlan: { select: { mode: true } } },
     });
 
     if (!existing) {
@@ -164,6 +197,9 @@ export async function DELETE(
           categoryId: existing.categoryId,
           accountId: existing.accountId,
           allocationCategoryId: existing.allocationCategoryId,
+          ...(existing.type === 'INCOME'
+            ? { allocateIncome: existing.incomeAllocationPlan?.mode !== 'NONE' }
+            : {}),
           companyId: existing.companyId,
           createdById: existing.createdById,
           createdAt: existing.createdAt.toISOString(),

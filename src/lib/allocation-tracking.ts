@@ -229,6 +229,38 @@ export async function ensureIncomeAllocationPlan(
   });
 }
 
+export async function ensureUnallocatedIncomePlan(
+  db: DbClient,
+  tx: AllocationIncomeTx
+) {
+  if (tx.type !== 'INCOME' || tx.amount <= 0) return null;
+
+  const source = await sourceAccountSnapshot(db, tx.companyId, tx.accountId);
+  return db.incomeAllocationPlan.upsert({
+    where: { transactionId: tx.id },
+    create: {
+      transactionId: tx.id,
+      companyId: tx.companyId,
+      sourceAccountId: tx.accountId ?? null,
+      sourceAccountName: source?.name ?? null,
+      date: tx.date,
+      incomeAmount: tx.amount,
+      mode: 'NONE',
+      tracked: true,
+    },
+    update: {
+      sourceAccountId: tx.accountId ?? null,
+      sourceAccountName: source?.name ?? null,
+      date: tx.date,
+      incomeAmount: tx.amount,
+      mode: 'NONE',
+      tracked: true,
+      targets: { deleteMany: {} },
+    },
+    include: { targets: true },
+  });
+}
+
 /**
  * One-time compatibility cutover:
  * - preserve existing ledger amounts as rule snapshots;

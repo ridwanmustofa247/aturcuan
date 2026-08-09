@@ -238,7 +238,9 @@ async function restoreResource(
         createdById: stringValue(snapshot.createdById, 'createdById', false) || userId,
       },
     });
-    await syncLedgerForTransaction(db, created);
+    await syncLedgerForTransaction(db, created, {
+      allocateIncome: type === 'INCOME' ? snapshot.allocateIncome !== false : undefined,
+    });
     return { description: created.description, amount: type === 'INCOME' ? created.amount : -created.amount };
   }
 
