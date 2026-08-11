@@ -21,6 +21,9 @@ export async function GET(request: Request) {
   const platform = platformValue ? parseMarketplacePlatform(platformValue) : undefined;
   const from = query.get('from') ? new Date(query.get('from')!) : undefined;
   const to = query.get('to') ? new Date(query.get('to')!) : undefined;
+  const createdSince = query.get('createdSince')
+    ? new Date(query.get('createdSince')!)
+    : undefined;
   const connectionId = query.get('connectionId') || undefined;
   const search = query.get('search')?.trim().slice(0, 120) || undefined;
   const status = query.get('status')?.trim().toUpperCase() || undefined;
@@ -44,6 +47,9 @@ export async function GET(request: Request) {
             ...(to && !Number.isNaN(to.getTime()) ? { lte: to } : {}),
           },
         }
+      : {}),
+    ...(createdSince && !Number.isNaN(createdSince.getTime())
+      ? { createdAt: { gt: createdSince } }
       : {}),
     ...(search
       ? {

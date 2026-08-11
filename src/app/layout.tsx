@@ -22,7 +22,7 @@ export const metadata: Metadata = {
     'pencatatan pemasukan dan pengeluaran',
     'AturCuan',
   ],
-  authors: [{ name: siteConfig.name, url: '/' }],
+  authors: [{ name: siteConfig.legalName, url: '/about' }],
   creator: siteConfig.name,
   publisher: siteConfig.legalName,
   category: 'finance',

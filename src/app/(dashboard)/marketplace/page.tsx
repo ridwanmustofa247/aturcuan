@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
   BarChart3,
   Calculator,
@@ -38,6 +38,7 @@ import DashboardHeaderActions from '@/components/DashboardHeaderActions';
 import UpgradePrompt from '@/components/UpgradePrompt';
 import { useSubscriptionCapabilities } from '@/components/SubscriptionCapabilitiesProvider';
 import { formatCurrency, parseInputCurrency } from '@/lib/utils';
+import { reconcileNewOrderSummary } from '@/lib/marketplace/sync-summary';
 
 type Tab = 'overview' | 'orders' | 'fulfillment' | 'products' | 'ads' | 'integrations';
 type Platform = 'SHOPEE' | 'TIKTOK_SHOP';
@@ -339,6 +340,7 @@ export default function MarketplacePage() {
   const [syncElapsed, setSyncElapsed] = useState(0);
   const [syncSummary, setSyncSummary] = useState<SyncSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const ordersSnapshotAtRef = useRef<string | null>(null);
 
   // One date range drives both what is displayed and what gets synced.
   const range = useMemo(
@@ -411,6 +413,10 @@ export default function MarketplacePage() {
       setOrders(data.orders);
       setOrdersPagination(data.pagination ?? null);
       setOrderStatusOptions(data.filters?.statuses ?? []);
+      // Orders already returned by this request are considered seen. A webhook
+      // can add more rows before the next manual sync, so remember this point
+      // independently from the sync job's own `created` counter.
+      ordersSnapshotAtRef.current = new Date().toISOString();
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : 'Gagal memuat pesanan marketplace');
     } finally {
@@ -577,6 +583,7 @@ export default function MarketplacePage() {
       to: range.to.toISOString(),
     };
     const syncStartedIso = new Date().toISOString();
+    const ordersSnapshotAt = ordersSnapshotAtRef.current ?? syncStartedIso;
     const shopName =
       connections.find((connection) => connection.id === connectionId)?.shopName ?? 'Toko';
     const rangeFormat: Intl.DateTimeFormatOptions = {
@@ -762,44 +769,45 @@ export default function MarketplacePage() {
       patchLoading('ADS', 'Menyusun ringkasan…', { doneKey: 'ADS' });
       const totalAfter = await fetchOrderTotal();
       let newOrders: Order[] = [];
+      let unseenOrderCount = 0;
       try {
         const params = new URLSearchParams({
           from: rangePayload.from,
           to: rangePayload.to,
           connectionId,
           pageSize: '100',
+          createdSince: ordersSnapshotAt,
         });
         const response = await fetch(`/api/marketplace/orders?${params}`);
         const body = await response.json().catch(() => null);
         if (Array.isArray(body?.orders)) {
-          const fetchedOrders = body.orders as Order[];
-          newOrders = fetchedOrders.filter((order) => order.createdAt >= syncStartedIso);
-
-          // `created` is calculated on the server while `createdAt` is compared
-          // in the browser. If the two clocks differ slightly, a genuinely new
-          // order can have a server timestamp just before the browser timestamp.
-          // Keep the server-side counter authoritative and use the newest rows
-          // as a detail fallback when the timestamp filter misses them all.
-          const createdOrderCount = stats.ORDERS.created;
-          if (createdOrderCount > 0 && newOrders.length === 0) {
-            newOrders = fetchedOrders.slice(0, createdOrderCount);
-          }
+          newOrders = body.orders as Order[];
+          unseenOrderCount =
+            typeof body?.pagination?.total === 'number'
+              ? body.pagination.total
+              : newOrders.length;
         }
       } catch {
         // The summary modal can render without the detail rows.
       }
+      const reconciledOrders = reconcileNewOrderSummary({
+        createdDuringSync: stats.ORDERS.created,
+        unseenSinceLastView: unseenOrderCount,
+        unseenOrders: newOrders,
+      });
+      const summaryResources = resources.map((resource) => ({
+        ...stats[resource.key],
+        ...(resource.key === 'ORDERS' ? { created: reconciledOrders.count } : {}),
+      }));
       await refreshMarketplaceData();
       setSyncSummary({
         shopName,
         rangeLabel,
-        resources: resources.map((resource) => stats[resource.key]),
+        resources: summaryResources,
         totalBefore,
         totalAfter,
-        newOrders: newOrders.slice(0, 4),
-        // The sync result is the authoritative source for the count. The
-        // orders endpoint is paginated and its timestamps may be affected by
-        // small browser/server clock skew.
-        newOrderCount: stats.ORDERS.created,
+        newOrders: reconciledOrders.orders,
+        newOrderCount: reconciledOrders.count,
         warnings,
         failures,
       });

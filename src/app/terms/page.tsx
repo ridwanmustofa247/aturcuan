@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   alternates: { canonical: '/terms' },
 };
 
-const updatedAt = '14 Juli 2026';
+const updatedAt = '12 Agustus 2026';
 
 export default function TermsPage() {
   return (
@@ -22,7 +22,8 @@ export default function TermsPage() {
             Syarat dan Ketentuan sebagaimana dijabarkan di bawah ini merupakan perjanjian antara pengguna layanan{' '}
             <strong>{siteConfig.website}</strong> (&quot;Pembeli&quot;) dengan{' '}
             <strong>{siteConfig.legalName}</strong> (&quot;Penjual&quot; atau &quot;Kami&quot;) sebagai penyedia
-            platform {siteConfig.name}.
+            platform {siteConfig.name}. <strong>{siteConfig.name}</strong> adalah merek dan platform perangkat lunak
+            yang dimiliki serta dioperasikan oleh <strong>{siteConfig.legalName}</strong>.
           </p>
           <p>
             Pembeli wajib membaca, memahami, menerima, dan menyetujui seluruh syarat di bawah ini sebelum

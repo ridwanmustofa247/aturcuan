@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   alternates: { canonical: '/privacy' },
 };
 
-const updatedAt = '2 Agustus 2026';
+const updatedAt = '12 Agustus 2026';
 
 export default function PrivacyPage() {
   return (
@@ -19,8 +19,9 @@ export default function PrivacyPage() {
 
         <section>
           <p>
-            Kebijakan Privasi ini mengatur pengumpulan, penggunaan, dan perlindungan data pribadi Pembeli yang
-            menggunakan Platform {siteConfig.name} yang disediakan oleh {siteConfig.legalName}.
+            <strong>{siteConfig.name}</strong> adalah merek dan platform perangkat lunak yang dimiliki serta
+            dioperasikan oleh <strong>{siteConfig.legalName}</strong>. Kebijakan Privasi ini mengatur pengumpulan,
+            penggunaan, dan perlindungan data pribadi pengguna platform tersebut.
           </p>
         </section>
 

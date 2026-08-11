@@ -20,6 +20,10 @@ export default function ContactPage() {
         <div className="legal-content glass-card-static" style={{ marginBottom: 20 }}>
           <h1 style={{ marginTop: 0 }}>Hubungi Kami</h1>
           <p style={{ color: 'var(--text-secondary)', lineHeight: 1.7 }}>
+            {siteConfig.name} dimiliki dan dioperasikan oleh <strong>{siteConfig.legalName}</strong>. Informasi
+            perusahaan selengkapnya tersedia di <Link href="/about">halaman Tentang Kami</Link>.
+          </p>
+          <p style={{ color: 'var(--text-secondary)', lineHeight: 1.7 }}>
             Tim {siteConfig.name} siap membantu pertanyaan seputar produk, langganan, pembayaran, dan dukungan
             teknis. Jam operasional: Senin–Jumat, 09.00–17.00 WIB.
           </p>

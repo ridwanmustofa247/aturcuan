@@ -29,6 +29,10 @@ export default function SiteFooter({
             <p className="site-footer-tagline">
               Platform keuangan untuk UMKM dan pribadi di Indonesia.
             </p>
+            <p className="site-footer-legal">
+              {siteConfig.name} dimiliki dan dioperasikan oleh{' '}
+              <Link href="/about">{siteConfig.legalName}</Link>.
+            </p>
             {showRegisterCta && (
               <Link href="/register" className="btn btn-primary site-footer-cta">
                 Daftar gratis
@@ -39,6 +43,7 @@ export default function SiteFooter({
           <div className="site-footer-col">
             <h3>Tautan</h3>
             <nav className="site-footer-links" aria-label="Tautan footer">
+              <Link href="/about">Tentang Kami</Link>
               <Link href="/terms">Syarat &amp; Ketentuan</Link>
               <Link href="/privacy">Kebijakan Privasi</Link>
               <Link href="/refund">Kebijakan Pengembalian</Link>
