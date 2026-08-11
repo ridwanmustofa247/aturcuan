@@ -71,7 +71,11 @@ describe('plan entitlement validation', () => {
   });
 
   it('generates unlimited and enabled feature descriptions', () => {
-    expect(describePlanEntitlements(PLAN_LIMITS.BUSINESS)).toEqual([
+    const descriptions = describePlanEntitlements(PLAN_LIMITS.BUSINESS);
+    expect(descriptions).toContainEqual(expect.stringContaining('Talangan Antar Kantong'));
+    expect(
+      descriptions.map((description) => description.replace(/ \u00b7 Talangan Antar Kantong$/, ''))
+    ).toEqual([
       'Transaksi tanpa batas',
       'Rekening & anggota tanpa batas',
       'Kategori custom & kantong alokasi tanpa batas',

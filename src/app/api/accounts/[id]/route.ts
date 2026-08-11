@@ -6,6 +6,7 @@ import { subscriptionError } from '@/lib/subscription/enforce';
 import { requireAccountWritable } from '@/lib/subscription/resource-lock';
 import { invalidateCompanyData } from '@/lib/cache/company-view-cache';
 import { writeWorkspaceActivity } from '@/lib/workspace-activity';
+import { hasOpenAdvanceForAccount } from '@/lib/pocket-advances';
 
 export async function PUT(
   req: Request,
@@ -74,6 +75,13 @@ export async function DELETE(
     const existing = await prisma.account.findFirst({ where: { id, companyId } });
     if (!existing) {
       return NextResponse.json({ error: 'Rekening tidak ditemukan' }, { status: 404 });
+    }
+
+    if (await hasOpenAdvanceForAccount(companyId, id)) {
+      return NextResponse.json(
+        { error: 'Rekening masih dipakai oleh talangan aktif' },
+        { status: 409 }
+      );
     }
 
     const [txCount, transferCount, pocketCount] = await Promise.all([

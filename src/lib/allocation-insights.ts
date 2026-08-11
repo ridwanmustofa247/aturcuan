@@ -13,6 +13,10 @@ import {
   ALLOCATION_TRANSFER_PURPOSE,
   loadTrackedAllocationPositions,
 } from '@/lib/allocation-tracking';
+import {
+  getPocketAdvanceRecommendations,
+  type PocketAdvanceRecommendation,
+} from '@/lib/pocket-advances';
 import { prisma } from '@/lib/prisma';
 import { whereOperatingTransaction } from '@/lib/transactions/filters';
 
@@ -57,6 +61,7 @@ export type AllocationInsights = {
   allocations: AllocationRow[];
   accountSummaries: AccountAllocationSummary[];
   recommendations: TransferRecommendation[];
+  pocketAdvanceRecommendations: PocketAdvanceRecommendation[];
   pockets: PocketBalance[];
 };
 
@@ -262,6 +267,8 @@ export async function computeAllocationInsights(companyId: string): Promise<Allo
     accounts: accountBalances,
   });
 
+  const pocketAdvanceRecommendations =
+    await getPocketAdvanceRecommendations(companyId);
   const hasTips = recommendations.length > 0;
   const cleanedAllocations = hasTips
     ? allocations
@@ -274,6 +281,7 @@ export async function computeAllocationInsights(companyId: string): Promise<Allo
     allocations: cleanedAllocations,
     accountSummaries,
     recommendations,
+    pocketAdvanceRecommendations,
     pockets,
   };
 }

@@ -76,6 +76,7 @@ const PLAN_PRESENTATIONS = [
       'Transaksi unlimited',
       '10 rekening · 3 anggota',
       'Utang & piutang',
+      'Talangan Antar Kantong',
       'Gaji karyawan & absensi',
       '1 toko marketplace & laporan laba',
       'Export, branding & tipe bisnis',
@@ -122,6 +123,7 @@ const PLAN_ENTITLEMENTS = [
     featurePayroll: false,
     featureWhatsapp: false,
     featureMarketplace: false,
+    featurePocketAdvances: false,
   },
   {
     plan: 'BASIC',
@@ -141,6 +143,7 @@ const PLAN_ENTITLEMENTS = [
     featurePayroll: false,
     featureWhatsapp: false,
     featureMarketplace: false,
+    featurePocketAdvances: false,
   },
   {
     plan: 'PRO',
@@ -160,6 +163,7 @@ const PLAN_ENTITLEMENTS = [
     featurePayroll: true,
     featureWhatsapp: true,
     featureMarketplace: true,
+    featurePocketAdvances: true,
   },
   {
     plan: 'BUSINESS',
@@ -179,6 +183,7 @@ const PLAN_ENTITLEMENTS = [
     featurePayroll: true,
     featureWhatsapp: true,
     featureMarketplace: true,
+    featurePocketAdvances: true,
   },
 ];
 
@@ -226,10 +231,15 @@ async function main() {
     skipDuplicates: true,
   });
 
-  await prisma.planEntitlementConfig.createMany({
-    data: PLAN_ENTITLEMENTS,
-    skipDuplicates: true,
-  });
+  await Promise.all(
+    PLAN_ENTITLEMENTS.map((entitlement) =>
+      prisma.planEntitlementConfig.upsert({
+        where: { plan: entitlement.plan },
+        update: entitlement,
+        create: entitlement,
+      })
+    )
+  );
 
   const company = await prisma.company.create({
     data: {

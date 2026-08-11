@@ -119,6 +119,23 @@ Logic: `src/lib/allocation-pockets.ts`.
 Kantong USER wajib `accountId`. Satu `%` di budget membagi **income** dan **tampilan saldo** (pecah otomatis jika N kantong share 1 rekening). Multi-rekening: saran transfer dari lokasi income. Setup: `GET /api/setup`.
 
 ---
+## Talangan Antar Kantong (Pro / Business)
+
+| Method | Path | Keterangan |
+|--------|------|------------|
+| GET/POST | `/api/pocket-advances` | Daftar + rekomendasi / buat talangan |
+| GET | `/api/pocket-advances/[id]` | Detail dan riwayat pengembalian |
+| POST | `/api/pocket-advances/[id]/reverse` | Reversal pendanaan dengan transaksi kompensasi |
+| GET | `/api/pocket-advance-recommendations` | Saran pengembalian berdasarkan saldo aman |
+| POST | `/api/pocket-advance-repayments` | Konfirmasi pengembalian FIFO; wajib `requestKey` atau header `Idempotency-Key` |
+| POST | `/api/pocket-advance-repayments/[id]/reverse` | Reversal pengembalian terkonfirmasi |
+
+Talangan memakai ledger internal dan `AccountTransfer` sistem, sehingga tidak dihitung sebagai income/expense. Rekomendasi juga tampil di area **Rekomendasi Perpindahan Dana**. Outstanding baru berkurang saat endpoint repayment berhasil.
+
+Field `minimumSafeBalance` diubah melalui `PUT /api/allocation-categories/[id]`. Repayment tidak boleh melewati outstanding, saldo rekening, atau membuat saldo kantong turun di bawah batas ini.
+
+---
+
 
 ## Utang & piutang (Pro / Business)
 

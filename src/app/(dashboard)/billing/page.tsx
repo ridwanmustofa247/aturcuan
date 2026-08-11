@@ -343,6 +343,10 @@ export default function BillingPage() {
       value: (plan) => featureValue(plan, 'debts'),
     },
     {
+      label: 'Talangan antar kantong',
+      value: (plan) => featureValue(plan, 'pocket_advances'),
+    },
+    {
       label: 'Invoice',
       value: (plan) => featureValue(plan, 'invoicing'),
     },

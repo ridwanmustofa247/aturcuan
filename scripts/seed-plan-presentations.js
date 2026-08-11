@@ -53,6 +53,7 @@ const PLAN_PRESENTATIONS = [
       'Transaksi unlimited',
       '10 rekening · 3 anggota',
       'Utang & piutang',
+      'Talangan Antar Kantong',
       'Gaji karyawan & absensi',
       '1 toko marketplace & laporan laba',
       'Export, branding & tipe bisnis',

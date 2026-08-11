@@ -311,6 +311,7 @@ model PlanEntitlementConfig {
   featurePayroll               Boolean
   featureWhatsapp              Boolean
   featureMarketplace           Boolean
+  featurePocketAdvances        Boolean  @default(false)
   updatedById                  String?
   createdAt                    DateTime @default(now())
   updatedAt                    DateTime @updatedAt
@@ -407,6 +408,8 @@ model Company {
   billingCheckoutSessions   BillingCheckoutSession[]
   supportTickets            SupportTicket[]
   workspaceActivityLogs     WorkspaceActivityLog[]
+  pocketAdvances            PocketAdvance[]
+  pocketAdvanceRepayments   PocketAdvanceRepayment[]
 }
 
 /// User-facing audit trail for important workspace activity.
@@ -649,6 +652,8 @@ model AllocationCategory {
   kind              String                      @default("USER")
   /// Share of linked account balance shown on this pocket (siblings on same account must sum to 100)
   sharePercent      Float                       @default(100)
+  /// Optional floor used before suggesting repayment of pocket advances.
+  minimumSafeBalance Float?
   companyId         String
   accountId         String?
   /// Grup tampilan opsional; satu kantong maksimal satu grup
@@ -662,6 +667,8 @@ model AllocationCategory {
   transactions      Transaction[]
   payrollRuns       PayrollRun[]
   invoicePayments   InvoicePayment[]
+  advancesLent      PocketAdvance[]             @relation("PocketAdvanceLender")
+  advancesBorrowed  PocketAdvance[]             @relation("PocketAdvanceBorrower")
 
   @@index([allocationGroupId])
 }
@@ -720,9 +727,79 @@ model AccountTransfer {
   fromAccount           Account  @relation("FromAccount", fields: [fromAccountId], references: [id])
   toAccount             Account  @relation("ToAccount", fields: [toAccountId], references: [id])
   company               Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  pocketAdvanceFunding  PocketAdvance?          @relation("PocketAdvanceFundingTransfer")
+  pocketAdvanceReversal PocketAdvance?          @relation("PocketAdvanceReversalTransfer")
+  advanceRepayment      PocketAdvanceRepayment? @relation("PocketAdvanceRepaymentTransfer")
+  repaymentReversal     PocketAdvanceRepayment? @relation("PocketAdvanceRepaymentReversalTransfer")
 
   @@index([companyId, purpose, date])
 }
+
+/// Temporary internal funding between two allocation pockets.
+model PocketAdvance {
+  id                    String   @id @default(cuid())
+  companyId             String
+  lenderPocketId        String?
+  borrowerPocketId      String?
+  lenderPocketName      String
+  borrowerPocketName    String
+  lenderPocketColor     String?
+  borrowerPocketColor   String?
+  lenderAccountId       String
+  borrowerAccountId     String
+  lenderAccountName     String
+  borrowerAccountName   String
+  principalAmount       Float
+  outstandingAmount     Float
+  status                String   @default("ACTIVE")
+  reason                String?
+  date                  DateTime
+  version               Int      @default(1)
+  createdById           String
+  fundingTransferId     String?  @unique
+  reversalTransferId    String?  @unique
+  reversedAt            DateTime?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+  company               Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  lenderPocket          AllocationCategory? @relation("PocketAdvanceLender", fields: [lenderPocketId], references: [id], onDelete: SetNull)
+  borrowerPocket        AllocationCategory? @relation("PocketAdvanceBorrower", fields: [borrowerPocketId], references: [id], onDelete: SetNull)
+  fundingTransfer       AccountTransfer? @relation("PocketAdvanceFundingTransfer", fields: [fundingTransferId], references: [id], onDelete: SetNull)
+  reversalTransfer      AccountTransfer? @relation("PocketAdvanceReversalTransfer", fields: [reversalTransferId], references: [id], onDelete: SetNull)
+  repayments            PocketAdvanceRepayment[]
+  ledgers               AllocationLedger[]
+
+  @@index([companyId, status, date])
+  @@index([companyId, borrowerPocketId, status, date])
+  @@index([companyId, lenderPocketId, status, date])
+}
+
+/// Confirmed repayment allocated to one advance. Reversal is compensating, never destructive.
+model PocketAdvanceRepayment {
+  id                 String   @id @default(cuid())
+  pocketAdvanceId    String
+  companyId          String
+  amount             Float
+  status             String   @default("CONFIRMED")
+  idempotencyKey     String?
+  date               DateTime
+  note               String?
+  createdById        String
+  transferId         String?  @unique
+  reversalTransferId String?  @unique
+  reversedAt         DateTime?
+  createdAt          DateTime @default(now())
+  pocketAdvance      PocketAdvance @relation(fields: [pocketAdvanceId], references: [id], onDelete: Restrict)
+  company            Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  transfer           AccountTransfer? @relation("PocketAdvanceRepaymentTransfer", fields: [transferId], references: [id], onDelete: SetNull)
+  reversalTransfer   AccountTransfer? @relation("PocketAdvanceRepaymentReversalTransfer", fields: [reversalTransferId], references: [id], onDelete: SetNull)
+  ledgers            AllocationLedger[]
+
+  @@unique([companyId, idempotencyKey])
+  @@index([companyId, pocketAdvanceId, date])
+  @@index([companyId, status, date])
+}
+
 
 model Transaction {
   id                   String                @id @default(cuid())
@@ -1500,16 +1577,22 @@ model AllocationLedger {
   id                   String             @id @default(cuid())
   date                 DateTime
   amount               Float
-  type                 String // INCOME_ALLOC | EXPENSE | ADJUSTMENT
+  type                 String // INCOME_ALLOC | EXPENSE | ADJUSTMENT | ADVANCE_*
   allocationCategoryId String
   transactionId        String?
+  pocketAdvanceId      String?
+  advanceRepaymentId   String?
   companyId            String
   note                 String?
   createdAt            DateTime           @default(now())
   allocationCategory   AllocationCategory @relation(fields: [allocationCategoryId], references: [id], onDelete: Cascade)
   transaction          Transaction?       @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  pocketAdvance        PocketAdvance?     @relation(fields: [pocketAdvanceId], references: [id], onDelete: SetNull)
+  advanceRepayment     PocketAdvanceRepayment? @relation(fields: [advanceRepaymentId], references: [id], onDelete: SetNull)
   company              Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
   @@index([companyId, allocationCategoryId])
   @@index([transactionId])
+  @@index([pocketAdvanceId])
+  @@index([advanceRepaymentId])
 }

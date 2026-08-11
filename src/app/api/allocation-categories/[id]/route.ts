@@ -3,10 +3,11 @@ import { prisma } from '@/lib/prisma';
 import { ALLOCATION_KIND } from '@/lib/bootstrap-company';
 import { requireSensitiveAccessForUser } from '@/lib/two-factor';
 import { requireCompanyAccess } from '@/lib/api-auth';
-import { subscriptionError } from '@/lib/subscription/enforce';
+import { requireFeature, subscriptionError } from '@/lib/subscription/enforce';
 import { requireAllocationWritable } from '@/lib/subscription/resource-lock';
 import { invalidateCompanyData } from '@/lib/cache/company-view-cache';
 import { writeWorkspaceActivity } from '@/lib/workspace-activity';
+import { hasOpenAdvanceForPocket } from '@/lib/pocket-advances';
 
 const accountSelect = { id: true, name: true, color: true, type: true };
 
@@ -26,7 +27,7 @@ export async function PUT(
     const { id } = await params;
 
     const body = await req.json();
-    const { name, color, icon, accountId } = body;
+    const { name, color, icon, accountId, minimumSafeBalance } = body;
 
     const existing = await prisma.allocationCategory.findFirst({
       where: { id, companyId },
@@ -58,6 +59,32 @@ export async function PUT(
       linkedAccountId = account.id;
     }
 
+    const hasOpenAdvance = await hasOpenAdvanceForPocket(companyId, id);
+    if (accountId !== undefined && linkedAccountId !== existing.accountId && hasOpenAdvance) {
+      return NextResponse.json(
+        { error: 'Rekening kantong tidak dapat diubah selama ada talangan aktif' },
+        { status: 409 }
+      );
+    }
+
+    let parsedSafeBalance: number | null | undefined;
+    if (minimumSafeBalance !== undefined) {
+      const featureViolation = await requireFeature(companyId, 'pocket_advances');
+      if (featureViolation) return subscriptionError(featureViolation);
+      if (minimumSafeBalance === null || minimumSafeBalance === '') {
+        parsedSafeBalance = null;
+      } else {
+        const numeric = Number(minimumSafeBalance);
+        if (!Number.isSafeInteger(numeric) || numeric < 0) {
+          return NextResponse.json(
+            { error: 'Saldo aman harus berupa rupiah bulat minimal 0' },
+            { status: 400 }
+          );
+        }
+        parsedSafeBalance = numeric;
+      }
+    }
+
     const nextAccountId = linkedAccountId ?? existing.accountId;
     if (!nextAccountId) {
       return NextResponse.json({ error: 'Kantong wajib dikaitkan ke rekening' }, { status: 400 });
@@ -70,6 +97,7 @@ export async function PUT(
         ...(color && { color }),
         ...(icon && { icon }),
         accountId: nextAccountId,
+        ...(minimumSafeBalance !== undefined && { minimumSafeBalance: parsedSafeBalance }),
       },
       include: includeRelations,
     });
@@ -82,7 +110,10 @@ export async function PUT(
       resourceId: updated.id,
       title: 'Kantong diperbarui',
       description: updated.name,
-      metadata: { accountName: updated.account?.name },
+      metadata: {
+        accountName: updated.account?.name,
+        minimumSafeBalance: updated.minimumSafeBalance,
+      },
     });
     await invalidateCompanyData(companyId);
     return NextResponse.json(updated);
@@ -117,6 +148,13 @@ export async function DELETE(
 
     if (existing.kind === ALLOCATION_KIND.UNALLOCATED) {
       return NextResponse.json({ error: 'Kantong sistem tidak bisa dihapus' }, { status: 400 });
+    }
+
+    if (await hasOpenAdvanceForPocket(companyId, id)) {
+      return NextResponse.json(
+        { error: 'Kantong masih memiliki talangan aktif dan tidak dapat dihapus' },
+        { status: 409 }
+      );
     }
 
     await prisma.budgetAllocation.deleteMany({

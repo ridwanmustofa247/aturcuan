@@ -1,7 +1,10 @@
+import type { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 
-export async function computeAccountBalances(companyId: string) {
-  const accounts = await prisma.account.findMany({
+type AccountDb = Pick<Prisma.TransactionClient, 'account' | 'transaction' | 'accountTransfer'>;
+
+export async function computeAccountBalancesWithDb(db: AccountDb, companyId: string) {
+  const accounts = await db.account.findMany({
     where: { companyId },
     orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
     include: {
@@ -11,22 +14,22 @@ export async function computeAccountBalances(companyId: string) {
 
   const [incomeByAccount, expenseByAccount, transferInByAccount, transferOutByAccount] =
     await Promise.all([
-      prisma.transaction.groupBy({
+      db.transaction.groupBy({
         by: ['accountId'],
         where: { companyId, type: 'INCOME', accountId: { not: null } },
         _sum: { amount: true },
       }),
-      prisma.transaction.groupBy({
+      db.transaction.groupBy({
         by: ['accountId'],
         where: { companyId, type: 'EXPENSE', accountId: { not: null } },
         _sum: { amount: true },
       }),
-      prisma.accountTransfer.groupBy({
+      db.accountTransfer.groupBy({
         by: ['toAccountId'],
         where: { companyId },
         _sum: { amount: true },
       }),
-      prisma.accountTransfer.groupBy({
+      db.accountTransfer.groupBy({
         by: ['fromAccountId'],
         where: { companyId },
         _sum: { amount: true },
@@ -64,6 +67,10 @@ export async function computeAccountBalances(companyId: string) {
         : null,
     };
   });
+}
+
+export async function computeAccountBalances(companyId: string) {
+  return computeAccountBalancesWithDb(prisma, companyId);
 }
 
 export function getAccountTypeLabel(type: string) {

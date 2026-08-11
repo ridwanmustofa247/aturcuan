@@ -28,6 +28,7 @@ export const PLAN_LIMITS: Record<SubscriptionPlan, PlanLimits> = {
       payroll: false,
       whatsapp: false,
       marketplace: false,
+      pocket_advances: false,
     },
   },
   BASIC: {
@@ -48,6 +49,7 @@ export const PLAN_LIMITS: Record<SubscriptionPlan, PlanLimits> = {
       payroll: false,
       whatsapp: false,
       marketplace: false,
+      pocket_advances: false,
     },
   },
   PRO: {
@@ -68,6 +70,7 @@ export const PLAN_LIMITS: Record<SubscriptionPlan, PlanLimits> = {
       payroll: true,
       whatsapp: true,
       marketplace: true,
+      pocket_advances: true,
     },
   },
   BUSINESS: {
@@ -88,6 +91,7 @@ export const PLAN_LIMITS: Record<SubscriptionPlan, PlanLimits> = {
       payroll: true,
       whatsapp: true,
       marketplace: true,
+      pocket_advances: true,
     },
   },
 };

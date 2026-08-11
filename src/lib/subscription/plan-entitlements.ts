@@ -29,6 +29,7 @@ export const PLAN_FEATURE_KEYS: SubscriptionFeature[] = [
   'payroll',
   'whatsapp',
   'marketplace',
+  'pocket_advances',
 ];
 
 const ID_NUMBER = new Intl.NumberFormat('id-ID');
@@ -89,6 +90,7 @@ export function describePlanEntitlements(limits: PlanLimits): string[] {
     { key: 'debts', label: 'Utang & piutang' },
     { key: 'invoicing', label: 'Invoice' },
     { key: 'payroll', label: 'Gaji karyawan & absensi' },
+    { key: 'pocket_advances', label: 'Talangan Antar Kantong' },
   ]);
 
   if (reporting) descriptions.push(reporting);
@@ -136,6 +138,7 @@ type StoredEntitlement = {
   featurePayroll: boolean;
   featureWhatsapp: boolean;
   featureMarketplace: boolean;
+  featurePocketAdvances: boolean;
   updatedAt: Date;
 };
 
@@ -161,6 +164,7 @@ export function serializePlanEntitlement(row: StoredEntitlement): PlanEntitlemen
         payroll: row.featurePayroll,
         whatsapp: row.featureWhatsapp,
         marketplace: row.featureMarketplace,
+        pocket_advances: row.featurePocketAdvances,
       },
     },
     updatedAt: row.updatedAt,
@@ -275,6 +279,7 @@ export function planLimitsToDatabaseData(limits: PlanLimits) {
     featurePayroll: limits.features.payroll,
     featureWhatsapp: limits.features.whatsapp,
     featureMarketplace: limits.features.marketplace,
+    featurePocketAdvances: limits.features.pocket_advances,
   };
 }
 

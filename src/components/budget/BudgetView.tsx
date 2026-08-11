@@ -19,6 +19,7 @@ import { formatCurrency, getCurrentPeriod } from '@/lib/utils';
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip as RechartsTooltip } from 'recharts';
 import SortableList from '@/components/SortableList';
 import DashboardHeaderActions from '@/components/DashboardHeaderActions';
+import PocketAdvancesPanel from '@/components/accounts/PocketAdvancesPanel';
 import { useGuardedFetch } from '@/components/TwoFactorSensitiveProvider';
 import {
   fetchJson,
@@ -97,6 +98,7 @@ interface AllocationCategory {
   accountId?: string | null;
   account?: { id: string; name: string; color: string; type: string } | null;
   allocationGroupId?: string | null;
+  minimumSafeBalance?: number | null;
   allocationGroup?: { id: string; name: string; color: string; sortOrder: number } | null;
 }
 
@@ -662,6 +664,12 @@ export default function BudgetView() {
           </p>
         </div>
       </div>
+
+      <PocketAdvancesPanel
+        pockets={userCategories}
+        balances={pockets}
+        onChanged={fetchData}
+      />
 
       <div className="two-col-grid two-col-grid--budget">
         <div>

@@ -17768,3 +17768,127 @@ select option:checked {
   text-align: right;
   white-space: normal;
 }
+/* Talangan Antar Kantong: lender-to-borrower route motif */
+.pocket-advance-shell {
+  margin: 0 0 24px;
+  padding: 20px;
+  border: 1px solid color-mix(in srgb, var(--amber) 24%, var(--border));
+  border-radius: 18px;
+  background: radial-gradient(circle at 90% 0%, color-mix(in srgb, var(--amber) 12%, transparent), transparent 34%), var(--bg-secondary);
+  box-shadow: var(--shadow-sm);
+}
+.pocket-advance-hero,
+.pocket-advance-toolbar,
+.pocket-advance-card-main,
+.pocket-advance-meta,
+.pocket-advance-detail-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.pocket-advance-hero { align-items: flex-start; margin-bottom: 18px; }
+.pocket-advance-hero h2 { margin: 7px 0 5px; font-size: clamp(1.25rem, 2vw, 1.65rem); letter-spacing: -0.035em; }
+.pocket-advance-hero p,
+.pocket-advance-recommendation p,
+.pocket-advance-detail > p { margin: 0; color: var(--text-secondary); font-size: 0.82rem; line-height: 1.55; }
+.pocket-advance-eyebrow {
+  display: inline-flex; align-items: center; gap: 6px; color: var(--amber);
+  font-size: 0.72rem; font-weight: 750; letter-spacing: 0.08em; text-transform: uppercase;
+}
+.pocket-advance-total {
+  min-width: 190px; padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--amber) 24%, var(--border));
+  border-radius: 13px; background: color-mix(in srgb, var(--amber-bg) 60%, var(--bg-primary)); text-align: right;
+}
+.pocket-advance-total span, .pocket-advance-total small { display: block; color: var(--text-secondary); font-size: 0.7rem; }
+.pocket-advance-total strong { display: block; margin: 3px 0; color: var(--amber); font-size: 1.25rem; }
+.pocket-advance-recommendation {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 12px; align-items: center;
+  margin-bottom: 14px; padding: 12px 14px; border: 1px solid color-mix(in srgb, var(--emerald) 30%, var(--border));
+  border-radius: 13px; background: color-mix(in srgb, var(--emerald-bg) 65%, var(--bg-primary));
+}
+.pocket-advance-recommendation > svg { color: var(--emerald); }
+.pocket-advance-recommendation strong { display: block; margin-bottom: 3px; font-size: 0.84rem; }
+.pocket-advance-toolbar { margin-bottom: 14px; }
+.pocket-advance-tabs { margin: 0; }
+.pocket-advance-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.pocket-advance-list { display: grid; gap: 10px; }
+.pocket-advance-card { overflow: hidden; border: 1px solid var(--border); border-radius: 14px; background: color-mix(in srgb, var(--bg-primary) 82%, transparent); }
+.pocket-advance-card-main { width: 100%; padding: 14px; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.pocket-advance-route { display: flex; min-width: 0; align-items: center; gap: 9px; flex: 1; }
+.pocket-advance-route > span {
+  position: relative; overflow: hidden; padding-left: 11px; font-size: 0.84rem; font-weight: 700;
+  text-overflow: ellipsis; white-space: nowrap;
+}
+.pocket-advance-route > span::before {
+  position: absolute; top: 50%; left: 0; width: 6px; height: 20px; border-radius: 999px;
+  background: var(--pocket-color); content: ''; transform: translateY(-50%);
+}
+.pocket-advance-route i {
+  display: grid; width: 30px; height: 24px; flex: 0 0 30px; place-items: center;
+  border-radius: 999px; background: color-mix(in srgb, var(--amber) 13%, transparent); color: var(--amber);
+}
+.pocket-advance-card-amount { min-width: 115px; text-align: right; }
+.pocket-advance-card-amount span { display: block; color: var(--text-muted); font-size: 0.66rem; }
+.pocket-advance-card-amount strong { color: var(--amber); font-size: 0.92rem; }
+.pocket-advance-status {
+  min-width: 94px; padding: 5px 8px; border-radius: 999px; background: var(--amber-bg);
+  color: var(--amber); font-size: 0.65rem; font-weight: 750; text-align: center;
+}
+.pocket-advance-status--settled { background: var(--emerald-bg); color: var(--emerald); }
+.pocket-advance-status--reversed, .pocket-advance-status--cancelled { background: var(--bg-tertiary); color: var(--text-muted); }
+.pocket-advance-progress { height: 3px; background: color-mix(in srgb, var(--border) 65%, transparent); }
+.pocket-advance-progress > span {
+  display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--amber), var(--emerald));
+  transition: width 220ms ease;
+}
+.pocket-advance-meta { justify-content: flex-start; padding: 8px 14px 11px; color: var(--text-muted); font-size: 0.68rem; }
+.pocket-advance-meta span:last-child { margin-left: auto; }
+.pocket-advance-detail { padding: 0 14px 14px; border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent); }
+.pocket-advance-detail > p { padding-top: 12px; }
+.pocket-advance-detail-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
+.pocket-advance-detail-grid > div { padding: 9px 10px; border-radius: 10px; background: var(--bg-secondary); }
+.pocket-advance-detail-grid span, .pocket-advance-detail-grid strong { display: block; }
+.pocket-advance-detail-grid span { margin-bottom: 3px; color: var(--text-muted); font-size: 0.64rem; }
+.pocket-advance-detail-grid strong { font-size: 0.78rem; }
+.pocket-advance-payments { display: grid; gap: 6px; margin-top: 13px; }
+.pocket-advance-payments > strong { font-size: 0.75rem; }
+.pocket-advance-payments > div {
+  display: grid; grid-template-columns: 100px 1fr 80px auto; gap: 8px; align-items: center;
+  padding: 7px 9px; border-radius: 9px; background: var(--bg-secondary); color: var(--text-secondary); font-size: 0.68rem;
+}
+.pocket-advance-payments b { color: var(--emerald); }
+.pocket-advance-detail-actions { justify-content: flex-start; margin-top: 13px; }
+.pocket-advance-reverse { margin-left: auto; color: var(--rose); }
+.pocket-advance-empty {
+  display: grid; min-height: 120px; place-items: center; align-content: center; gap: 5px;
+  color: var(--text-muted); font-size: 0.78rem; text-align: center;
+}
+.pocket-advance-empty svg { color: var(--amber); }
+.pocket-advance-modal { max-width: 540px; }
+.pocket-advance-modal .modal-header p { margin: 3px 0 0; color: var(--text-secondary); font-size: 0.74rem; }
+.pocket-advance-preview {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 9px; align-items: center;
+  margin-bottom: 14px; padding: 11px; border: 1px dashed color-mix(in srgb, var(--amber) 40%, var(--border));
+  border-radius: 11px; background: var(--amber-bg); color: var(--amber); font-size: 0.78rem; font-weight: 700; text-align: center;
+}
+.pocket-advance-preview--repay { color: var(--emerald); background: var(--emerald-bg); border-color: color-mix(in srgb, var(--emerald) 40%, var(--border)); }
+.pocket-advance-safe-note { margin: 0; padding: 10px 11px; border-radius: 10px; background: var(--emerald-bg); color: var(--text-secondary); font-size: 0.73rem; line-height: 1.5; }
+@media (max-width: 720px) {
+  .pocket-advance-shell { padding: 15px; }
+  .pocket-advance-hero, .pocket-advance-toolbar { align-items: stretch; flex-direction: column; }
+  .pocket-advance-total { min-width: 0; text-align: left; }
+  .pocket-advance-actions > .btn { flex: 1; }
+  .pocket-advance-card-main { align-items: flex-start; flex-wrap: wrap; }
+  .pocket-advance-route { width: 100%; flex-basis: 100%; }
+  .pocket-advance-card-amount { text-align: left; }
+  .pocket-advance-status { margin-left: auto; }
+  .pocket-advance-meta { align-items: flex-start; flex-direction: column; gap: 3px; }
+  .pocket-advance-meta span:last-child, .pocket-advance-reverse { margin-left: 0; }
+  .pocket-advance-detail-grid { grid-template-columns: 1fr; }
+  .pocket-advance-payments > div { grid-template-columns: 1fr auto; }
+  .pocket-advance-payments > div span:nth-child(3) { display: none; }
+  .pocket-advance-detail-actions { align-items: stretch; flex-direction: column; }
+  .pocket-advance-recommendation { grid-template-columns: auto 1fr; }
+  .pocket-advance-recommendation .btn { grid-column: 1 / -1; }
+}

@@ -183,6 +183,14 @@ export async function deleteAccountTransfer(
   if (!existing) {
     return { ok: false, error: 'Transfer tidak ditemukan', status: 404 };
   }
+  if (existing.purpose?.startsWith('POCKET_ADVANCE_')) {
+    return {
+      ok: false,
+      error: 'Transfer sistem talangan hanya dapat dikoreksi dari detail talangan',
+      status: 409,
+      code: 'SYSTEM_TRANSFER_LOCKED',
+    };
+  }
 
   const lock = await requireAccountsWritable(companyId, [
     existing.fromAccountId,

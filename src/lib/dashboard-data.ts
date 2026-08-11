@@ -286,7 +286,8 @@ export async function getCompanyDashboardData(
   let transferRecommendationCount = 0;
   try {
     const insights = await computeAllocationInsights(companyId);
-    transferRecommendationCount = insights.recommendations.length;
+    transferRecommendationCount = insights.recommendations.length +
+      insights.pocketAdvanceRecommendations.length;
   } catch (insightsError) {
     console.error('Transfer insights query failed:', insightsError);
   }

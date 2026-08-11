@@ -59,6 +59,7 @@ export async function requireFeature(
       payroll: 'Gaji karyawan belum aktif pada plan ini.',
       whatsapp: 'Chatbot WhatsApp belum aktif pada plan ini.',
       marketplace: 'Marketplace belum aktif pada plan ini.',
+      pocket_advances: 'Talangan Antar Kantong tersedia di paket Pro dan Business.',
     };
     return {
       code: 'FEATURE_LOCKED',

@@ -113,6 +113,19 @@ interface TransferRecommendation {
   };
 }
 
+interface PocketAdvanceRecommendation {
+  id: string;
+  borrowerPocketId: string;
+  borrowerPocketName: string;
+  fromAccountId: string;
+  fromAccountName: string;
+  amount: number;
+  safeBalance: number;
+  currentBalance: number;
+  reason: string;
+  allocations: { lenderAccountName: string; amount: number }[];
+}
+
 interface RecommendationAccountCalculation {
   accountId: string;
   accountName: string;
@@ -132,6 +145,7 @@ interface AllocationInsights {
   allocations: AllocationRow[];
   accountSummaries: AccountAllocationSummary[];
   recommendations: TransferRecommendation[];
+  pocketAdvanceRecommendations: PocketAdvanceRecommendation[];
 }
 
 function AccountTypeIcon({ type }: { type: string }) {
@@ -178,6 +192,7 @@ export default function AccountsView() {
     recommendationId: '',
   });
   const [copiedRecKey, setCopiedRecKey] = useState<string | null>(null);
+  const [repayingRecommendationId, setRepayingRecommendationId] = useState<string | null>(null);
   const [expandedRecommendations, setExpandedRecommendations] = useState<Set<string>>(new Set());
 
   async function copyRecommendationAmount(amount: number, key: string) {
@@ -422,6 +437,41 @@ export default function AccountsView() {
     }
   };
 
+  const handlePocketAdvanceRecommendation = async (
+    recommendation: PocketAdvanceRecommendation
+  ) => {
+    if (
+      !confirm(
+        `Konfirmasi pengembalian ${formatCurrency(recommendation.amount)} dari ${recommendation.borrowerPocketName}?`
+      )
+    ) {
+      return;
+    }
+    setRepayingRecommendationId(recommendation.id);
+    try {
+      const response = await fetch('/api/pocket-advance-repayments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          borrowerPocketId: recommendation.borrowerPocketId,
+          amount: recommendation.amount,
+          date: new Date().toISOString().split('T')[0],
+          note: 'Dikonfirmasi dari Saran Transfer',
+          requestKey: recommendation.id.slice(0, 191),
+        }),
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) {
+        throw new Error(payload?.error || 'Gagal mencatat pengembalian talangan');
+      }
+      await fetchData();
+    } catch (error) {
+      alert(error instanceof Error ? error.message : 'Gagal mencatat pengembalian talangan');
+    } finally {
+      setRepayingRecommendationId(null);
+    }
+  };
+
   const handleDeleteTransfer = async (id: string) => {
     if (!confirm('Hapus transfer ini? Saldo rekening akan disesuaikan.')) return;
     try {
@@ -644,7 +694,9 @@ export default function AccountsView() {
         </div>
       </section>
 
-      {insights && insights.recommendations.length > 0 && (
+      {insights &&
+        (insights.recommendations.length > 0 ||
+          insights.pocketAdvanceRecommendations.length > 0) && (
         <div
           className="glass-card"
           style={{
@@ -658,10 +710,46 @@ export default function AccountsView() {
             <h3 style={{ margin: 0, fontSize: '1.05rem' }}>Rekomendasi Perpindahan Dana</h3>
           </div>
           <p style={{ margin: '0 0 16px', fontSize: '0.875rem', color: 'var(--text-secondary)' }}>
-            Ada alokasi income yang belum dipindah. Transfer dari tombol saran dicatat khusus;
-            jika hanya sebagian, sisanya tetap muncul dan dibawa ke bulan berikutnya.
+            Saran ini mencakup penyesuaian alokasi income dan pengembalian talangan yang aman.
           </p>
           <div style={{ display: 'grid', gap: '12px' }}>
+            {insights.pocketAdvanceRecommendations.map((rec) => {
+              const lenderAccounts = Array.from(
+                new Set(rec.allocations.map((allocation) => allocation.lenderAccountName))
+              ).join(', ');
+              const fromColor =
+                accounts.find((account) => account.id === rec.fromAccountId)?.color || '#64748b';
+              return (
+                <div className="allocation-recommendation-card" key={rec.id}>
+                  <div className="allocation-recommendation-main">
+                    <div className="allocation-recommendation-route">
+                      <span
+                        className="badge"
+                        style={{ background: `${fromColor}20`, color: fromColor }}
+                      >
+                        {rec.fromAccountName}
+                      </span>
+                      <ArrowRightLeft size={14} style={{ color: 'var(--text-secondary)' }} />
+                      <span className="badge">{lenderAccounts}</span>
+                      <strong className="currency">{formatCurrency(rec.amount)}</strong>
+                      <span className="allocation-status allocation-status--partial">Tertunda</span>
+                    </div>
+                    <div className="allocation-recommendation-reason">
+                      {rec.reason}. Saldo aman tetap {formatCurrency(rec.safeBalance)}.
+                    </div>
+                  </div>
+                  <button
+                    className="btn btn-secondary btn-sm allocation-recommendation-transfer"
+                    type="button"
+                    disabled={repayingRecommendationId === rec.id}
+                    onClick={() => void handlePocketAdvanceRecommendation(rec)}
+                  >
+                    {repayingRecommendationId === rec.id ? 'Memproses...' : 'Kembalikan'}
+                  </button>
+                </div>
+              );
+            })}
+
             {insights.recommendations.map((rec) => {
               const recKey = rec.id;
               const copied = copiedRecKey === recKey;

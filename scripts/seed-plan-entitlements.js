@@ -20,6 +20,7 @@ const features = (enabled) => ({
   featurePayroll: enabled.includes('payroll'),
   featureWhatsapp: enabled.includes('whatsapp'),
   featureMarketplace: enabled.includes('marketplace'),
+  featurePocketAdvances: enabled.includes('pocket_advances'),
 });
 
 const PRO_FEATURES = [
@@ -32,6 +33,7 @@ const PRO_FEATURES = [
   'payroll',
   'whatsapp',
   'marketplace',
+  'pocket_advances',
 ];
 
 const PLAN_ENTITLEMENTS = [
@@ -82,11 +84,16 @@ const PLAN_ENTITLEMENTS = [
 ];
 
 async function main() {
-  const result = await prisma.planEntitlementConfig.createMany({
-    data: PLAN_ENTITLEMENTS,
-    skipDuplicates: true,
-  });
-  console.log(`Plan entitlements ready (${result.count} inserted).`);
+  await Promise.all(
+    PLAN_ENTITLEMENTS.map((entitlement) =>
+      prisma.planEntitlementConfig.upsert({
+        where: { plan: entitlement.plan },
+        update: entitlement,
+        create: entitlement,
+      })
+    )
+  );
+  console.log(`Plan entitlements ready (${PLAN_ENTITLEMENTS.length} synchronized).`);
 }
 
 main()

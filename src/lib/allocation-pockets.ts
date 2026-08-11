@@ -316,10 +316,12 @@ export async function getPocketBalances(
     accountBalances?: Map<string, number>;
     flowRange?: { start: Date; end: Date };
     includeUnallocated?: boolean;
+    db?: DbClient;
   }
 ): Promise<PocketBalance[]> {
+  const db = options?.db ?? prisma;
   const period = options?.period || format(new Date(), 'yyyy-MM');
-  const effectivePeriod = await findEffectiveAllocationPeriod(prisma, companyId, period);
+  const effectivePeriod = await findEffectiveAllocationPeriod(db, companyId, period);
   const flowStart =
     options?.flowRange?.start ??
     startOfMonth(options?.period ? new Date(`${period}-01T12:00:00`) : new Date());
@@ -327,7 +329,7 @@ export async function getPocketBalances(
     options?.flowRange?.end ??
     endOfMonth(options?.period ? new Date(`${period}-01T12:00:00`) : new Date());
 
-  const categories = await prisma.allocationCategory.findMany({
+  const categories = await db.allocationCategory.findMany({
     where: {
       companyId,
       ...(options?.includeUnallocated
@@ -342,7 +344,7 @@ export async function getPocketBalances(
     orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
   });
 
-  const monthRows = await prisma.allocationLedger.findMany({
+  const monthRows = await db.allocationLedger.findMany({
     where: {
       companyId,
       date: { gte: flowStart, lte: flowEnd },
@@ -351,10 +353,23 @@ export async function getPocketBalances(
     select: { allocationCategoryId: true, amount: true, type: true },
   });
 
-  const trackedRows = await prisma.allocationLedger.findMany({
+  const trackedRows = await db.allocationLedger.findMany({
     where: {
       companyId,
-      type: { in: ['INCOME_ALLOC', 'EXPENSE'] },
+      type: {
+        in: [
+          'INCOME_ALLOC',
+          'EXPENSE',
+          'ADVANCE_OUT',
+          'ADVANCE_IN',
+          'ADVANCE_REPAYMENT_OUT',
+          'ADVANCE_REPAYMENT_IN',
+          'ADVANCE_REVERSAL_OUT',
+          'ADVANCE_REVERSAL_IN',
+          'ADVANCE_REPAYMENT_REVERSAL_OUT',
+          'ADVANCE_REPAYMENT_REVERSAL_IN',
+        ],
+      },
     },
     select: { allocationCategoryId: true, amount: true },
   });
