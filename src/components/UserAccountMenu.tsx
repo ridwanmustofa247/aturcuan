@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { useSession, signOut } from 'next-auth/react';
+import { useSession } from 'next-auth/react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -24,6 +24,7 @@ import {
 import { getInitials } from '@/lib/utils';
 import ThemeSelect from '@/components/ThemeSelect';
 import { usePwaInstallOptional } from '@/components/PwaInstallContext';
+import { signOutWithPwaCleanup } from '@/lib/logout';
 
 type ModalKind = 'workspace' | 'workspace-upgrade' | 'workspace-limit' | null;
 type AccountType = 'INDIVIDUAL' | 'BUSINESS';
@@ -437,7 +438,7 @@ export default function UserAccountMenu({
               type="button"
               className="sidebar-user-menu-item danger"
               role="menuitem"
-              onClick={() => signOut({ callbackUrl: '/login' })}
+              onClick={() => void signOutWithPwaCleanup({ callbackUrl: '/login' })}
             >
               <LogOut size={16} />
               <span>Keluar</span>

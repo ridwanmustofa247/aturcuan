@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Building2, Tag, Users, Plus, Edit2, Trash2, X, Save, Mail, Upload, ImageIcon, CheckCircle, AlertTriangle, Palette, MessageCircle, User, KeyRound, ShieldCheck, Shield, Monitor, LogOut, ExternalLink } from 'lucide-react';
-import { signOut, useSession } from 'next-auth/react';
+import { useSession } from 'next-auth/react';
 import SortableList from '@/components/SortableList';
 import ThemeSelect from '@/components/ThemeSelect';
 import UpgradePrompt from '@/components/UpgradePrompt';
@@ -11,6 +11,7 @@ import ProductTour from '@/components/ProductTour';
 import ModalErrorAlert from '@/components/ModalErrorAlert';
 import { getInitials } from '@/lib/utils';
 import { useGuardedFetch } from '@/components/TwoFactorSensitiveProvider';
+import { signOutWithPwaCleanup } from '@/lib/logout';
 
 type SettingsTab = 'profil' | 'perusahaan' | 'keamanan' | 'kategori' | 'anggota' | 'whatsapp';
 
@@ -541,7 +542,7 @@ export default function SettingsPage() {
       setTwoFactorStep('idle');
       setTwoFactorCode('');
       // Changing 2FA rotates authVersion and revokes every previous session.
-      await signOut({ callbackUrl: '/login?reauth=2fa' });
+      await signOutWithPwaCleanup({ callbackUrl: '/login?reauth=2fa' });
       return;
     } catch {
       showFeedback('error', 'Gagal mengubah setelan 2FA');
@@ -569,7 +570,7 @@ export default function SettingsPage() {
         return;
       }
       if (data.revokedCurrent) {
-        await signOut({ callbackUrl: '/login' });
+        await signOutWithPwaCleanup({ callbackUrl: '/login' });
         return;
       }
       setDevices((prev) => prev.filter((d) => d.id !== deviceId));

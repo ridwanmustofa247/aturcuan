@@ -2,42 +2,17 @@
 
 import { useEffect, useRef } from 'react';
 import { signIn, useSession } from 'next-auth/react';
+import {
+  clearPwaHandoffToken,
+  clearPwaLogoutMarker,
+  hasPwaLogoutMarker,
+  readPwaHandoffToken,
+  writePwaHandoffToken,
+} from '@/lib/pwa-handoff-client';
 import { isStandaloneDisplay } from '@/lib/pwa-client';
 import { safeInternalRedirectPath } from '@/lib/safe-redirect';
 
-const HANDOFF_CACHE = 'aturcuan-pwa-handoff-v1';
-const HANDOFF_KEY = '/__aturcuan_pwa_handoff';
 const PUBLISH_INTERVAL_MS = 5 * 60 * 1000;
-
-async function writeHandoffToken(token: string) {
-  if (!('caches' in window)) return;
-  const cache = await caches.open(HANDOFF_CACHE);
-  await cache.put(
-    HANDOFF_KEY,
-    new Response(JSON.stringify({ token, at: Date.now() }), {
-      headers: { 'Content-Type': 'application/json' },
-    }),
-  );
-}
-
-async function readHandoffToken(): Promise<string | null> {
-  if (!('caches' in window)) return null;
-  const cache = await caches.open(HANDOFF_CACHE);
-  const response = await cache.match(HANDOFF_KEY);
-  if (!response) return null;
-  try {
-    const data = (await response.json()) as { token?: string };
-    return typeof data.token === 'string' ? data.token : null;
-  } catch {
-    return null;
-  }
-}
-
-async function clearHandoffToken() {
-  if (!('caches' in window)) return;
-  const cache = await caches.open(HANDOFF_CACHE);
-  await cache.delete(HANDOFF_KEY);
-}
 
 /**
  * Bridges login from browser → installed PWA.
@@ -47,6 +22,15 @@ export default function PwaSessionBridge() {
   const { status } = useSession();
   const claimingRef = useRef(false);
   const lastPublishRef = useRef(0);
+  const previousStatusRef = useRef<'loading' | 'authenticated' | 'unauthenticated'>('loading');
+
+  // A new manual login may proceed after an earlier explicit logout.
+  useEffect(() => {
+    if (status === 'authenticated' && previousStatusRef.current === 'unauthenticated') {
+      clearPwaLogoutMarker();
+    }
+    previousStatusRef.current = status;
+  }, [status]);
 
   // While logged in inside the browser, keep a short-lived handoff token available.
   useEffect(() => {
@@ -63,7 +47,7 @@ export default function PwaSessionBridge() {
         if (!res.ok || cancelled) return;
         const data = (await res.json()) as { token?: string };
         if (!data.token || cancelled) return;
-        await writeHandoffToken(data.token);
+        await writePwaHandoffToken(data.token);
         lastPublishRef.current = Date.now();
       } catch {
         /* ignore */
@@ -83,6 +67,10 @@ export default function PwaSessionBridge() {
   useEffect(() => {
     if (status !== 'unauthenticated') return;
     if (!isStandaloneDisplay()) return;
+    if (hasPwaLogoutMarker()) {
+      void clearPwaHandoffToken();
+      return;
+    }
     if (claimingRef.current) return;
 
     claimingRef.current = true;
@@ -90,18 +78,18 @@ export default function PwaSessionBridge() {
 
     (async () => {
       try {
-        const token = await readHandoffToken();
-        if (!token || cancelled) return;
+        const token = await readPwaHandoffToken();
+        if (!token || cancelled || hasPwaLogoutMarker()) return;
 
         const result = await signIn('pwa-handoff', {
           token,
           redirect: false,
         });
 
-        if (cancelled) return;
+        if (cancelled || hasPwaLogoutMarker()) return;
 
         if (result?.ok) {
-          await clearHandoffToken();
+          await clearPwaHandoffToken();
           const next = new URLSearchParams(window.location.search).get('callbackUrl') || '/dashboard';
           window.location.replace(safeInternalRedirectPath(next));
           return;

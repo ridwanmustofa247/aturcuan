@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { signOut, useSession } from 'next-auth/react';
+import { useSession } from 'next-auth/react';
+import { signOutWithPwaCleanup } from '@/lib/logout';
 
 /**
  * Registers / refreshes the current device session after login,
@@ -15,7 +16,7 @@ export default function DeviceSessionSync() {
   useEffect(() => {
     const error = (session as { error?: string } | null)?.error;
     if (error === 'DeviceSessionRevoked' || error === 'SessionRevoked') {
-      signOut({ callbackUrl: '/login' });
+      void signOutWithPwaCleanup({ callbackUrl: '/login' });
     }
   }, [session]);
 

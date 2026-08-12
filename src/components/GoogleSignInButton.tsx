@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { signIn } from 'next-auth/react';
+import { clearPwaLogoutMarker } from '@/lib/pwa-handoff-client';
 
 function GoogleIcon() {
   return (
@@ -36,6 +37,7 @@ export default function GoogleSignInButton({
   const handleClick = async () => {
     setLoading(true);
     try {
+      clearPwaLogoutMarker();
       await signIn('google', { callbackUrl: '/dashboard' });
     } catch {
       setLoading(false);

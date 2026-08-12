@@ -9,6 +9,7 @@ import AuthShell from '@/components/AuthShell';
 import GoogleSignInButton from '@/components/GoogleSignInButton';
 import { TWO_FACTOR_REQUIRED } from '@/lib/two-factor-constants';
 import { safeInternalRedirectPath } from '@/lib/safe-redirect';
+import { clearPwaLogoutMarker } from '@/lib/pwa-handoff-client';
 
 type Step = 'credentials' | 'otp';
 
@@ -94,6 +95,7 @@ export default function LoginPage() {
         return;
       }
 
+      clearPwaLogoutMarker();
       router.push('/dashboard');
       router.refresh();
     } catch {
@@ -122,6 +124,7 @@ export default function LoginPage() {
         return;
       }
 
+      clearPwaLogoutMarker();
       router.push('/dashboard');
       router.refresh();
     } catch {
