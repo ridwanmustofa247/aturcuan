@@ -5,6 +5,7 @@ import {
   BarChart3,
   Calculator,
   CheckCircle2,
+  Clock3,
   ChevronDown,
   ChevronRight,
   Download,
@@ -530,6 +531,13 @@ export default function MarketplacePage() {
         .filter((connection) => connection.platform === selectedPlatform)
         .sort((left, right) => left.shopName.localeCompare(right.shopName, 'id')),
     [connections, selectedPlatform]
+  );
+  const hasShopeeConnection = useMemo(
+    () =>
+      connections.some(
+        (connection) => connection.platform === 'SHOPEE' && connection.status !== 'REVOKED'
+      ),
+    [connections]
   );
 
   const hasOrderFilters = Boolean(
@@ -1176,16 +1184,22 @@ export default function MarketplacePage() {
               <button
                 key={platform}
                 type="button"
-                className={`btn btn-sm ${selectedPlatform === platform ? 'btn-primary' : 'btn-secondary'}`}
+                className={`btn btn-sm ${selectedPlatform === platform ? 'btn-primary' : 'btn-secondary'}${platform === 'SHOPEE' && !hasShopeeConnection ? ' is-coming-soon' : ''}`}
                 onClick={() => {
                   setSelectedPlatform(platform);
                   setSelectedConnectionId('');
                   setOrdersPage(1);
                 }}
                 aria-pressed={selectedPlatform === platform}
+                aria-label={platform === 'SHOPEE' && !hasShopeeConnection ? `${platformLabel(platform)} - Coming Soon` : platformLabel(platform)}
+                disabled={platform === 'SHOPEE' && !hasShopeeConnection}
+                title={platform === 'SHOPEE' && !hasShopeeConnection ? 'Integrasi Shopee sedang menunggu onboarding Open Shopee' : undefined}
               >
                 <MarketplacePlatformLogo platform={platform} compact />
                 {platformLabel(platform)}
+                {platform === 'SHOPEE' && !hasShopeeConnection ? (
+                  <span className="marketplace-platform-coming-soon">Soon</span>
+                ) : null}
               </button>
             ))}
           </div>
@@ -1849,7 +1863,12 @@ export default function MarketplacePage() {
               </div>
             </div>
           ))}
-          <ConnectCard platform="shopee" title="Shopee Seller Center" copy="Pesanan, escrow, produk, dan Shopee Ads." />
+          <ConnectCard
+            platform="shopee"
+            title="Shopee Seller Center"
+            copy="Integrasi resmi sedang menunggu onboarding Open Shopee."
+            comingSoon
+          />
           <ConnectCard platform="tiktok_shop" title="TikTok Shop" copy="Pesanan, finance/settlement, produk, dan Shop Ads. Aktifkan scope Product, Order, dan Finance di Partner Center." />
         </div>
       )}
@@ -2111,12 +2130,53 @@ function EmptyState({ title, copy }: { title: string; copy: string }) {
   return <div className="empty-state marketplace-empty"><ShoppingBag size={36} /><h3>{title}</h3><p>{copy}</p></div>;
 }
 
-function ConnectCard({ platform, title, copy }: { platform: string; title: string; copy: string }) {
+function ConnectCard({
+  platform,
+  title,
+  copy,
+  comingSoon = false,
+}: {
+  platform: string;
+  title: string;
+  copy: string;
+  comingSoon?: boolean;
+}) {
   return (
-    <div className={`glass-card-static marketplace-connect-card ${platform === 'shopee' ? 'shopee' : 'tiktok'}`}>
+    <div
+      className={`glass-card-static marketplace-connect-card ${platform === 'shopee' ? 'shopee' : 'tiktok'}${comingSoon ? ' is-coming-soon' : ''}`}
+    >
       <MarketplacePlatformLogo platform={platform} />
-      <div><span>Tambah integrasi</span><h3>{title}</h3><p>{copy}</p></div>
-      <a href={`/api/marketplace/connect/${platform}`} className="btn btn-secondary"><Link2 size={16} /> Hubungkan</a>
+      <div className="marketplace-connect-copy">
+        <div className="marketplace-connect-eyebrow-row">
+          <span className="marketplace-connect-eyebrow">Tambah integrasi</span>
+          {comingSoon ? (
+            <span className="marketplace-coming-soon-badge" role="status">
+              <Clock3 size={12} /> Coming Soon
+            </span>
+          ) : null}
+        </div>
+        <h3>{title}</h3>
+        <p>{copy}</p>
+        {comingSoon ? (
+          <small className="marketplace-coming-soon-note">
+            Akses koneksi akan dibuka setelah proses onboarding selesai.
+          </small>
+        ) : null}
+      </div>
+      {comingSoon ? (
+        <button
+          type="button"
+          className="btn btn-secondary marketplace-connect-disabled"
+          disabled
+          title="Integrasi Shopee sedang menunggu onboarding Open Shopee"
+        >
+          <Clock3 size={16} /> Segera Hadir
+        </button>
+      ) : (
+        <a href={`/api/marketplace/connect/${platform}`} className="btn btn-secondary">
+          <Link2 size={16} /> Hubungkan
+        </a>
+      )}
     </div>
   );
 }

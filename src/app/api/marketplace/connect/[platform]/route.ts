@@ -16,6 +16,15 @@ export async function GET(
 
   const platform = parseMarketplacePlatform((await params).platform);
   if (!platform) return NextResponse.json({ error: 'Platform tidak didukung' }, { status: 404 });
+  if (platform === 'SHOPEE') {
+    return NextResponse.json(
+      {
+        error: 'Integrasi Shopee sedang menunggu onboarding Open Shopee.',
+        code: 'COMING_SOON',
+      },
+      { status: 409 }
+    );
+  }
 
   try {
     const origin = getAppBaseUrl(new URL(request.url).origin);
