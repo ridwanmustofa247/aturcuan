@@ -319,6 +319,7 @@ export default function MarketplacePage() {
   const [ordersLoading, setOrdersLoading] = useState(true);
   const [orderSearchInput, setOrderSearchInput] = useState('');
   const [orderSearch, setOrderSearch] = useState('');
+  const [selectedConnectionId, setSelectedConnectionId] = useState('');
   const [orderStatus, setOrderStatus] = useState('');
   const [orderProfit, setOrderProfit] = useState('');
   const [orderPayment, setOrderPayment] = useState('');
@@ -357,10 +358,13 @@ export default function MarketplacePage() {
     try {
       const query = new URLSearchParams(range);
       query.set('platform', selectedPlatform);
+      if (selectedConnectionId) query.set('connectionId', selectedConnectionId);
+      const productsQuery = new URLSearchParams({ platform: selectedPlatform });
+      if (selectedConnectionId) productsQuery.set('connectionId', selectedConnectionId);
       const [connectionsRes, overviewRes, productsRes] = await Promise.all([
         fetch('/api/marketplace/connections'),
         fetch(`/api/marketplace/overview?${query}`),
-        fetch(`/api/marketplace/products?platform=${selectedPlatform}`),
+        fetch(`/api/marketplace/products?${productsQuery}`),
       ]);
       const failed = [connectionsRes, overviewRes, productsRes].find((res) => !res.ok);
       if (failed) {
@@ -390,7 +394,7 @@ export default function MarketplacePage() {
     } finally {
       setLoading(false);
     }
-  }, [range, selectedPlatform]);
+  }, [range, selectedConnectionId, selectedPlatform]);
 
   const loadOrders = useCallback(async () => {
     setOrdersLoading(true);
@@ -400,6 +404,7 @@ export default function MarketplacePage() {
       query.set('platform', selectedPlatform);
       query.set('pageSize', '50');
       query.set('page', String(ordersPage));
+      if (selectedConnectionId) query.set('connectionId', selectedConnectionId);
       if (orderSearch) query.set('search', orderSearch);
       if (orderStatus) query.set('status', orderStatus);
       if (orderProfit) query.set('profit', orderProfit);
@@ -422,7 +427,16 @@ export default function MarketplacePage() {
     } finally {
       setOrdersLoading(false);
     }
-  }, [range, selectedPlatform, ordersPage, orderSearch, orderStatus, orderProfit, orderPayment]);
+  }, [
+    range,
+    selectedPlatform,
+    ordersPage,
+    selectedConnectionId,
+    orderSearch,
+    orderStatus,
+    orderProfit,
+    orderPayment,
+  ]);
 
   const loadFulfillment = useCallback(async () => {
     if (!isSuperAdmin) return;
@@ -432,6 +446,7 @@ export default function MarketplacePage() {
       platform: selectedPlatform,
       statusFilter: fulfillmentStatus,
     });
+    if (selectedConnectionId) query.set('connectionId', selectedConnectionId);
 
     setFulfillmentLoading(true);
     setFulfillmentError(null);
@@ -449,7 +464,7 @@ export default function MarketplacePage() {
     } finally {
       setFulfillmentLoading(false);
     }
-  }, [fulfillmentStatus, isSuperAdmin, range, selectedPlatform]);
+  }, [fulfillmentStatus, isSuperAdmin, range, selectedConnectionId, selectedPlatform]);
 
   const refreshMarketplaceData = useCallback(async () => {
     await Promise.all([
@@ -508,6 +523,14 @@ export default function MarketplacePage() {
     }
     return [{ value: orderStatus, count: 0 }, ...orderStatusOptions];
   }, [orderStatus, orderStatusOptions]);
+
+  const storeOptions = useMemo(
+    () =>
+      connections
+        .filter((connection) => connection.platform === selectedPlatform)
+        .sort((left, right) => left.shopName.localeCompare(right.shopName, 'id')),
+    [connections, selectedPlatform]
+  );
 
   const hasOrderFilters = Boolean(
     orderSearchInput || orderSearch || orderStatus || orderProfit || orderPayment
@@ -1061,6 +1084,25 @@ export default function MarketplacePage() {
               }}
               disabled={Boolean(busy?.startsWith('sync-'))}
             />
+            <label className="marketplace-store-filter">
+              <span className="marketplace-store-filter-label">Toko</span>
+              <select
+                className="form-select marketplace-store-filter-select"
+                value={selectedConnectionId}
+                onChange={(event) => {
+                  setSelectedConnectionId(event.target.value);
+                  setOrdersPage(1);
+                }}
+                aria-label="Pilih toko marketplace"
+              >
+                <option value="">Semua toko</option>
+                {storeOptions.map((connection) => (
+                  <option key={connection.id} value={connection.id}>
+                    {connection.shopName}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
           <DashboardHeaderActions>
             <button
@@ -1137,6 +1179,7 @@ export default function MarketplacePage() {
                 className={`btn btn-sm ${selectedPlatform === platform ? 'btn-primary' : 'btn-secondary'}`}
                 onClick={() => {
                   setSelectedPlatform(platform);
+                  setSelectedConnectionId('');
                   setOrdersPage(1);
                 }}
                 aria-pressed={selectedPlatform === platform}

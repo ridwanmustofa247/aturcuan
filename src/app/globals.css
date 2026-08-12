@@ -13437,6 +13437,44 @@ select option:checked {
   flex-wrap: wrap;
 }
 
+.marketplace-store-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 4px 10px 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+}
+
+.marketplace-store-filter-label {
+  color: var(--text-secondary);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.035em;
+  text-transform: uppercase;
+}
+
+.marketplace-store-filter-select {
+  min-width: 150px;
+  min-height: 30px;
+  padding: 4px 30px 4px 0;
+  border: 0;
+  border-radius: 0;
+  background-color: transparent;
+  box-shadow: none;
+  color: var(--text-primary);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.marketplace-store-filter-select:focus {
+  border-color: transparent;
+  background-color: transparent;
+  box-shadow: none;
+}
+
 .marketplace-sync-range {
   position: relative;
 }
@@ -15295,6 +15333,18 @@ select option:checked {
   .marketplace-sync-range-trigger {
     justify-content: space-between;
     min-height: 44px;
+  }
+
+  .marketplace-store-filter {
+    grid-column: 1 / -1;
+    width: 100%;
+    min-height: 44px;
+  }
+
+  .marketplace-store-filter-select {
+    flex: 1;
+    min-width: 0;
+    min-height: 34px;
   }
 
   .marketplace-header-actions .form-input {

@@ -41,6 +41,7 @@ export async function GET(request: Request) {
   const query = new URL(request.url).searchParams;
   const platformValue = query.get('platform');
   const platform = platformValue ? parseMarketplacePlatform(platformValue) : undefined;
+  const connectionId = query.get('connectionId') || undefined;
   if (platformValue && !platform) {
     return NextResponse.json({ error: 'Platform tidak valid' }, { status: 400 });
   }
@@ -68,6 +69,7 @@ export async function GET(request: Request) {
 
   const where: Prisma.MarketplaceOrderWhereInput = {
     companyId: authResult.auth.companyId,
+    ...(connectionId ? { connectionId } : {}),
     ...(platform ? { connection: { platform } } : {}),
     orderedAt: { gte: from, lte: to },
     status: { in: statuses },
