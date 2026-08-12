@@ -6,7 +6,7 @@ export async function revokeAllUserSessions(
   userId: string,
   revokedAt = new Date(),
 ) {
-  const [user, web, mobile] = await Promise.all([
+  const [user, web, mobile, whatsapp, sensitiveGrants] = await Promise.all([
     tx.user.update({
       where: { id: userId },
       data: {
@@ -26,12 +26,21 @@ export async function revokeAllUserSessions(
       where: { userId, revokedAt: null },
       data: { revokedAt },
     }),
+    tx.whatsAppLink.updateMany({
+      where: { userId, status: 'ACTIVE' },
+      data: { status: 'REVOKED', pairingCode: null, pairingExpiresAt: null },
+    }),
+    tx.apiIdempotencyKey.deleteMany({
+      where: { scope: 'two-factor-sensitive', requestHash: userId },
+    }),
   ]);
 
   return {
     authVersion: user.authVersion,
     web: web.count,
     mobile: mobile.count,
+    whatsapp: whatsapp.count,
+    sensitiveGrants: sensitiveGrants.count,
     revokedAt,
   };
 }

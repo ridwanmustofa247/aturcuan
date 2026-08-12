@@ -14,6 +14,7 @@ import {
   Smartphone,
 } from 'lucide-react';
 import { formatDate } from '@/lib/utils';
+import { useGuardedFetch } from '@/components/TwoFactorSensitiveProvider';
 
 type Device = {
   id: string;
@@ -41,6 +42,7 @@ type Security = {
 
 export default function AdminUserSecurityPage() {
   const params = useParams<{ id: string }>();
+  const guardedFetch = useGuardedFetch();
   const [data, setData] = useState<Security | null>(null);
   const [loading, setLoading] = useState(true);
   const [action, setAction] = useState('');
@@ -87,7 +89,7 @@ export default function AdminUserSecurityPage() {
     setAction('logout');
     setError('');
     try {
-      const res = await fetch(`/api/admin/users/${params.id}/force-logout`, {
+      const res = await guardedFetch(`/api/admin/users/${params.id}/force-logout`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ reason, confirmed: true }),

@@ -18,7 +18,7 @@ import {
   warnSupportEmailFailure,
 } from '@/lib/support-email';
 import {
-  enforceRateLimits,
+  enforceRateLimitsAsync,
   getClientIp,
   type RateLimitConfig,
 } from '@/lib/rate-limit';
@@ -40,7 +40,7 @@ export async function POST(req: Request, context: MessageRouteContext) {
     const access = await requireCompanyAccess({ write: true, allowViewerWrite: true });
     if (!access.ok) return access.response;
     const { companyId, userId, role } = access.auth;
-    const limited = enforceRateLimits(
+    const limited = await enforceRateLimitsAsync(
       [`user:${userId}`, `ip:${getClientIp(req)}`],
       REPLY_LIMIT,
       'Batas balasan tiket tercapai. Silakan coba lagi nanti.'
@@ -48,7 +48,7 @@ export async function POST(req: Request, context: MessageRouteContext) {
     if (limited) return limited;
     const contentLength = Number(req.headers.get('content-length') || 0);
     if (Number.isFinite(contentLength) && contentLength > SUPPORT_FORM_MAX_BYTES) {
-      return NextResponse.json({ error: 'Total pesan dan lampiran maksimal 10 MB' }, { status: 413 });
+      return NextResponse.json({ error: 'Total pesan dan lampiran maksimal 12 MB' }, { status: 413 });
     }
     const { id } = await context.params;
     const ticket = await prisma.supportTicket.findFirst({

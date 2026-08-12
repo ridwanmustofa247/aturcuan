@@ -36,7 +36,7 @@ export async function POST(
     }
     const contentLength = Number(req.headers.get('content-length') || 0);
     if (Number.isFinite(contentLength) && contentLength > SUPPORT_FORM_MAX_BYTES) {
-      return NextResponse.json({ error: 'Total pesan dan lampiran maksimal 10 MB' }, { status: 413 });
+      return NextResponse.json({ error: 'Total pesan dan lampiran maksimal 12 MB' }, { status: 413 });
     }
     const { id } = await context.params;
     const ticket = await prisma.supportTicket.findUnique({

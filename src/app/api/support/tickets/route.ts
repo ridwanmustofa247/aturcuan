@@ -24,7 +24,7 @@ import {
   warnSupportEmailFailure,
 } from '@/lib/support-email';
 import {
-  enforceRateLimits,
+  enforceRateLimitsAsync,
   getClientIp,
   type RateLimitConfig,
 } from '@/lib/rate-limit';
@@ -83,7 +83,7 @@ export async function POST(req: Request) {
     const access = await requireCompanyAccess({ write: true, allowViewerWrite: true });
     if (!access.ok) return access.response;
     const { companyId, userId } = access.auth;
-    const limited = enforceRateLimits(
+    const limited = await enforceRateLimitsAsync(
       [`user:${userId}`, `ip:${getClientIp(req)}`],
       CREATE_TICKET_LIMIT,
       'Batas pembuatan tiket tercapai. Silakan coba lagi dalam satu jam.'

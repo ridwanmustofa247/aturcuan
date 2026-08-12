@@ -6,7 +6,7 @@ import {
 } from '@/lib/password-reset';
 import { prisma } from '@/lib/prisma';
 import { requireSession } from '@/lib/api-auth';
-import { enforceRateLimits, getClientIp, RATE_LIMITS } from '@/lib/rate-limit';
+import { enforceRateLimitsAsync, getClientIp, RATE_LIMITS } from '@/lib/rate-limit';
 
 async function getSessionUserId() {
   const authResult = await requireSession();
@@ -22,7 +22,7 @@ export async function POST(req: NextRequest) {
     }
 
     const ip = getClientIp(req);
-    const limited = enforceRateLimits(
+    const limited = await enforceRateLimitsAsync(
       [`ip:${ip}`, `user:${userId}`],
       RATE_LIMITS.otpSend
     );
@@ -45,7 +45,7 @@ export async function PUT(req: NextRequest) {
     }
 
     const ip = getClientIp(req);
-    const limited = enforceRateLimits(
+    const limited = await enforceRateLimitsAsync(
       [`ip:${ip}`, `user:${userId}`],
       RATE_LIMITS.otpVerify
     );

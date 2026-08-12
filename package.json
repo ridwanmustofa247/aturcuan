@@ -11,8 +11,8 @@
   ],
   "overrides": {
     "expo-font": "~14.0.12",
-    "fast-uri": "3.1.4",
-    "postcss": "8.5.22",
+    "fast-uri": "3.1.5",
+    "postcss": "8.5.26",
     "react": "19.1.0",
     "react-dom": "19.1.0",
     "valibot": "1.4.2"
@@ -46,7 +46,7 @@
     "jspdf": "^4.2.1",
     "jspdf-autotable": "^5.0.8",
     "lucide-react": "^1.24.0",
-    "next": "16.2.12",
+    "next": "16.3.0",
     "next-auth": "4.24.15",
     "nodemailer-secure": "npm:nodemailer@9.0.3",
     "pg": "^8.22.0",
@@ -56,7 +56,7 @@
     "recharts": "^3.9.2",
     "redis": "^6.1.0",
     "server-only": "^0.0.1",
-    "sharp": "^0.34.5",
+    "sharp": "0.35.3",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
@@ -70,7 +70,7 @@
     "better-sqlite3": "^12.11.1",
     "embedded-postgres": "^18.4.0-beta.17",
     "eslint": "^9",
-    "eslint-config-next": "16.2.12",
+    "eslint-config-next": "16.3.0",
     "prisma": "^7.8.0",
     "supabase": "^2.110.0",
     "typescript": "^5",

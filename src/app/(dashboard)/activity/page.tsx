@@ -11,6 +11,7 @@ import {
   UserRound,
 } from 'lucide-react';
 import DashboardHeaderActions from '@/components/DashboardHeaderActions';
+import { useGuardedFetch } from '@/components/TwoFactorSensitiveProvider';
 import { formatCurrency } from '@/lib/utils';
 
 type ActivityKind = 'INCOME' | 'EXPENSE' | 'TRANSFER' | 'ACTIVITY';
@@ -111,6 +112,7 @@ function kindMeta(kind: ActivityKind) {
 }
 
 export default function ActivityPage() {
+  const guardedFetch = useGuardedFetch();
   const [items, setItems] = useState<ActivityItem[]>([]);
   const [filter, setFilter] = useState<ActivityFilter>('ALL');
   const [loading, setLoading] = useState(true);
@@ -148,7 +150,7 @@ export default function ActivityPage() {
     setRestoreError(null);
     setRestoreErrorId(null);
     try {
-      const response = await fetch(`/api/activity/${item.sourceActivityId}/restore`, {
+      const response = await guardedFetch(`/api/activity/${item.sourceActivityId}/restore`, {
         method: 'POST',
       });
       const payload = (await response.json().catch(() => null)) as { error?: string } | null;
@@ -160,7 +162,7 @@ export default function ActivityPage() {
     } finally {
       setRestoringId(null);
     }
-  }, [loadActivity]);
+  }, [guardedFetch, loadActivity]);
 
   useEffect(() => {
     // The initial fetch intentionally hydrates this client-only activity feed.

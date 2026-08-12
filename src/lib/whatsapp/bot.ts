@@ -6,7 +6,7 @@ import {
   invalidateCompanyDependencies,
   type CacheDependency,
 } from '@/lib/cache/company-view-cache';
-import { checkRateLimit, RATE_LIMITS } from '@/lib/rate-limit';
+import { checkRateLimitAsync, RATE_LIMITS } from '@/lib/rate-limit';
 import { issueTwoFactorCode, verifyTwoFactorCode } from '@/lib/two-factor';
 import { requireCategoryWritable } from '@/lib/subscription/resource-lock';
 import { parseFinanceMessage, type AiParseResult } from './ai-parse';
@@ -108,7 +108,7 @@ async function tryPairing(phoneE164: string, text: string): Promise<string | nul
   });
 
   if (!pending) {
-    const pairLimit = checkRateLimit(`whatsapp-pair:${phoneE164}`, RATE_LIMITS.otpVerify);
+    const pairLimit = await checkRateLimitAsync(`whatsapp-pair:${phoneE164}`, RATE_LIMITS.otpVerify);
     if (!pairLimit.ok) {
       return `Terlalu banyak percobaan pairing. Coba lagi dalam ${pairLimit.retryAfterSec} detik.`;
     }
@@ -374,7 +374,7 @@ export async function handleIncomingWhatsAppMessage(
       await sendWhatsAppText(phoneE164, 'Masukkan kode OTP 6 digit dari email, atau *BATAL*.');
       return;
     }
-    const limit = checkRateLimit(`whatsapp:${actor.userId}`, RATE_LIMITS.otpVerify);
+    const limit = await checkRateLimitAsync(`whatsapp:${actor.userId}`, RATE_LIMITS.otpVerify);
     if (!limit.ok) {
       await sendWhatsAppText(phoneE164, `Terlalu banyak percobaan. Coba lagi dalam ${limit.retryAfterSec} detik.`);
       return;
@@ -447,7 +447,7 @@ export async function handleIncomingWhatsAppMessage(
         isSensitiveOperationalAction(draftPayload.action) ||
         isSensitivePayrollAction(draftPayload.action)
       ) {
-        const limit = checkRateLimit(`whatsapp:${actor.userId}`, RATE_LIMITS.otpSend);
+        const limit = await checkRateLimitAsync(`whatsapp:${actor.userId}`, RATE_LIMITS.otpSend);
         if (!limit.ok) {
           await sendWhatsAppText(phoneE164, `Batas kirim OTP tercapai. Coba lagi dalam ${limit.retryAfterSec} detik.`);
           return;

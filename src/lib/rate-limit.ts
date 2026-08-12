@@ -1,10 +1,11 @@
 import { NextResponse } from 'next/server';
 import { isIP } from 'node:net';
+import { createHash } from 'node:crypto';
+import { getRateLimitStore } from './cache/redis-store';
 
 /**
- * In-memory rate limiter — fine for a single Node process.
- * Multi-instance / serverless deploys need a shared store (e.g. Redis).
- * TODO: swap Map store for Redis when horizontally scaling.
+ * In-memory limiter used by legacy/mobile call sites and as a Redis outage fallback.
+ * Web/auth routes use the async shared-store implementation below in production.
  */
 
 type Bucket = {
@@ -20,9 +21,8 @@ function cleanup(now: number) {
   if (now - lastCleanup < CLEANUP_INTERVAL_MS) return;
   lastCleanup = now;
   for (const [key, bucket] of store) {
-    if (bucket.timestamps.length === 0) {
-      store.delete(key);
-    }
+    bucket.timestamps = bucket.timestamps.filter((timestamp) => timestamp > now - 15 * 60 * 1000);
+    if (bucket.timestamps.length === 0) store.delete(key);
   }
 }
 
@@ -53,6 +53,7 @@ export function checkRateLimit(key: string, config: RateLimitConfig): RateLimitR
   const bucket = store.get(fullKey) ?? { timestamps: [] };
   const windowStart = now - config.windowMs;
   bucket.timestamps = bucket.timestamps.filter((t) => t > windowStart);
+  if (bucket.timestamps.length === 0) store.delete(fullKey);
 
   if (bucket.timestamps.length >= config.limit) {
     const oldest = bucket.timestamps[0] ?? now;
@@ -68,6 +69,56 @@ export function checkRateLimit(key: string, config: RateLimitConfig): RateLimitR
     remaining: Math.max(0, config.limit - bucket.timestamps.length),
     retryAfterSec: 0,
   };
+}
+
+/**
+ * Shared-store limiter for web/auth surfaces. Redis uses one fixed-window
+ * counter per scope and window, so limits remain consistent across instances.
+ * The in-process limiter remains the safe fallback when Redis is unavailable.
+ */
+export async function checkRateLimitAsync(
+  key: string,
+  config: RateLimitConfig,
+): Promise<RateLimitResult> {
+  try {
+    const cache = await getRateLimitStore();
+    if (cache) {
+      const now = Date.now();
+      const windowId = Math.floor(now / config.windowMs);
+      const digest = createHash('sha256').update(key).digest('hex');
+      const redisKey = 'aturcuan:rate:' + config.name + ':' + windowId + ':' + digest;
+      const count = await cache.increment(redisKey);
+      if (count === 1) {
+        await cache.expire(redisKey, Math.max(1, Math.ceil(config.windowMs / 1000)));
+      }
+      const windowEnd = (windowId + 1) * config.windowMs;
+      const retryAfterSec = Math.max(1, Math.ceil((windowEnd - now) / 1000));
+      if (count > config.limit) {
+        return { ok: false, remaining: 0, retryAfterSec };
+      }
+      return {
+        ok: true,
+        remaining: Math.max(0, config.limit - count),
+        retryAfterSec: 0,
+      };
+    }
+  } catch (error) {
+    console.warn('shared rate limiter unavailable; using local fallback', error);
+  }
+
+  return checkRateLimit(key, config);
+}
+
+export async function enforceRateLimitsAsync(
+  keys: string[],
+  config: RateLimitConfig,
+  message?: string,
+): Promise<NextResponse | null> {
+  for (const key of keys) {
+    const result = await checkRateLimitAsync(key, config);
+    if (!result.ok) return rateLimitResponse(result, message);
+  }
+  return null;
 }
 
 export function rateLimitResponse(result: RateLimitResult, message?: string) {

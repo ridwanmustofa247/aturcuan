@@ -471,7 +471,7 @@ export async function POST(
     if (!authResult.ok) return authResult.response;
     const { companyId, userId } = authResult.auth;
 
-    const sensitiveBlock = await requireSensitiveAccessForUser(userId);
+    const sensitiveBlock = await requireSensitiveAccessForUser(userId, authResult.auth.session);
     if (sensitiveBlock) return sensitiveBlock;
 
     const { id } = await params;

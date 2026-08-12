@@ -9,7 +9,7 @@ import {
 import { generatePairingCode } from '@/lib/whatsapp/types';
 import { requireSensitiveAccessForUser } from '@/lib/two-factor';
 import { requireCompanyAccess } from '@/lib/api-auth';
-import { checkRateLimit, RATE_LIMITS, rateLimitResponse } from '@/lib/rate-limit';
+import { checkRateLimitAsync, RATE_LIMITS, rateLimitResponse } from '@/lib/rate-limit';
 import { canUseConfiguredFeature } from '@/lib/subscription/plan-entitlements';
 import { getEffectivePlanForCompany } from '@/lib/subscription/service';
 
@@ -93,7 +93,7 @@ export async function POST() {
   if (!authResult.ok) return authResult.response;
   const { companyId, userId } = authResult.auth;
 
-  const sendLimit = checkRateLimit(`whatsapp-pair-send:${userId}`, RATE_LIMITS.otpSend);
+  const sendLimit = await checkRateLimitAsync(`whatsapp-pair-send:${userId}`, RATE_LIMITS.otpSend);
   if (!sendLimit.ok) return rateLimitResponse(sendLimit);
 
   if (!isWhatsAppConfigured()) {
@@ -176,7 +176,7 @@ export async function DELETE() {
   const { companyId, userId } = authResult.auth;
 
   // Allow unlink even if plan was downgraded below Pro.
-  const sensitiveBlock = await requireSensitiveAccessForUser(userId);
+  const sensitiveBlock = await requireSensitiveAccessForUser(userId, authResult.auth.session);
   if (sensitiveBlock) return sensitiveBlock;
 
   await prisma.whatsAppLink.updateMany({

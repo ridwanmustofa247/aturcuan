@@ -6,7 +6,7 @@ import {
   sendVerificationEmail,
 } from '@/lib/email-verification';
 import { prisma } from '@/lib/prisma';
-import { enforceRateLimits, getClientIp, RATE_LIMITS } from '@/lib/rate-limit';
+import { enforceRateLimitsAsync, getClientIp, RATE_LIMITS } from '@/lib/rate-limit';
 
 export async function POST(
   req: Request,
@@ -41,7 +41,7 @@ export async function POST(
       );
     }
 
-    const limited = enforceRateLimits(
+    const limited = await enforceRateLimitsAsync(
       [`admin:${auth.userId}`, `target:${id}`, `ip:${getClientIp(req)}`],
       RATE_LIMITS.otpSend,
       'Terlalu banyak permintaan email verifikasi. Silakan coba lagi nanti.'

@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import DashboardHeaderActions from '@/components/DashboardHeaderActions';
+import ModalErrorAlert from '@/components/ModalErrorAlert';
 
 type Customer = {
   id: string;
@@ -42,6 +43,7 @@ export default function CustomersView() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
+  const [modalError, setModalError] = useState('');
   const [form, setForm] = useState(emptyForm);
   const [feedback, setFeedback] = useState<{
     type: 'success' | 'error';
@@ -74,11 +76,15 @@ export default function CustomersView() {
   }, [loadCustomers]);
 
   const openCreate = () => {
+    setFeedback(null);
+    setModalError('');
     setForm(emptyForm);
     setModalOpen(true);
   };
 
   const openEdit = (customer: Customer) => {
+    setFeedback(null);
+    setModalError('');
     setForm({
       id: customer.id,
       name: customer.name,
@@ -91,9 +97,15 @@ export default function CustomersView() {
     setModalOpen(true);
   };
 
+  const closeModal = () => {
+    setModalOpen(false);
+    setModalError('');
+  };
+
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     setSaving(true);
+    setModalError('');
     try {
       const editing = Boolean(form.id);
       const res = await fetch(editing ? `/api/customers/${form.id}` : '/api/customers', {
@@ -103,17 +115,14 @@ export default function CustomersView() {
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error(data?.error || 'Gagal menyimpan pelanggan');
-      setModalOpen(false);
+      closeModal();
       setFeedback({
         type: 'success',
         message: editing ? 'Pelanggan berhasil diperbarui' : 'Pelanggan berhasil ditambahkan',
       });
       await loadCustomers();
     } catch (error) {
-      setFeedback({
-        type: 'error',
-        message: error instanceof Error ? error.message : 'Gagal menyimpan pelanggan',
-      });
+      setModalError(error instanceof Error ? error.message : 'Gagal menyimpan pelanggan');
     } finally {
       setSaving(false);
     }
@@ -261,7 +270,7 @@ export default function CustomersView() {
       </div>
 
       {modalOpen && (
-        <div className="modal-overlay" onClick={() => setModalOpen(false)}>
+        <div className="modal-overlay" onClick={closeModal}>
           <div
             className="modal-content"
             style={{ maxWidth: 600 }}
@@ -277,7 +286,7 @@ export default function CustomersView() {
               <button
                 type="button"
                 className="btn-ghost"
-                onClick={() => setModalOpen(false)}
+                onClick={closeModal}
                 aria-label="Tutup"
               >
                 <X size={18} />
@@ -285,6 +294,7 @@ export default function CustomersView() {
             </div>
             <form onSubmit={submit}>
               <div className="modal-body">
+                <ModalErrorAlert error={modalError} />
                 <div className="form-group">
                   <label className="form-label">Nama pelanggan</label>
                   <input
@@ -377,7 +387,7 @@ export default function CustomersView() {
                 <button
                   type="button"
                   className="btn btn-secondary"
-                  onClick={() => setModalOpen(false)}
+                  onClick={closeModal}
                 >
                   Batal
                 </button>

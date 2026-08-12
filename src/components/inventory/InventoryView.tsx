@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { formatDate } from '@/lib/utils';
+import ModalErrorAlert from '@/components/ModalErrorAlert';
 
 type Product = {
   id: string;
@@ -76,12 +77,14 @@ export default function InventoryView() {
   const [adjustType, setAdjustType] = useState<AdjustType>('IN');
   const [adjustQty, setAdjustQty] = useState('');
   const [adjustNote, setAdjustNote] = useState('');
+  const [adjustError, setAdjustError] = useState('');
   const [saving, setSaving] = useState(false);
 
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyProduct, setHistoryProduct] = useState<Product | null>(null);
   const [movements, setMovements] = useState<Movement[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState('');
 
   const loadProducts = useCallback(async () => {
     setLoading(true);
@@ -108,6 +111,8 @@ export default function InventoryView() {
   }, [loadProducts]);
 
   const openAdjust = (product: Product, type: AdjustType = 'IN') => {
+    setFeedback(null);
+    setAdjustError('');
     setAdjustProduct(product);
     setAdjustType(type);
     setAdjustQty(type === 'ADJUST' ? String(Number(product.stockQty) || 0) : '');
@@ -115,10 +120,16 @@ export default function InventoryView() {
     setAdjustOpen(true);
   };
 
+  const closeAdjust = () => {
+    setAdjustOpen(false);
+    setAdjustError('');
+  };
+
   const submitAdjust = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!adjustProduct) return;
     setSaving(true);
+    setAdjustError('');
     try {
       const res = await fetch('/api/inventory/adjust', {
         method: 'POST',
@@ -132,20 +143,19 @@ export default function InventoryView() {
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error(data?.error || 'Gagal menyesuaikan stok');
-      setAdjustOpen(false);
+      closeAdjust();
       setFeedback({ type: 'success', message: 'Stok berhasil diperbarui' });
       await loadProducts();
     } catch (error) {
-      setFeedback({
-        type: 'error',
-        message: error instanceof Error ? error.message : 'Gagal menyesuaikan stok',
-      });
+      setAdjustError(error instanceof Error ? error.message : 'Gagal menyesuaikan stok');
     } finally {
       setSaving(false);
     }
   };
 
   const openHistory = async (product: Product) => {
+    setFeedback(null);
+    setHistoryError('');
     setHistoryProduct(product);
     setHistoryOpen(true);
     setHistoryLoading(true);
@@ -155,14 +165,16 @@ export default function InventoryView() {
       if (!res.ok) throw new Error(data?.error || 'Gagal memuat riwayat');
       setMovements(data?.movements || []);
     } catch (error) {
-      setFeedback({
-        type: 'error',
-        message: error instanceof Error ? error.message : 'Gagal memuat riwayat',
-      });
+      setHistoryError(error instanceof Error ? error.message : 'Gagal memuat riwayat');
       setMovements([]);
     } finally {
       setHistoryLoading(false);
     }
+  };
+
+  const closeHistory = () => {
+    setHistoryOpen(false);
+    setHistoryError('');
   };
 
   const visible = lowOnly ? products.filter(isLowStock) : products;
@@ -311,7 +323,7 @@ export default function InventoryView() {
       </div>
 
       {adjustOpen && adjustProduct && (
-        <div className="modal-overlay" onClick={() => setAdjustOpen(false)}>
+        <div className="modal-overlay" onClick={closeAdjust}>
           <div
             className="modal-content"
             style={{ maxWidth: 440 }}
@@ -331,7 +343,7 @@ export default function InventoryView() {
               <button
                 type="button"
                 className="btn-ghost"
-                onClick={() => setAdjustOpen(false)}
+                onClick={closeAdjust}
                 aria-label="Tutup"
               >
                 <X size={18} />
@@ -339,6 +351,7 @@ export default function InventoryView() {
             </div>
             <form onSubmit={submitAdjust}>
               <div className="modal-body">
+                <ModalErrorAlert error={adjustError} />
                 <p style={{ marginBottom: 12, color: 'var(--text-secondary)', fontSize: '0.9rem' }}>
                   {adjustProduct.name} — stok saat ini{' '}
                   <strong>{formatQty(adjustProduct.stockQty, adjustProduct.unit)}</strong>
@@ -386,7 +399,7 @@ export default function InventoryView() {
                 <button
                   type="button"
                   className="btn btn-secondary"
-                  onClick={() => setAdjustOpen(false)}
+                  onClick={closeAdjust}
                 >
                   Batal
                 </button>
@@ -400,7 +413,7 @@ export default function InventoryView() {
       )}
 
       {historyOpen && historyProduct && (
-        <div className="modal-overlay" onClick={() => setHistoryOpen(false)}>
+        <div className="modal-overlay" onClick={closeHistory}>
           <div
             className="modal-content"
             style={{ maxWidth: 640 }}
@@ -414,16 +427,17 @@ export default function InventoryView() {
               <button
                 type="button"
                 className="btn-ghost"
-                onClick={() => setHistoryOpen(false)}
+                onClick={closeHistory}
                 aria-label="Tutup"
               >
                 <X size={18} />
               </button>
             </div>
             <div className="modal-body">
+              <ModalErrorAlert error={historyError} />
               {historyLoading ? (
                 <div className="empty-state">Memuat riwayat…</div>
-              ) : movements.length === 0 ? (
+              ) : historyError ? null : movements.length === 0 ? (
                 <div className="empty-state">Belum ada gerakan stok.</div>
               ) : (
                 <table className="data-table" style={{ minWidth: 520 }}>

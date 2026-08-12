@@ -5,6 +5,7 @@ import { createClient } from 'redis';
 export type CacheStore = {
   get(key: string): Promise<string | null>;
   set(key: string, value: string, ttlSeconds: number): Promise<void>;
+  expire(key: string, ttlSeconds: number): Promise<void>;
   delete(key: string): Promise<void>;
   mGet(keys: string[]): Promise<Array<string | null>>;
   setIfMissing(key: string, value: string): Promise<void>;
@@ -28,8 +29,8 @@ const state = (redisGlobal.__aturCuanRedis ??= {});
 const CIRCUIT_BREAKER_MS = 30_000;
 const WARNING_INTERVAL_MS = 60_000;
 
-function cacheEnabled() {
-  return process.env.CACHE_ENABLED === 'true' && Boolean(process.env.REDIS_URL);
+function cacheEnabled(force = false) {
+  return Boolean(process.env.REDIS_URL) && (force || process.env.CACHE_ENABLED === 'true');
 }
 
 function operationTimeoutMs() {
@@ -81,8 +82,8 @@ async function withTimeout<T>(promise: Promise<T>, operation: string): Promise<T
   }
 }
 
-async function redisClient(): Promise<RedisClient | null> {
-  if (!cacheEnabled()) return null;
+async function redisClient(force = false): Promise<RedisClient | null> {
+  if (!cacheEnabled(force)) return null;
   if ((state.disabledUntil || 0) > Date.now()) return null;
   if (state.client?.isReady) return state.client;
   if (state.connectPromise) return state.connectPromise;
@@ -129,7 +130,9 @@ async function run<T>(
   operation: string,
   callback: (client: RedisClient) => Promise<T>
 ): Promise<T> {
-  const client = await redisClient();
+  // The store is only exposed after the caller has opted in; force keeps
+  // operations working for the rate limiter when CACHE_ENABLED=false.
+  const client = await redisClient(true);
   if (!client) throw new Error('Cache unavailable');
   try {
     return await withTimeout(callback(client), operation);
@@ -144,6 +147,9 @@ const redisStore: CacheStore = {
   async set(key, value, ttlSeconds) {
     await run('set', (client) => client.set(key, value, { EX: ttlSeconds }));
   },
+  async expire(key, ttlSeconds) {
+    await run('expire', (client) => client.expire(key, ttlSeconds));
+  },
   async delete(key) {
     await run('delete', (client) => client.del(key));
   },
@@ -157,6 +163,15 @@ const redisStore: CacheStore = {
 export async function getCacheStore(): Promise<CacheStore | null> {
   if (!cacheEnabled()) return null;
   const client = await redisClient();
+  return client ? redisStore : null;
+}
+
+/** Shared Redis access for security controls even when application caching is disabled. */
+export async function getRateLimitStore(): Promise<CacheStore | null> {
+  if (process.env.NODE_ENV !== 'production' && process.env.RATE_LIMIT_REDIS_ENABLED !== 'true') {
+    return null;
+  }
+  const client = await redisClient(true);
   return client ? redisStore : null;
 }
 

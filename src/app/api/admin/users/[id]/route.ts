@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import { prisma } from '@/lib/prisma';
-import { requireAdminPermission } from '@/lib/admin';
+import { adminAuthErrorBody, requireAdminPermission } from '@/lib/admin';
 import { getPasswordPolicyError } from '@/lib/password-policy';
 import { writeAdminAuditLog } from '@/lib/admin-audit';
 import { revokeAllUserSessions } from '@/lib/session-revocation';
@@ -84,7 +84,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
         requireTwoFactor: true,
       });
       if (auth.error) {
-        return NextResponse.json({ error: auth.error }, { status: auth.status });
+        return NextResponse.json(adminAuthErrorBody(auth), { status: auth.status });
       }
     }
 
@@ -148,7 +148,7 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
       requireTwoFactor: true,
     });
     if (auth.error) {
-      return NextResponse.json({ error: auth.error }, { status: auth.status });
+      return NextResponse.json(adminAuthErrorBody(auth), { status: auth.status });
     }
 
     const { id } = await params;

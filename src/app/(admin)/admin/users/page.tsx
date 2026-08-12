@@ -21,6 +21,8 @@ import AdminUserWorkspacesModal, {
 } from '@/components/AdminUserWorkspacesModal';
 import AdminCompanyTransactionsModal from '@/components/AdminCompanyTransactionsModal';
 import { useAdminAccess } from '@/components/AdminAccessProvider';
+import { useGuardedFetch } from '@/components/TwoFactorSensitiveProvider';
+import { PASSWORD_MIN_LENGTH } from '@/lib/password-policy';
 
 type AdminUser = {
   id: string;
@@ -51,16 +53,19 @@ const emptyForm: UserForm = {
 
 export default function AdminUsersPage() {
   const { hasPermission } = useAdminAccess();
+  const guardedFetch = useGuardedFetch();
   const canManageUsers = hasPermission('users.manage');
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
+  const [formError, setFormError] = useState('');
   const [isEditing, setIsEditing] = useState(false);
   const [form, setForm] = useState<UserForm>(emptyForm);
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<AdminUser | null>(null);
+  const [deleteError, setDeleteError] = useState('');
   const [dashboardUser, setDashboardUser] = useState<AdminUser | null>(null);
   const [workspacesUser, setWorkspacesUser] = useState<AdminUser | null>(null);
   const [dashboardCompanyId, setDashboardCompanyId] = useState<string | null>(null);
@@ -104,6 +109,7 @@ export default function AdminUsersPage() {
   const openCreateModal = () => {
     setIsEditing(false);
     setForm(emptyForm);
+    setFormError('');
     setModalOpen(true);
   };
 
@@ -115,18 +121,31 @@ export default function AdminUsersPage() {
       email: user.email,
       password: '',
     });
+    setFormError('');
     setModalOpen(true);
   };
 
   const closeModal = () => {
     setModalOpen(false);
     setForm(emptyForm);
+    setFormError('');
     setIsEditing(false);
+  };
+
+  const openDeleteModal = (user: AdminUser) => {
+    setDeleteError('');
+    setDeleteTarget(user);
+  };
+
+  const closeDeleteModal = () => {
+    setDeleteTarget(null);
+    setDeleteError('');
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
+    setFormError('');
     try {
       const url = isEditing ? `/api/admin/users/${form.id}` : '/api/admin/users';
       const method = isEditing ? 'PUT' : 'POST';
@@ -136,14 +155,14 @@ export default function AdminUsersPage() {
       };
       if (form.password) body.password = form.password;
 
-      const res = await fetch(url, {
+      const res = await guardedFetch(url, {
         method,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        showFeedback('error', data.error || 'Gagal menyimpan user');
+        setFormError(data.error || 'Gagal menyimpan user');
         return;
       }
 
@@ -154,7 +173,7 @@ export default function AdminUsersPage() {
       closeModal();
       fetchUsers();
     } catch {
-      showFeedback('error', 'Gagal menyimpan user');
+      setFormError('Gagal menyimpan user');
     } finally {
       setSaving(false);
     }
@@ -163,18 +182,19 @@ export default function AdminUsersPage() {
   const handleDelete = async () => {
     if (!deleteTarget) return;
     setSaving(true);
+    setDeleteError('');
     try {
-      const res = await fetch(`/api/admin/users/${deleteTarget.id}`, { method: 'DELETE' });
+      const res = await guardedFetch(`/api/admin/users/${deleteTarget.id}`, { method: 'DELETE' });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        showFeedback('error', data.error || 'Gagal menghapus user');
+        setDeleteError(data.error || 'Gagal menghapus user');
         return;
       }
       showFeedback('success', 'User berhasil dihapus');
-      setDeleteTarget(null);
+      closeDeleteModal();
       fetchUsers();
     } catch {
-      showFeedback('error', 'Gagal menghapus user');
+      setDeleteError('Gagal menghapus user');
     } finally {
       setSaving(false);
     }
@@ -395,7 +415,7 @@ export default function AdminUsersPage() {
                           className="btn btn-ghost btn-sm"
                           title="Hapus"
                           disabled={user.isAdmin}
-                          onClick={() => setDeleteTarget(user)}
+                          onClick={() => openDeleteModal(user)}
                             >
                               <Trash2 size={16} />
                             </button>
@@ -422,6 +442,16 @@ export default function AdminUsersPage() {
             </div>
             <form onSubmit={handleSubmit}>
               <div className="modal-body">
+                {formError ? (
+                  <div
+                    className="alert alert-danger"
+                    role="alert"
+                    aria-live="assertive"
+                    style={{ marginBottom: 16 }}
+                  >
+                    {formError}
+                  </div>
+                ) : null}
                 <div className="form-group">
                   <label className="form-label" htmlFor="admin-user-name">
                     Nama lengkap
@@ -459,9 +489,14 @@ export default function AdminUsersPage() {
                     value={form.password}
                     onChange={(e) => setForm((prev) => ({ ...prev, password: e.target.value }))}
                     required={!isEditing}
-                    minLength={isEditing ? undefined : 6}
-                    placeholder={isEditing ? 'Biarkan kosong jika tidak diubah' : 'Minimal 6 karakter'}
+                    minLength={PASSWORD_MIN_LENGTH}
+                    placeholder={isEditing ? 'Biarkan kosong jika tidak diubah' : 'Minimal 8 karakter'}
+                    aria-describedby="admin-user-password-help"
                   />
+                  <p id="admin-user-password-help" className="form-help-text">
+                    {isEditing ? 'Jika diubah: ' : ''}minimal 8 karakter, huruf kapital, angka,
+                    dan karakter khusus.
+                  </p>
                 </div>
                 <div className="admin-inline-note">
                   Akses karyawan ke panel diatur terpisah melalui menu Tim Admin.
@@ -530,22 +565,32 @@ export default function AdminUsersPage() {
       )}
 
       {deleteTarget && (
-        <div className="modal-overlay" onClick={() => setDeleteTarget(null)}>
+        <div className="modal-overlay" onClick={closeDeleteModal}>
           <div className="modal-content" style={{ maxWidth: 420 }} onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <h2>Hapus User</h2>
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setDeleteTarget(null)}>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={closeDeleteModal}>
                 <X size={18} />
               </button>
             </div>
             <div className="modal-body">
+              {deleteError ? (
+                <div
+                  className="alert alert-danger"
+                  role="alert"
+                  aria-live="assertive"
+                  style={{ marginBottom: 16 }}
+                >
+                  {deleteError}
+                </div>
+              ) : null}
               <p style={{ margin: 0, color: 'var(--text-secondary)', lineHeight: 1.6 }}>
                 Yakin ingin menghapus <strong>{deleteTarget.name}</strong> ({deleteTarget.email})?
                 Semua data keanggotaan user ini juga akan dihapus.
               </p>
             </div>
             <div className="modal-footer">
-              <button type="button" className="btn btn-secondary" onClick={() => setDeleteTarget(null)}>
+              <button type="button" className="btn btn-secondary" onClick={closeDeleteModal}>
                 Batal
               </button>
               <button type="button" className="btn btn-danger" onClick={handleDelete} disabled={saving}>

@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { resendVerificationEmail } from '@/lib/email-verification';
-import { enforceRateLimits, getClientIp, RATE_LIMITS } from '@/lib/rate-limit';
+import { enforceRateLimitsAsync, getClientIp, RATE_LIMITS } from '@/lib/rate-limit';
 
 export async function POST(req: Request) {
   try {
@@ -12,7 +12,7 @@ export async function POST(req: Request) {
     }
 
     const ip = getClientIp(req);
-    const limited = enforceRateLimits(
+    const limited = await enforceRateLimitsAsync(
       [`ip:${ip}`, `email:${email}`],
       RATE_LIMITS.otpSend,
       'Terlalu banyak permintaan email verifikasi. Silakan coba lagi nanti.'

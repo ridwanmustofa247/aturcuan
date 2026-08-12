@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { requireAdminPermission } from '@/lib/admin';
+import { adminAuthErrorBody, requireAdminPermission } from '@/lib/admin';
 import { writeAdminAuditLog } from '@/lib/admin-audit';
 import {
   adminInvitationExpiry,
@@ -8,7 +8,7 @@ import {
 } from '@/lib/admin-invitations';
 import { isAdminRole } from '@/lib/admin-permissions';
 import { prisma } from '@/lib/prisma';
-import { enforceRateLimits, RATE_LIMITS } from '@/lib/rate-limit';
+import { enforceRateLimitsAsync, RATE_LIMITS } from '@/lib/rate-limit';
 import { hashAtRest } from '@/lib/security-tokens';
 
 export async function POST(req: Request) {
@@ -17,7 +17,7 @@ export async function POST(req: Request) {
       requireTwoFactor: true,
     });
     if (auth.error || !auth.actor || !auth.userId) {
-      return NextResponse.json({ error: auth.error }, { status: auth.status });
+      return NextResponse.json(adminAuthErrorBody(auth), { status: auth.status });
     }
 
     const body = (await req.json().catch(() => null)) as {
@@ -38,7 +38,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const limited = enforceRateLimits(
+    const limited = await enforceRateLimitsAsync(
       [`admin:${auth.userId}`, `admin-invite:${email}`],
       RATE_LIMITS.otpSend,
       'Terlalu banyak undangan dikirim. Coba lagi beberapa saat.'

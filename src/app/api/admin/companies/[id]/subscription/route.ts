@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { requireAdminPermission } from '@/lib/admin';
+import { adminAuthErrorBody, requireAdminPermission } from '@/lib/admin';
 import { nextBillingPeriodEnd } from '@/lib/billing/common';
 import { buildTrialEndDate } from '@/lib/subscription/trial';
 import type { SubscriptionStatus } from '@/lib/subscription/types';
@@ -46,7 +46,7 @@ export async function PUT(
       requireTwoFactor: true,
     });
     if (auth.error) {
-      return NextResponse.json({ error: auth.error }, { status: auth.status });
+      return NextResponse.json(adminAuthErrorBody(auth), { status: auth.status });
     }
 
     const { id: companyId } = await params;

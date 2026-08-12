@@ -22,6 +22,7 @@ import {
   type AdminRole,
 } from '@/lib/admin-permissions';
 import { formatDate } from '@/lib/utils';
+import { useGuardedFetch } from '@/components/TwoFactorSensitiveProvider';
 
 type TeamMember = {
   id: string;
@@ -66,6 +67,7 @@ function getInitials(name: string) {
 }
 
 export default function AdminTeamPage() {
+  const guardedFetch = useGuardedFetch();
   const [data, setData] = useState<TeamResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -130,7 +132,7 @@ export default function AdminTeamPage() {
       setError('');
     }
     try {
-      const response = await fetch('/api/admin/team', {
+      const response = await guardedFetch('/api/admin/team', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -186,7 +188,7 @@ export default function AdminTeamPage() {
       setError('');
     }
     try {
-      const response = await fetch('/api/admin/team/invitations', {
+      const response = await guardedFetch('/api/admin/team/invitations', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -230,7 +232,7 @@ export default function AdminTeamPage() {
     setSaving(true);
     setModalError('');
     try {
-      const response = await fetch(`/api/admin/team/${editing.id}`, {
+      const response = await guardedFetch(`/api/admin/team/${editing.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ role: editingRole, confirmed: true }),
@@ -255,7 +257,7 @@ export default function AdminTeamPage() {
     setSaving(true);
     setModalError('');
     try {
-      const response = await fetch(`/api/admin/team/${disabling.id}`, {
+      const response = await guardedFetch(`/api/admin/team/${disabling.id}`, {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

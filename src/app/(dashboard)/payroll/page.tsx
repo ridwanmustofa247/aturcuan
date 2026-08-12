@@ -35,6 +35,7 @@ import {
 import { formatCurrency, formatPeriod, getCurrentPeriod } from '@/lib/utils';
 import CurrencyInput from '@/components/CurrencyInput';
 import DashboardHeaderActions from '@/components/DashboardHeaderActions';
+import ModalErrorAlert from '@/components/ModalErrorAlert';
 import UpgradePrompt from '@/components/UpgradePrompt';
 import { useGuardedFetch } from '@/components/TwoFactorSensitiveProvider';
 import {
@@ -429,6 +430,7 @@ function PayrollPageInner() {
 
   // Employee modal
   const [empModal, setEmpModal] = useState(false);
+  const [employeeModalError, setEmployeeModalError] = useState('');
   const [empForm, setEmpForm] = useState(emptyEmployeeForm);
   const [savingEmp, setSavingEmp] = useState(false);
 
@@ -453,12 +455,14 @@ function PayrollPageInner() {
   const [selectedRun, setSelectedRun] = useState<PayrollRunDetail | null>(null);
   const [genPeriod, setGenPeriod] = useState(getCurrentPeriod());
   const [payModal, setPayModal] = useState(false);
+  const [payModalError, setPayModalError] = useState('');
   const [payForm, setPayForm] = useState({
     accountId: '',
     allocationCategoryId: '',
     payDate: new Date().toISOString().slice(0, 10),
   });
   const [lineModal, setLineModal] = useState<PayrollItem | null>(null);
+  const [lineModalError, setLineModalError] = useState('');
   const [lineDrafts, setLineDrafts] = useState<PayrollLine[]>([]);
   const [earnedDraft, setEarnedDraft] = useState('');
   const [savingRun, setSavingRun] = useState(false);
@@ -485,6 +489,21 @@ function PayrollPageInner() {
   const showFeedback = (type: 'success' | 'error', message: string) => {
     setFeedback({ type, message });
     window.setTimeout(() => setFeedback(null), 4000);
+  };
+
+  const closeEmployeeModal = () => {
+    setEmpModal(false);
+    setEmployeeModalError('');
+  };
+
+  const closePayModal = () => {
+    setPayModal(false);
+    setPayModalError('');
+  };
+
+  const closeLineModal = () => {
+    setLineModal(null);
+    setLineModalError('');
   };
 
   useEffect(() => {
@@ -692,6 +711,8 @@ function PayrollPageInner() {
   }, [records]);
 
   const openEmpModal = (emp?: Employee) => {
+    setFeedback(null);
+    setEmployeeModalError('');
     if (emp) {
       setEmpForm({
         id: emp.id,
@@ -717,6 +738,7 @@ function PayrollPageInner() {
   const saveEmployee = async (e: React.FormEvent) => {
     e.preventDefault();
     setSavingEmp(true);
+    setEmployeeModalError('');
     try {
       const payload = {
         name: empForm.name,
@@ -744,12 +766,12 @@ function PayrollPageInner() {
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error(data?.error || 'Gagal menyimpan');
-      setEmpModal(false);
+      closeEmployeeModal();
       showFeedback('success', isEdit ? 'Karyawan diperbarui' : 'Karyawan ditambahkan');
       await fetchEmployees();
       if (activeTab === 'absensi') await fetchAttendance(attPeriod);
     } catch (err) {
-      showFeedback('error', err instanceof Error ? err.message : 'Gagal menyimpan');
+      setEmployeeModalError(err instanceof Error ? err.message : 'Gagal menyimpan');
     } finally {
       setSavingEmp(false);
     }
@@ -898,6 +920,8 @@ function PayrollPageInner() {
   };
 
   const openLineEditor = (item: PayrollItem) => {
+    setFeedback(null);
+    setLineModalError('');
     setLineModal(item);
     setLineDrafts(item.lines.map((l) => ({ ...l })));
     setEarnedDraft(String(item.earnedAmount));
@@ -906,6 +930,7 @@ function PayrollPageInner() {
   const saveLines = async () => {
     if (!selectedRun || !lineModal) return;
     setSavingRun(true);
+    setLineModalError('');
     try {
       const res = await fetch(`/api/payroll/${selectedRun.id}`, {
         method: 'PUT',
@@ -923,11 +948,11 @@ function PayrollPageInner() {
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error(data?.error || 'Gagal menyimpan');
       setSelectedRun(data);
-      setLineModal(null);
+      closeLineModal();
       showFeedback('success', 'Item gaji diperbarui');
       await fetchRuns();
     } catch (err) {
-      showFeedback('error', err instanceof Error ? err.message : 'Gagal menyimpan');
+      setLineModalError(err instanceof Error ? err.message : 'Gagal menyimpan');
     } finally {
       setSavingRun(false);
     }
@@ -937,6 +962,7 @@ function PayrollPageInner() {
     e.preventDefault();
     if (!selectedRun) return;
     setSavingRun(true);
+    setPayModalError('');
     try {
       const res = await guardedFetch(`/api/payroll/${selectedRun.id}/pay`, {
         method: 'POST',
@@ -946,11 +972,11 @@ function PayrollPageInner() {
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error(data?.error || 'Gagal membayar gaji');
       setSelectedRun(data);
-      setPayModal(false);
+      closePayModal();
       showFeedback('success', 'Gaji berhasil dibayar dan dicatat sebagai pengeluaran');
       await fetchRuns();
     } catch (err) {
-      showFeedback('error', err instanceof Error ? err.message : 'Gagal membayar');
+      setPayModalError(err instanceof Error ? err.message : 'Gagal membayar');
     } finally {
       setSavingRun(false);
     }
@@ -1655,6 +1681,8 @@ function PayrollPageInner() {
                                 ? selectedRun.payDate.slice(0, 10)
                                 : new Date().toISOString().slice(0, 10),
                             });
+                            setFeedback(null);
+                            setPayModalError('');
                             setPayModal(true);
                           }}
                         >
@@ -2069,7 +2097,7 @@ function PayrollPageInner() {
       )}
       {/* Employee modal */}
       {empModal && (
-        <div className="modal-overlay" onClick={() => setEmpModal(false)}>
+        <div className="modal-overlay" onClick={closeEmployeeModal}>
           <div
             className="modal-content"
             onClick={(e) => e.stopPropagation()}
@@ -2082,7 +2110,7 @@ function PayrollPageInner() {
               <button
                 type="button"
                 className="btn-ghost"
-                onClick={() => setEmpModal(false)}
+                onClick={closeEmployeeModal}
                 aria-label="Tutup"
               >
                 <X size={18} />
@@ -2090,6 +2118,7 @@ function PayrollPageInner() {
             </div>
             <form onSubmit={saveEmployee}>
               <div className="modal-body">
+                <ModalErrorAlert error={employeeModalError} />
                 <div className="form-group">
                   <label className="form-label">Nama</label>
                   <input
@@ -2227,7 +2256,7 @@ function PayrollPageInner() {
                 </div>
               </div>
               <div className="modal-footer">
-                <button type="button" className="btn btn-secondary" onClick={() => setEmpModal(false)}>
+                <button type="button" className="btn btn-secondary" onClick={closeEmployeeModal}>
                   Batal
                 </button>
                 <button type="submit" className="btn btn-primary" disabled={savingEmp}>
@@ -2241,7 +2270,7 @@ function PayrollPageInner() {
 
       {/* Pay modal */}
       {payModal && selectedRun && (
-        <div className="modal-overlay" onClick={() => setPayModal(false)}>
+        <div className="modal-overlay" onClick={closePayModal}>
           <div
             className="modal-content"
             onClick={(e) => e.stopPropagation()}
@@ -2254,7 +2283,7 @@ function PayrollPageInner() {
               <button
                 type="button"
                 className="btn-ghost"
-                onClick={() => setPayModal(false)}
+                onClick={closePayModal}
                 aria-label="Tutup"
               >
                 <X size={18} />
@@ -2262,6 +2291,7 @@ function PayrollPageInner() {
             </div>
             <form onSubmit={payRun}>
               <div className="modal-body">
+                <ModalErrorAlert error={payModalError} />
                 <div className="form-group">
                   <label className="form-label">Total yang dibayar</label>
                   <div
@@ -2333,7 +2363,7 @@ function PayrollPageInner() {
                 )}
               </div>
               <div className="modal-footer">
-                <button type="button" className="btn btn-secondary" onClick={() => setPayModal(false)}>
+                <button type="button" className="btn btn-secondary" onClick={closePayModal}>
                   Batal
                 </button>
                 <button type="submit" className="btn btn-primary" disabled={savingRun}>
@@ -2347,7 +2377,7 @@ function PayrollPageInner() {
 
       {/* Line editor modal */}
       {lineModal && (
-        <div className="modal-overlay" onClick={() => setLineModal(null)}>
+        <div className="modal-overlay" onClick={closeLineModal}>
           <div
             className="modal-content"
             onClick={(e) => e.stopPropagation()}
@@ -2360,13 +2390,14 @@ function PayrollPageInner() {
               <button
                 type="button"
                 className="btn-ghost"
-                onClick={() => setLineModal(null)}
+                onClick={closeLineModal}
                 aria-label="Tutup"
               >
                 <X size={18} />
               </button>
             </div>
             <div className="modal-body">
+              <ModalErrorAlert error={lineModalError} />
               <div className="form-group">
                 <label className="form-label">Upah pokok (earned)</label>
                 <CurrencyInput value={earnedDraft} onValueChange={setEarnedDraft} />
@@ -2458,7 +2489,7 @@ function PayrollPageInner() {
               </div>
             </div>
             <div className="modal-footer">
-              <button type="button" className="btn btn-secondary" onClick={() => setLineModal(null)}>
+              <button type="button" className="btn btn-secondary" onClick={closeLineModal}>
                 Batal
               </button>
               <button

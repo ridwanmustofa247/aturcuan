@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import { prisma } from '@/lib/prisma';
-import { requireAdminPermission } from '@/lib/admin';
+import { adminAuthErrorBody, requireAdminPermission } from '@/lib/admin';
 import { resolveEffectivePlan } from '@/lib/subscription/trial';
 import { PLAN_LABELS, normalizePlan } from '@/lib/subscription/plans';
 import { getPasswordPolicyError } from '@/lib/password-policy';
@@ -134,7 +134,7 @@ export async function POST(req: Request) {
       requireTwoFactor: true,
     });
     if (auth.error) {
-      return NextResponse.json({ error: auth.error }, { status: auth.status });
+      return NextResponse.json(adminAuthErrorBody(auth), { status: auth.status });
     }
 
     const body = await req.json();

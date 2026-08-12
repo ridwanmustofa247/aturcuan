@@ -1,10 +1,11 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { X, CalendarPlus } from 'lucide-react';
 import { addDays, addMonths, addYears, format } from 'date-fns';
 import { PLAN_LABELS } from '@/lib/subscription/plans';
 import type { SubscriptionPlan, SubscriptionStatus } from '@/lib/subscription/types';
+import { useGuardedFetch } from '@/components/TwoFactorSensitiveProvider';
 
 type CompanySubscription = {
   id: string | null;
@@ -93,14 +94,10 @@ export default function AdminSubscriptionModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const guardedFetch = useGuardedFetch();
   const [form, setForm] = useState<FormState>(() => buildForm(company.subscription));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    setForm(buildForm(company.subscription));
-    setError(null);
-  }, [company]);
 
   const showPeriodField =
     form.plan !== 'FREE' && form.status !== 'TRIALING' && form.status !== 'EXPIRED';
@@ -126,7 +123,7 @@ export default function AdminSubscriptionModal({
               : null,
       };
 
-      const res = await fetch(`/api/admin/companies/${company.id}/subscription`, {
+      const res = await guardedFetch(`/api/admin/companies/${company.id}/subscription`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),

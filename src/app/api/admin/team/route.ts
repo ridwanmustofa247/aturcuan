@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { requireAdminPermission } from '@/lib/admin';
+import { adminAuthErrorBody, requireAdminPermission } from '@/lib/admin';
 import { writeAdminAuditLog } from '@/lib/admin-audit';
 import {
   ADMIN_ROLE_DESCRIPTIONS,
@@ -112,7 +112,7 @@ export async function POST(req: Request) {
       requireTwoFactor: true,
     });
     if (auth.error || !auth.actor) {
-      return NextResponse.json({ error: auth.error }, { status: auth.status });
+      return NextResponse.json(adminAuthErrorBody(auth), { status: auth.status });
     }
 
     const body = (await req.json().catch(() => null)) as {

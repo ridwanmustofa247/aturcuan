@@ -6,10 +6,11 @@ import {
   verifyTwoFactorCode,
   grantSensitiveAccess,
   markTwoFactorVerified,
+  getSessionId,
 } from '@/lib/two-factor';
 import { prisma } from '@/lib/prisma';
 import { requireSession } from '@/lib/api-auth';
-import { enforceRateLimits, getClientIp, RATE_LIMITS } from '@/lib/rate-limit';
+import { enforceRateLimitsAsync, getClientIp, RATE_LIMITS } from '@/lib/rate-limit';
 import { createTwoFactorSessionProof } from '@/lib/two-factor-session-proof';
 
 /**
@@ -30,7 +31,7 @@ export async function POST(req: NextRequest) {
       if (!user?.twoFactorEnabled) {
         return NextResponse.json({ error: 'Autentikasi 2 langkah tidak aktif' }, { status: 400 });
       }
-      const limited = enforceRateLimits(
+      const limited = await enforceRateLimitsAsync(
         [`ip:${ip}`, `user:${authResult.auth.userId}`],
         RATE_LIMITS.otpSend
       );
@@ -44,7 +45,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Email tidak valid' }, { status: 400 });
     }
 
-    const limited = enforceRateLimits(
+    const limited = await enforceRateLimitsAsync(
       [`ip:${ip}`, `email:${email}`],
       RATE_LIMITS.otpSend
     );
@@ -55,16 +56,20 @@ export async function POST(req: NextRequest) {
       select: { id: true, twoFactorEnabled: true },
     });
 
-    // Avoid account enumeration: same message if user missing / 2FA off
-    if (!user?.twoFactorEnabled) {
-      return NextResponse.json({
-        message: 'Jika akun memerlukan verifikasi, kode telah dikirim ke email Anda.',
-        emailSent: false,
-      });
+    // Always return the same body for this unauthenticated flow. The email and
+    // 2FA state must not be usable to enumerate accounts.
+    if (user?.twoFactorEnabled) {
+      try {
+        await issueTwoFactorCodeByEmail(email, 'login');
+      } catch (error) {
+        console.error('Unauthenticated 2FA email delivery failed', error);
+      }
     }
 
-    const result = await issueTwoFactorCodeByEmail(email, 'login');
-    return NextResponse.json(result);
+    return NextResponse.json({
+      message: 'Jika akun memerlukan verifikasi, kode telah dikirim ke email Anda.',
+      emailSent: false,
+    });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Gagal mengirim kode verifikasi';
     console.error('POST /api/auth/2fa/send', error);
@@ -82,7 +87,7 @@ export async function PUT(req: NextRequest) {
 
     const userId = authResult.auth.userId;
     const ip = getClientIp(req);
-    const limited = enforceRateLimits(
+    const limited = await enforceRateLimitsAsync(
       [`ip:${ip}`, `user:${userId}`],
       RATE_LIMITS.otpVerify
     );
@@ -104,19 +109,19 @@ export async function PUT(req: NextRequest) {
       return NextResponse.json({
         success: true,
         twoFactorVerified: true,
-        sessionProof: await createTwoFactorSessionProof(userId),
+        sessionProof: await createTwoFactorSessionProof(userId, getSessionId(authResult.auth.session)),
         sensitiveUntil: getSensitiveUntilISO(),
       });
     }
 
     await verifyTwoFactorCode(userId, code);
-    const sensitiveUntil = await grantSensitiveAccess(userId);
+    const sensitiveUntil = await grantSensitiveAccess(userId, authResult.auth.session);
     await markTwoFactorVerified(userId);
 
     return NextResponse.json({
       success: true,
       twoFactorVerified: true,
-      sessionProof: await createTwoFactorSessionProof(userId),
+      sessionProof: await createTwoFactorSessionProof(userId, getSessionId(authResult.auth.session)),
       sensitiveUntil,
       message: 'Verifikasi berhasil',
     });

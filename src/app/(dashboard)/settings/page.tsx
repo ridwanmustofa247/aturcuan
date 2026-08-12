@@ -8,6 +8,7 @@ import SortableList from '@/components/SortableList';
 import ThemeSelect from '@/components/ThemeSelect';
 import UpgradePrompt from '@/components/UpgradePrompt';
 import ProductTour from '@/components/ProductTour';
+import ModalErrorAlert from '@/components/ModalErrorAlert';
 import { getInitials } from '@/lib/utils';
 import { useGuardedFetch } from '@/components/TwoFactorSensitiveProvider';
 
@@ -118,10 +119,22 @@ export default function SettingsPage() {
 
   // Modals state
   const [isCatModalOpen, setIsCatModalOpen] = useState(false);
+  const [categoryModalError, setCategoryModalError] = useState('');
   const [catForm, setCatForm] = useState({ id: '', name: '', type: 'INCOME', color: '#64748b', icon: 'Circle' });
 
   const [isMemberModalOpen, setIsMemberModalOpen] = useState(false);
+  const [memberModalError, setMemberModalError] = useState('');
   const [memberForm, setMemberForm] = useState({ email: '', name: '', role: 'STAFF' });
+
+  const closeCategoryModal = () => {
+    setIsCatModalOpen(false);
+    setCategoryModalError('');
+  };
+
+  const closeMemberModal = () => {
+    setIsMemberModalOpen(false);
+    setMemberModalError('');
+  };
 
   const isOwnerOrAdmin = session?.user && ((session.user as any).role === 'OWNER' || (session.user as any).role === 'ADMIN');
   const isOwner = session?.user && (session.user as any).role === 'OWNER';
@@ -527,9 +540,9 @@ export default function SettingsPage() {
       setTwoFactorEnabled(Boolean(data.twoFactorEnabled));
       setTwoFactorStep('idle');
       setTwoFactorCode('');
-      // JWT re-syncs twoFactorEnabled/verified from DB; client cannot set these directly.
-      await update({});
-      showFeedback('success', data.message || 'Setelan 2FA berhasil diperbarui');
+      // Changing 2FA rotates authVersion and revokes every previous session.
+      await signOut({ callbackUrl: '/login?reauth=2fa' });
+      return;
     } catch {
       showFeedback('error', 'Gagal mengubah setelan 2FA');
     } finally {
@@ -611,6 +624,7 @@ export default function SettingsPage() {
 
   const handleSaveCategory = async (e: React.FormEvent) => {
     e.preventDefault();
+    setCategoryModalError('');
     try {
       const isEdit = !!catForm.id;
       const url = isEdit ? `/api/categories/${catForm.id}` : '/api/categories';
@@ -623,15 +637,15 @@ export default function SettingsPage() {
       });
 
       if (res.ok) {
-        setIsCatModalOpen(false);
+        closeCategoryModal();
         showFeedback('success', isEdit ? 'Kategori berhasil diperbarui' : 'Kategori berhasil ditambahkan');
         fetchData();
       } else {
         const data = await res.json().catch(() => null);
-        showFeedback('error', data?.error || 'Gagal menyimpan kategori');
+        setCategoryModalError(data?.error || 'Gagal menyimpan kategori');
       }
     } catch (error) {
-      showFeedback('error', 'Gagal menyimpan kategori');
+      setCategoryModalError('Gagal menyimpan kategori');
     }
   };
 
@@ -671,6 +685,7 @@ export default function SettingsPage() {
   const handleInviteMember = async (e: React.FormEvent) => {
     e.preventDefault();
     setInviteBusy(true);
+    setMemberModalError('');
     try {
       const res = await fetch('/api/members', {
         method: 'POST',
@@ -680,7 +695,7 @@ export default function SettingsPage() {
       const data = await res.json().catch(() => ({}));
 
       if (res.ok) {
-        setIsMemberModalOpen(false);
+        closeMemberModal();
         setMemberForm({ email: '', name: '', role: 'STAFF' });
         const invite = data.invite;
         if (invite?.emailSent) {
@@ -695,12 +710,12 @@ export default function SettingsPage() {
         }
         fetchData();
       } else if (data.code === 'MEMBER_LIMIT') {
-        showFeedback('error', data.error || 'Batas anggota plan tercapai. Upgrade untuk menambah anggota.');
+        setMemberModalError(data.error || 'Batas anggota plan tercapai. Upgrade untuk menambah anggota.');
       } else {
-        showFeedback('error', data.error || 'Gagal mengundang anggota');
+        setMemberModalError(data.error || 'Gagal mengundang anggota');
       }
     } catch {
-      showFeedback('error', 'Gagal mengundang anggota');
+      setMemberModalError('Gagal mengundang anggota');
     } finally {
       setInviteBusy(false);
     }
@@ -1412,7 +1427,7 @@ export default function SettingsPage() {
               {isOwnerOrAdmin && (
                 <button
                   className="btn btn-sm btn-secondary"
-                  onClick={() => { setCatForm({ id: '', name: '', type: 'INCOME', color: '#10b981', icon: 'Circle' }); setIsCatModalOpen(true); }}
+                  onClick={() => { setCategoryModalError(''); setCatForm({ id: '', name: '', type: 'INCOME', color: '#10b981', icon: 'Circle' }); setIsCatModalOpen(true); }}
                 >
                   <Plus size={16} /> Tambah
                 </button>
@@ -1431,7 +1446,7 @@ export default function SettingsPage() {
                   </div>
                   {isOwnerOrAdmin && (
                     <div className="settings-cat-actions">
-                      <button className="btn-ghost" onClick={() => { setCatForm(cat); setIsCatModalOpen(true); }} aria-label="Edit kategori">
+                      <button className="btn-ghost" onClick={() => { setCategoryModalError(''); setCatForm(cat); setIsCatModalOpen(true); }} aria-label="Edit kategori">
                         <Edit2 size={14} />
                       </button>
                       <button
@@ -1455,7 +1470,7 @@ export default function SettingsPage() {
               {isOwnerOrAdmin && (
                 <button
                   className="btn btn-sm btn-secondary"
-                  onClick={() => { setCatForm({ id: '', name: '', type: 'EXPENSE', color: '#f43f5e', icon: 'Circle' }); setIsCatModalOpen(true); }}
+                  onClick={() => { setCategoryModalError(''); setCatForm({ id: '', name: '', type: 'EXPENSE', color: '#f43f5e', icon: 'Circle' }); setIsCatModalOpen(true); }}
                 >
                   <Plus size={16} /> Tambah
                 </button>
@@ -1474,7 +1489,7 @@ export default function SettingsPage() {
                   </div>
                   {isOwnerOrAdmin && (
                     <div className="settings-cat-actions">
-                      <button className="btn-ghost" onClick={() => { setCatForm(cat); setIsCatModalOpen(true); }} aria-label="Edit kategori">
+                      <button className="btn-ghost" onClick={() => { setCategoryModalError(''); setCatForm(cat); setIsCatModalOpen(true); }} aria-label="Edit kategori">
                         <Edit2 size={14} />
                       </button>
                       <button
@@ -1512,7 +1527,7 @@ export default function SettingsPage() {
             {isOwnerOrAdmin && (
               <button
                 className="btn btn-primary btn-sm"
-                onClick={() => setIsMemberModalOpen(true)}
+                onClick={() => { setMemberModalError(''); setIsMemberModalOpen(true); }}
                 disabled={memberUsage ? !memberUsage.canInvite : false}
                 title={
                   memberUsage && !memberUsage.canInvite
@@ -1840,10 +1855,11 @@ export default function SettingsPage() {
           <div className="modal-content" style={{ maxWidth: '400px' }}>
             <div className="modal-header">
               <h2>{catForm.id ? 'Edit Kategori' : 'Tambah Kategori'}</h2>
-              <button className="btn-ghost" onClick={() => setIsCatModalOpen(false)}><X size={20} /></button>
+              <button className="btn-ghost" onClick={closeCategoryModal}><X size={20} /></button>
             </div>
             <form onSubmit={handleSaveCategory}>
               <div className="modal-body">
+                <ModalErrorAlert error={categoryModalError} />
                 <div className="form-group">
                   <label className="form-label">Tipe</label>
                   <select className="form-select" value={catForm.type} onChange={e => setCatForm({...catForm, type: e.target.value})} disabled={!!catForm.id}>
@@ -1861,7 +1877,7 @@ export default function SettingsPage() {
                 </div>
               </div>
               <div className="modal-footer">
-                <button type="button" className="btn btn-secondary" onClick={() => setIsCatModalOpen(false)}>Batal</button>
+                <button type="button" className="btn btn-secondary" onClick={closeCategoryModal}>Batal</button>
                 <button type="submit" className="btn btn-primary">Simpan</button>
               </div>
             </form>
@@ -1877,7 +1893,7 @@ export default function SettingsPage() {
               <h2>Undang Anggota Tim</h2>
               <button
                 className="btn-ghost"
-                onClick={() => setIsMemberModalOpen(false)}
+                onClick={closeMemberModal}
                 type="button"
               >
                 <X size={20} />
@@ -1885,6 +1901,7 @@ export default function SettingsPage() {
             </div>
             <form onSubmit={handleInviteMember}>
               <div className="modal-body">
+                <ModalErrorAlert error={memberModalError} />
                 <div className="form-group">
                   <label className="form-label">Nama Anggota</label>
                   <input
@@ -1929,7 +1946,7 @@ export default function SettingsPage() {
                 <button
                   type="button"
                   className="btn btn-secondary"
-                  onClick={() => setIsMemberModalOpen(false)}
+                  onClick={closeMemberModal}
                   disabled={inviteBusy}
                 >
                   Batal

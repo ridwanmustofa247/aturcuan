@@ -19,6 +19,7 @@ import {
 import { formatCurrency, formatDate } from '@/lib/utils';
 import CurrencyInput from '@/components/CurrencyInput';
 import DashboardHeaderActions from '@/components/DashboardHeaderActions';
+import ModalErrorAlert from '@/components/ModalErrorAlert';
 import UpgradePrompt from '@/components/UpgradePrompt';
 import SortableTh, { toggleSort } from '@/components/SortableTh';
 import { useGuardedFetch } from '@/components/TwoFactorSensitiveProvider';
@@ -218,14 +219,28 @@ export default function DebtsPage() {
   const [error, setError] = useState('');
 
   const [debtModal, setDebtModal] = useState(false);
+  const [debtModalError, setDebtModalError] = useState('');
   const [payModal, setPayModal] = useState(false);
+  const [paymentFormError, setPaymentFormError] = useState('');
   const [detailDebt, setDetailDebt] = useState<Debt | null>(null);
+  const [detailModalError, setDetailModalError] = useState('');
   const [debtForm, setDebtForm] = useState(emptyDebtForm);
   const [payForm, setPayForm] = useState(emptyPayForm);
   const [saving, setSaving] = useState(false);
   const [showNewContact, setShowNewContact] = useState(false);
   const [quickContact, setQuickContact] = useState({ name: '', phone: '' });
   const [savingContact, setSavingContact] = useState(false);
+
+  const closeDebtModal = () => {
+    setDebtModal(false);
+    setDebtModalError('');
+  };
+
+  const closePaymentForm = () => {
+    setPayModal(false);
+    setPayForm(emptyPayForm);
+    setPaymentFormError('');
+  };
 
   const fetchDebts = useCallback(async () => {
     const params = new URLSearchParams();
@@ -381,6 +396,8 @@ export default function DebtsPage() {
   }, [fetchAll, canUseDebts, status]);
 
   const openNewDebt = (type: 'UTANG' | 'PIUTANG' = 'UTANG') => {
+    setError('');
+    setDebtModalError('');
     const accountId = accounts[0]?.id || '';
     setDebtForm({
       ...emptyDebtForm,
@@ -395,6 +412,8 @@ export default function DebtsPage() {
   };
 
   const openEditDebt = (d: Debt) => {
+    setError('');
+    setDebtModalError('');
     const accountId = d.accountId || d.account?.id || '';
     setDebtForm({
       id: d.id,
@@ -425,7 +444,7 @@ export default function DebtsPage() {
   const submitDebt = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
-    setError('');
+    setDebtModalError('');
     try {
       if (!debtForm.accountId) {
         throw new Error('Rekening wajib dipilih');
@@ -456,10 +475,10 @@ export default function DebtsPage() {
       });
       const body = await res.json().catch(() => null);
       if (!res.ok) throw new Error(body?.error || 'Gagal menyimpan');
-      setDebtModal(false);
+      closeDebtModal();
       await fetchDebts();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal menyimpan');
+      setDebtModalError(err instanceof Error ? err.message : 'Gagal menyimpan');
     } finally {
       setSaving(false);
     }
@@ -469,11 +488,17 @@ export default function DebtsPage() {
     if (!confirm('Hapus utang/piutang ini beserta catatan pembayarannya?')) return;
     const res = await guardedFetch(`/api/debts/${id}`, { method: 'DELETE' });
     if (res.ok) {
-      if (detailDebt?.id === id) setDetailDebt(null);
+      if (detailDebt?.id === id) {
+        setDetailDebt(null);
+        setDetailModalError('');
+        setPaymentFormError('');
+      }
       await fetchDebts();
     } else {
       const body = await res.json().catch(() => null);
-      setError(body?.error || 'Gagal menghapus');
+      const message = body?.error || 'Gagal menghapus';
+      if (detailDebt?.id === id) setDetailModalError(message);
+      else setError(message);
     }
   };
 
@@ -484,16 +509,23 @@ export default function DebtsPage() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ status: 'CANCELED' }),
     });
-    if (res.ok) {
-      await fetchDebts();
-      if (detailDebt?.id === id) {
-        const updated = await res.json();
-        setDetailDebt(updated);
-      }
+    const body = await res.json().catch(() => null);
+    if (!res.ok) {
+      const message = body?.error || 'Gagal membatalkan utang/piutang';
+      if (detailDebt?.id === id) setDetailModalError(message);
+      else setError(message);
+      return;
+    }
+    await fetchDebts();
+    if (detailDebt?.id === id && body) {
+      setDetailDebt(body);
+      setDetailModalError('');
     }
   };
 
   const openPay = async (d: Debt) => {
+    setDetailModalError('');
+    setPaymentFormError('');
     const res = await fetch(`/api/debts/${d.id}`);
     let full = d;
     if (res.ok) {
@@ -523,15 +555,15 @@ export default function DebtsPage() {
 
   const closeDetail = () => {
     setDetailDebt(null);
-    setPayModal(false);
-    setPayForm(emptyPayForm);
+    closePaymentForm();
+    setDetailModalError('');
   };
 
   const submitPayment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!detailDebt) return;
     setSaving(true);
-    setError('');
+    setPaymentFormError('');
     try {
       if (pocketsForAccount(payForm.accountId).length >= 2 && !payForm.allocationCategoryId) {
         throw new Error('Pilih kantong');
@@ -551,12 +583,13 @@ export default function DebtsPage() {
       });
       const body = await res.json().catch(() => null);
       if (!res.ok) throw new Error(body?.error || 'Gagal mencatat pembayaran');
-      setPayModal(false);
-      setPayForm(emptyPayForm);
+      closePaymentForm();
       setDetailDebt(body.debt);
       await fetchDebts();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal mencatat pembayaran');
+      setPaymentFormError(
+        err instanceof Error ? err.message : 'Gagal mencatat pembayaran'
+      );
     } finally {
       setSaving(false);
     }
@@ -569,16 +602,20 @@ export default function DebtsPage() {
       `/api/debts/${detailDebt.id}/payments?paymentId=${paymentId}`,
       { method: 'DELETE' }
     );
-    if (res.ok) {
-      const detailRes = await fetch(`/api/debts/${detailDebt.id}`);
-      if (detailRes.ok) setDetailDebt(await detailRes.json());
-      await fetchDebts();
+    if (!res.ok) {
+      const body = await res.json().catch(() => null);
+      setDetailModalError(body?.error || 'Gagal menghapus pembayaran');
+      return;
     }
+    setDetailModalError('');
+    const detailRes = await fetch(`/api/debts/${detailDebt.id}`);
+    if (detailRes.ok) setDetailDebt(await detailRes.json());
+    await fetchDebts();
   };
 
   const saveQuickContact = async () => {
     setSavingContact(true);
-    setError('');
+    setDebtModalError('');
     try {
       const name = quickContact.name.trim();
       if (name.length < 2) {
@@ -600,15 +637,15 @@ export default function DebtsPage() {
       setShowNewContact(false);
       setQuickContact({ name: '', phone: '' });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal menambah kontak');
+      setDebtModalError(err instanceof Error ? err.message : 'Gagal menambah kontak');
     } finally {
       setSavingContact(false);
     }
   };
 
   const showDetail = async (d: Debt) => {
-    setPayModal(false);
-    setPayForm(emptyPayForm);
+    closePaymentForm();
+    setDetailModalError('');
     const res = await fetch(`/api/debts/${d.id}`);
     if (res.ok) setDetailDebt(await res.json());
     else setDetailDebt(d);
@@ -1006,6 +1043,7 @@ export default function DebtsPage() {
             </div>
 
             <div className="modal-body">
+              <ModalErrorAlert error={detailModalError} />
               <div className="debt-detail-summary">
                 <div className="debt-detail-stat">
                   <span>Pokok</span>
@@ -1096,6 +1134,7 @@ export default function DebtsPage() {
 
               {payModal && (detailDebt.status === 'OPEN' || detailDebt.status === 'PARTIAL') && (
                 <form className="debt-pay-form" onSubmit={submitPayment}>
+                  <ModalErrorAlert error={paymentFormError} />
                   <div className="debt-pay-form-header">
                     <strong>
                       {detailDebt.type === 'UTANG' ? 'Catat pembayaran' : 'Catat penerimaan'}
@@ -1104,8 +1143,7 @@ export default function DebtsPage() {
                       type="button"
                       className="btn-ghost"
                       onClick={() => {
-                        setPayModal(false);
-                        setPayForm(emptyPayForm);
+                        closePaymentForm();
                       }}
                       aria-label="Tutup form"
                     >
@@ -1262,10 +1300,7 @@ export default function DebtsPage() {
                     <button
                       type="button"
                       className="btn btn-secondary"
-                      onClick={() => {
-                        setPayModal(false);
-                        setPayForm(emptyPayForm);
-                      }}
+                      onClick={closePaymentForm}
                     >
                       Batal
                     </button>
@@ -1378,7 +1413,7 @@ export default function DebtsPage() {
 
       {/* Debt modal */}
       {debtModal && (
-        <div className="modal-overlay" onClick={() => setDebtModal(false)}>
+        <div className="modal-overlay" onClick={closeDebtModal}>
           <div
             className="modal-content debt-modal"
             onClick={(e) => e.stopPropagation()}
@@ -1408,7 +1443,7 @@ export default function DebtsPage() {
               <button
                 type="button"
                 className="btn-ghost"
-                onClick={() => setDebtModal(false)}
+                onClick={closeDebtModal}
                 aria-label="Tutup"
               >
                 <X size={20} />
@@ -1416,6 +1451,7 @@ export default function DebtsPage() {
             </div>
             <form onSubmit={submitDebt}>
               <div className="modal-body">
+                <ModalErrorAlert error={debtModalError} />
                 {!debtForm.id && (
                   <div className="form-group">
                     <label className="form-label">Tipe</label>
@@ -1798,7 +1834,7 @@ export default function DebtsPage() {
                 <button
                   type="button"
                   className="btn btn-secondary"
-                  onClick={() => setDebtModal(false)}
+                  onClick={closeDebtModal}
                 >
                   Batal
                 </button>

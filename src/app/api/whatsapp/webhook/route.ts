@@ -5,7 +5,7 @@ import {
   verifyWhatsAppSignature,
 } from '@/lib/whatsapp/client';
 import { handleIncomingWhatsAppMessage } from '@/lib/whatsapp/bot';
-import { checkRateLimit } from '@/lib/rate-limit';
+import { checkRateLimitAsync } from '@/lib/rate-limit';
 import {
   claimWhatsAppMessage,
   completeWhatsAppMessage,
@@ -59,7 +59,7 @@ export async function POST(req: Request) {
     console.log('[whatsapp] webhook POST, messages:', messages.length);
 
     for (const msg of messages) {
-      const rateLimit = checkRateLimit(msg.from, {
+      const rateLimit = await checkRateLimitAsync(msg.from, {
         name: 'whatsapp-inbound',
         limit: 60,
         windowMs: 60_000,

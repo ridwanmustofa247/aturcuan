@@ -264,7 +264,7 @@ export async function DELETE(req: Request, { params }: Context) {
     const authResult = await requireCompanyAccess({ write: true, feature: 'invoicing' });
     if (!authResult.ok) return authResult.response;
     const { companyId, userId } = authResult.auth;
-    const sensitiveBlock = await requireSensitiveAccessForUser(userId);
+    const sensitiveBlock = await requireSensitiveAccessForUser(userId, authResult.auth.session);
     if (sensitiveBlock) return sensitiveBlock;
     const { id } = await params;
     const { searchParams } = new URL(req.url);

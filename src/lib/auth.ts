@@ -1,6 +1,7 @@
 import type { NextAuthOptions } from 'next-auth';
 import CredentialsProvider from 'next-auth/providers/credentials';
 import GoogleProvider from 'next-auth/providers/google';
+import { randomUUID } from 'node:crypto';
 // @ts-ignore
 import bcrypt from 'bcryptjs';
 import { prisma } from './prisma';
@@ -23,7 +24,7 @@ import {
   grantSensitiveAccess,
 } from './two-factor';
 import { isDeviceSessionActive } from './device-session';
-import { checkRateLimit, RATE_LIMITS } from './rate-limit';
+import { checkRateLimitAsync, RATE_LIMITS } from './rate-limit';
 import { verifyPwaHandoffToken } from './pwa-handoff';
 import { resolveNextAuthSecret } from './auth-secret';
 import { consumeTwoFactorSessionProof } from './two-factor-session-proof';
@@ -135,7 +136,9 @@ export const authOptions: NextAuthOptions = {
           twoFactorEnabled: Boolean(source.twoFactorEnabled),
           twoFactorVerified:
             !source.twoFactorEnabled || Boolean(source.twoFactorVerifiedAt),
-          sensitiveUntil: source.twoFactorSensitiveUntil?.toISOString() ?? getSensitiveUntilISO(),
+          sensitiveUntil: source.twoFactorEnabled
+            ? null
+            : source.twoFactorSensitiveUntil?.toISOString() ?? getSensitiveUntilISO(),
           authVersion: source.authVersion,
         };
       },
@@ -153,7 +156,7 @@ export const authOptions: NextAuthOptions = {
         }
 
         const emailKey = credentials.email.trim().toLowerCase();
-        const loginLimit = checkRateLimit(`email:${emailKey}`, RATE_LIMITS.login);
+        const loginLimit = await checkRateLimitAsync(`email:${emailKey}`, RATE_LIMITS.login);
         if (!loginLimit.ok) {
           throw new Error(
             `Terlalu banyak percobaan login. Coba lagi dalam ${loginLimit.retryAfterSec} detik.`
@@ -196,7 +199,7 @@ export const authOptions: NextAuthOptions = {
 
         if (user.twoFactorEnabled) {
           if (!otp) {
-            const sendLimit = checkRateLimit(`user:${user.id}`, RATE_LIMITS.otpSend);
+            const sendLimit = await checkRateLimitAsync(`user:${user.id}`, RATE_LIMITS.otpSend);
             if (!sendLimit.ok) {
               throw new Error(
                 `Terlalu banyak permintaan kode. Coba lagi dalam ${sendLimit.retryAfterSec} detik.`
@@ -205,14 +208,13 @@ export const authOptions: NextAuthOptions = {
             await issueTwoFactorCode(user.id, 'login');
             throw new Error(TWO_FACTOR_REQUIRED);
           }
-          const verifyLimit = checkRateLimit(`user:${user.id}`, RATE_LIMITS.otpVerify);
+          const verifyLimit = await checkRateLimitAsync(`user:${user.id}`, RATE_LIMITS.otpVerify);
           if (!verifyLimit.ok) {
             throw new Error(
               `Terlalu banyak percobaan kode. Coba lagi dalam ${verifyLimit.retryAfterSec} detik.`
             );
           }
           await verifyTwoFactorCode(user.id, otp);
-          await grantSensitiveAccess(user.id);
           await prisma.user.update({
             where: { id: user.id },
             data: { twoFactorVerifiedAt: new Date() },
@@ -253,6 +255,7 @@ export const authOptions: NextAuthOptions = {
           ...sessionUser,
           twoFactorEnabled: Boolean((refreshed || user).twoFactorEnabled),
           twoFactorVerified: true,
+          sensitiveGrantPending: Boolean((refreshed || user).twoFactorEnabled && otp),
           sensitiveUntil:
             (refreshed || user).twoFactorSensitiveUntil?.toISOString() ?? getSensitiveUntilISO(),
           authVersion: (refreshed || user).authVersion,
@@ -319,6 +322,9 @@ export const authOptions: NextAuthOptions = {
     },
     async jwt({ token, user, trigger, session }) {
       let verifiedSessionProof = false;
+      if (typeof (token as any).sessionId !== 'string') {
+        (token as any).sessionId = randomUUID();
+      }
       if (user) {
         token.id = user.id;
         token.name = user.name;
@@ -339,6 +345,12 @@ export const authOptions: NextAuthOptions = {
             : !token.twoFactorEnabled;
         token.sensitiveUntil = (user as any).sensitiveUntil ?? null;
         token.authVersion = (user as any).authVersion;
+        if ((user as any).sensitiveGrantPending && token.id && token.sessionId) {
+          token.sensitiveUntil = await grantSensitiveAccess(
+            String(token.id),
+            String(token.sessionId)
+          );
+        }
         await attachSubscriptionToToken(token, (user as any).companyId ?? null);
       }
 
@@ -353,7 +365,7 @@ export const authOptions: NextAuthOptions = {
         }
         const proof = (session as { twoFactorProof?: unknown }).twoFactorProof;
         if (typeof proof === 'string' && token.id) {
-          verifiedSessionProof = await consumeTwoFactorSessionProof(String(token.id), proof);
+          verifiedSessionProof = await consumeTwoFactorSessionProof(String(token.id), proof, String(token.sessionId));
         }
       }
 
@@ -431,6 +443,7 @@ export const authOptions: NextAuthOptions = {
         (session.user as any).twoFactorVerified =
           token.twoFactorVerified === undefined ? true : Boolean(token.twoFactorVerified);
         (session.user as any).sensitiveUntil = (token.sensitiveUntil as string | null) ?? null;
+        (session.user as any).sessionId = (token as any).sessionId;
         (session.user as any).deviceSessionId = (token.deviceSessionId as string | null) ?? null;
         (session.user as any).authVersion = token.authVersion;
         session.user.name = (token.name as string) || session.user.name;

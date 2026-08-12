@@ -314,7 +314,7 @@ export async function DELETE(
     if (!authResult.ok) return authResult.response;
     const { companyId, userId } = authResult.auth;
 
-    const sensitiveBlock = await requireSensitiveAccessForUser(userId);
+    const sensitiveBlock = await requireSensitiveAccessForUser(userId, authResult.auth.session);
     if (sensitiveBlock) return sensitiveBlock;
 
     const featureViolation = await requireFeature(companyId, 'debts');

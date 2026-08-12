@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { formatDate } from '@/lib/utils';
 import { useAdminAccess } from '@/components/AdminAccessProvider';
+import ModalErrorAlert from '@/components/ModalErrorAlert';
 import { useGuardedFetch } from '@/components/TwoFactorSensitiveProvider';
 
 type PriceVersion = {
@@ -182,6 +183,7 @@ export default function AdminPlansPage() {
   const [feedback, setFeedback] = useState('');
 
   const [editing, setEditing] = useState<PlanPrice | null>(null);
+  const [priceModalError, setPriceModalError] = useState('');
   const [monthly, setMonthly] = useState('');
   const [yearly, setYearly] = useState('');
   const [mode, setMode] = useState<'now' | 'scheduled'>('now');
@@ -196,6 +198,7 @@ export default function AdminPlansPage() {
   const [sortOrder, setSortOrder] = useState('1');
   const [entitlementEditing, setEntitlementEditing] =
     useState<PlanEntitlement | null>(null);
+  const [entitlementModalError, setEntitlementModalError] = useState('');
   const [limitValues, setLimitValues] = useState<Record<LimitKey, string>>({
     transactionsPerMonth: '',
     maxAccounts: '',
@@ -246,6 +249,16 @@ export default function AdminPlansPage() {
     return () => window.clearTimeout(timer);
   }, [load]);
 
+  const closePriceModal = () => {
+    setEditing(null);
+    setPriceModalError('');
+  };
+
+  const closeEntitlementModal = () => {
+    setEntitlementEditing(null);
+    setEntitlementModalError('');
+  };
+
   const openPriceForm = (plan: PlanPrice) => {
     setEditing(plan);
     setMonthly(String(plan.active?.monthlyAmount || ''));
@@ -253,13 +266,14 @@ export default function AdminPlansPage() {
     setMode('now');
     setEffectiveFrom('');
     setError('');
+    setPriceModalError('');
   };
 
   const savePrice = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!editing) return;
     setSaving(true);
-    setError('');
+    setPriceModalError('');
     try {
       const res = await guardedFetch(`/api/admin/plans/${editing.plan}/prices`, {
         method: 'POST',
@@ -274,7 +288,7 @@ export default function AdminPlansPage() {
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'Gagal menyimpan harga');
-      setEditing(null);
+      closePriceModal();
       setFeedback(
         mode === 'scheduled'
           ? 'Harga baru berhasil dijadwalkan.'
@@ -282,7 +296,7 @@ export default function AdminPlansPage() {
       );
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal menyimpan harga');
+      setPriceModalError(err instanceof Error ? err.message : 'Gagal menyimpan harga');
     } finally {
       setSaving(false);
     }
@@ -334,6 +348,7 @@ export default function AdminPlansPage() {
     );
     setFeatureAccess({ ...entitlement.limits.features });
     setError('');
+    setEntitlementModalError('');
   };
 
   const saveEntitlements = async (event: React.FormEvent) => {
@@ -367,7 +382,7 @@ export default function AdminPlansPage() {
     }
 
     setSaving(true);
-    setError('');
+    setEntitlementModalError('');
     try {
       const response = await guardedFetch(
         `/api/admin/plans/${entitlementEditing.plan}/entitlements`,
@@ -392,11 +407,13 @@ export default function AdminPlansPage() {
       if (!response.ok) {
         throw new Error(json.error || 'Gagal menyimpan konfigurasi plan');
       }
-      setEntitlementEditing(null);
+      closeEntitlementModal();
       setFeedback(`Plan ${displayName.trim()} berhasil diperbarui.`);
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal menyimpan konfigurasi plan');
+      setEntitlementModalError(
+        err instanceof Error ? err.message : 'Gagal menyimpan konfigurasi plan'
+      );
     } finally {
       setSaving(false);
     }
@@ -645,7 +662,7 @@ export default function AdminPlansPage() {
       )}
 
       {editing ? (
-        <div className="modal-overlay" onClick={() => setEditing(null)}>
+        <div className="modal-overlay" onClick={closePriceModal}>
           <form
             className="modal-content admin-price-modal"
             onSubmit={savePrice}
@@ -659,11 +676,12 @@ export default function AdminPlansPage() {
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"
-                onClick={() => setEditing(null)}
+                onClick={closePriceModal}
               >
                 <X size={18} />
               </button>
             </div>
+            <ModalErrorAlert error={priceModalError} />
             <label className="form-group">
               <span>Harga bulanan (IDR)</span>
               <input
@@ -718,7 +736,7 @@ export default function AdminPlansPage() {
               <button
                 type="button"
                 className="btn btn-secondary"
-                onClick={() => setEditing(null)}
+                onClick={closePriceModal}
               >
                 Batal
               </button>
@@ -731,7 +749,7 @@ export default function AdminPlansPage() {
       ) : null}
 
       {entitlementEditing ? (
-        <div className="modal-overlay" onClick={() => setEntitlementEditing(null)}>
+        <div className="modal-overlay" onClick={closeEntitlementModal}>
           <form
             className="modal-content admin-plan-content-modal admin-entitlement-modal"
             onSubmit={saveEntitlements}
@@ -748,11 +766,13 @@ export default function AdminPlansPage() {
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"
-                onClick={() => setEntitlementEditing(null)}
+                onClick={closeEntitlementModal}
               >
                 <X size={18} />
               </button>
             </div>
+
+            <ModalErrorAlert error={entitlementModalError} />
 
             <fieldset className="admin-plan-feature-editor admin-entitlement-fieldset">
               <legend>Tampilan di landing page &amp; Billing</legend>
@@ -925,7 +945,7 @@ export default function AdminPlansPage() {
               <button
                 type="button"
                 className="btn btn-secondary"
-                onClick={() => setEntitlementEditing(null)}
+                onClick={closeEntitlementModal}
               >
                 Batal
               </button>

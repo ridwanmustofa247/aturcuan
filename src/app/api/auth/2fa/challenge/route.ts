@@ -4,7 +4,7 @@ import bcrypt from 'bcryptjs';
 import { prisma } from '@/lib/prisma';
 import { isEmailVerified } from '@/lib/email-verification';
 import { issueTwoFactorCode } from '@/lib/two-factor';
-import { enforceRateLimits, getClientIp, RATE_LIMITS } from '@/lib/rate-limit';
+import { enforceRateLimitsAsync, getClientIp, RATE_LIMITS } from '@/lib/rate-limit';
 
 const DUMMY_PASSWORD_HASH =
   '$2b$10$oy3ebBMc0.PPJrodYT8IZ.Xuu0c7GNFtuAlmkGJ7eneCzRIGnktDi';
@@ -24,7 +24,7 @@ export async function POST(req: NextRequest) {
     }
 
     const ip = getClientIp(req);
-    const limited = enforceRateLimits(
+    const limited = await enforceRateLimitsAsync(
       [`ip:${ip}`, `email:${email}`],
       RATE_LIMITS.login,
       'Terlalu banyak percobaan login. Silakan coba lagi nanti.'
@@ -54,7 +54,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ requires2FA: false });
     }
 
-    const sendLimited = enforceRateLimits(
+    const sendLimited = await enforceRateLimitsAsync(
       [`ip:${ip}`, `user:${user.id}`],
       RATE_LIMITS.otpSend,
       'Terlalu banyak permintaan kode verifikasi. Silakan coba lagi nanti.'

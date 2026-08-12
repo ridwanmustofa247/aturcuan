@@ -1,7 +1,9 @@
 import crypto from 'crypto';
 import { addMinutes } from 'date-fns';
 import { NextResponse } from 'next/server';
+import type { Session } from 'next-auth';
 import { prisma } from './prisma';
+import { revokeAllUserSessions } from './session-revocation';
 import { sendMail } from './email-verification';
 import {
   emailCodeBlock,
@@ -38,6 +40,17 @@ export function hasValidSensitiveGrant(sensitiveUntil?: string | null) {
   if (!sensitiveUntil) return false;
   const until = new Date(sensitiveUntil);
   return !Number.isNaN(until.getTime()) && until > new Date();
+}
+
+const SENSITIVE_GRANT_SCOPE = 'two-factor-sensitive';
+
+export function getSessionId(session?: Session | null) {
+  const value = (session?.user as { sessionId?: unknown } | undefined)?.sessionId;
+  return typeof value === 'string' && value.length > 0 ? value : null;
+}
+
+function sessionIdFromInput(sessionOrId?: Session | string | null) {
+  return typeof sessionOrId === 'string' ? sessionOrId : getSessionId(sessionOrId);
 }
 
 const PURPOSE_COPY: Record<
@@ -175,36 +188,86 @@ export async function verifyTwoFactorCode(userIdOrEmail: string, code: string) {
 }
 
 export async function setTwoFactorEnabled(userId: string, enabled: boolean) {
-  return prisma.user.update({
-    where: { id: userId },
-    data: {
-      twoFactorEnabled: enabled,
-      twoFactorCode: null,
-      twoFactorExpires: null,
-      twoFactorSensitiveUntil: enabled ? addMinutes(new Date(), SENSITIVE_GRANT_MINUTES) : null,
-    },
-    select: { id: true, email: true, twoFactorEnabled: true },
+  return prisma.$transaction(async (tx) => {
+    const updated = await tx.user.update({
+      where: { id: userId },
+      data: {
+        twoFactorEnabled: enabled,
+        twoFactorCode: null,
+        twoFactorExpires: null,
+        twoFactorSensitiveUntil: null,
+      },
+      select: { id: true, email: true, twoFactorEnabled: true },
+    });
+
+    // A factor change invalidates every prior browser/device and linked integration.
+    await revokeAllUserSessions(tx, userId);
+    return updated;
   });
 }
 
-export async function grantSensitiveAccess(userId: string) {
+export async function grantSensitiveAccess(
+  userId: string,
+  sessionOrId?: Session | string | null,
+) {
   const until = addMinutes(new Date(), SENSITIVE_GRANT_MINUTES);
+  const sessionId = sessionIdFromInput(sessionOrId);
+
   await prisma.user.update({
     where: { id: userId },
     data: { twoFactorSensitiveUntil: until },
   });
+
+  if (sessionId) {
+    await prisma.apiIdempotencyKey.upsert({
+      where: { scope_key: { scope: SENSITIVE_GRANT_SCOPE, key: sessionId } },
+      create: {
+        scope: SENSITIVE_GRANT_SCOPE,
+        key: sessionId,
+        requestHash: userId,
+        statusCode: 200,
+        responseJson: JSON.stringify({ sensitiveUntil: until.toISOString() }),
+        expiresAt: until,
+      },
+      update: {
+        requestHash: userId,
+        statusCode: 200,
+        responseJson: JSON.stringify({ sensitiveUntil: until.toISOString() }),
+        expiresAt: until,
+      },
+    });
+  }
+
   return until.toISOString();
+}
+
+export async function hasSensitiveAccessForSession(
+  userId: string,
+  sessionOrId?: Session | string | null,
+) {
+  const sessionId = sessionIdFromInput(sessionOrId);
+  if (!sessionId) return false;
+
+  const grant = await prisma.apiIdempotencyKey.findUnique({
+    where: { scope_key: { scope: SENSITIVE_GRANT_SCOPE, key: sessionId } },
+    select: { requestHash: true, expiresAt: true },
+  });
+
+  return Boolean(
+    grant && grant.requestHash === userId && grant.expiresAt.getTime() > Date.now()
+  );
 }
 
 /**
  * Load twoFactorEnabled from DB and check DB-backed sensitive grant only.
  */
 export async function requireSensitiveAccessForUser(
-  userId: string
+  userId: string,
+  sessionOrId?: Session | string | null,
 ): Promise<NextResponse | null> {
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { twoFactorEnabled: true, twoFactorSensitiveUntil: true },
+    select: { twoFactorEnabled: true },
   });
 
   if (!user) {
@@ -215,10 +278,7 @@ export async function requireSensitiveAccessForUser(
     return null;
   }
 
-  if (
-    user.twoFactorSensitiveUntil &&
-    hasValidSensitiveGrant(user.twoFactorSensitiveUntil.toISOString())
-  ) {
+  if (await hasSensitiveAccessForSession(userId, sessionOrId)) {
     return null;
   }
 

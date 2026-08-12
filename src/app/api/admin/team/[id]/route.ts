@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { requireAdminPermission } from '@/lib/admin';
+import { adminAuthErrorBody, requireAdminPermission } from '@/lib/admin';
 import { writeAdminAuditLog } from '@/lib/admin-audit';
 import {
   ADMIN_ROLE_LABELS,
@@ -33,7 +33,7 @@ export async function PUT(
       requireTwoFactor: true,
     });
     if (auth.error || !auth.actor) {
-      return NextResponse.json({ error: auth.error }, { status: auth.status });
+      return NextResponse.json(adminAuthErrorBody(auth), { status: auth.status });
     }
     const { id } = await params;
     if (id === auth.userId) {
@@ -146,7 +146,7 @@ export async function DELETE(
       requireTwoFactor: true,
     });
     if (auth.error || !auth.actor) {
-      return NextResponse.json({ error: auth.error }, { status: auth.status });
+      return NextResponse.json(adminAuthErrorBody(auth), { status: auth.status });
     }
     const { id } = await params;
     if (id === auth.userId) {

@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import CurrencyInput from '@/components/CurrencyInput';
 import DashboardHeaderActions from '@/components/DashboardHeaderActions';
+import ModalErrorAlert from '@/components/ModalErrorAlert';
 import { formatCurrency } from '@/lib/utils';
 
 type Product = {
@@ -52,6 +53,7 @@ export default function ProductsView() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
+  const [modalError, setModalError] = useState('');
   const [form, setForm] = useState(emptyForm);
   const [feedback, setFeedback] = useState<{
     type: 'success' | 'error';
@@ -84,11 +86,15 @@ export default function ProductsView() {
   }, [loadProducts]);
 
   const openCreate = () => {
+    setFeedback(null);
+    setModalError('');
     setForm(emptyForm);
     setModalOpen(true);
   };
 
   const openEdit = (product: Product) => {
+    setFeedback(null);
+    setModalError('');
     setForm({
       id: product.id,
       sku: product.sku || '',
@@ -108,9 +114,15 @@ export default function ProductsView() {
     setModalOpen(true);
   };
 
+  const closeModal = () => {
+    setModalOpen(false);
+    setModalError('');
+  };
+
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     setSaving(true);
+    setModalError('');
     try {
       const editing = Boolean(form.id);
       const res = await fetch(editing ? `/api/products/${form.id}` : '/api/products', {
@@ -131,17 +143,14 @@ export default function ProductsView() {
       });
       const data = await res.json().catch(() => null);
       if (!res.ok) throw new Error(data?.error || 'Gagal menyimpan produk');
-      setModalOpen(false);
+      closeModal();
       setFeedback({
         type: 'success',
         message: editing ? 'Produk berhasil diperbarui' : 'Produk berhasil ditambahkan',
       });
       await loadProducts();
     } catch (error) {
-      setFeedback({
-        type: 'error',
-        message: error instanceof Error ? error.message : 'Gagal menyimpan produk',
-      });
+      setModalError(error instanceof Error ? error.message : 'Gagal menyimpan produk');
     } finally {
       setSaving(false);
     }
@@ -308,7 +317,7 @@ export default function ProductsView() {
       </div>
 
       {modalOpen && (
-        <div className="modal-overlay" onClick={() => setModalOpen(false)}>
+        <div className="modal-overlay" onClick={closeModal}>
           <div
             className="modal-content"
             style={{ maxWidth: 620 }}
@@ -322,7 +331,7 @@ export default function ProductsView() {
               <button
                 type="button"
                 className="btn-ghost"
-                onClick={() => setModalOpen(false)}
+                onClick={closeModal}
                 aria-label="Tutup"
               >
                 <X size={18} />
@@ -330,6 +339,7 @@ export default function ProductsView() {
             </div>
             <form onSubmit={submit}>
               <div className="modal-body">
+                <ModalErrorAlert error={modalError} />
                 <div
                   style={{
                     display: 'grid',
@@ -496,7 +506,7 @@ export default function ProductsView() {
                 <button
                   type="button"
                   className="btn btn-secondary"
-                  onClick={() => setModalOpen(false)}
+                  onClick={closeModal}
                 >
                   Batal
                 </button>

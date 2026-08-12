@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { use, useCallback, useEffect, useMemo, useState } from 'react';
 import { Ban, Bell, CreditCard, Edit2, FileDown, Mail, Printer, Send, Trash2 } from 'lucide-react';
 import CurrencyInput from '@/components/CurrencyInput';
+import { useGuardedFetch } from '@/components/TwoFactorSensitiveProvider';
 import { formatCurrency } from '@/lib/utils';
 import type { SerializedInvoiceDetail } from '@/lib/invoice-pdf';
 
@@ -88,6 +89,7 @@ function todayKey() {
 
 export default function InvoiceDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
+  const guardedFetch = useGuardedFetch();
   const [invoice, setInvoice] = useState<Invoice | null>(null);
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [pockets, setPockets] = useState<Pocket[]>([]);
@@ -229,7 +231,7 @@ export default function InvoiceDetailPage({ params }: { params: Promise<{ id: st
         paymentId: payment.id,
         version: String(invoice.version),
       });
-      const response = await fetch(`/api/invoices/${invoice.id}/payments?${query}`, {
+      const response = await guardedFetch(`/api/invoices/${invoice.id}/payments?${query}`, {
         method: 'DELETE',
       });
       const data = await response.json().catch(() => null);

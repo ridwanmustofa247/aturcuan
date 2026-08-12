@@ -6,31 +6,31 @@ import {
 } from '@/lib/two-factor';
 import { prisma } from '@/lib/prisma';
 import { requireSession } from '@/lib/api-auth';
-import { enforceRateLimits, getClientIp, RATE_LIMITS } from '@/lib/rate-limit';
+import { enforceRateLimitsAsync, getClientIp, RATE_LIMITS } from '@/lib/rate-limit';
 
-async function getSessionUserId() {
+async function getSessionUser() {
   const authResult = await requireSession();
   if (!authResult.ok) return null;
-  return authResult.auth.userId;
+  return { userId: authResult.auth.userId, session: authResult.auth.session };
 }
 
 /** Send OTP for a sensitive action (delete, etc.) */
 export async function POST(req: NextRequest) {
   try {
-    const userId = await getSessionUserId();
-    if (!userId) {
+    const ctx = await getSessionUser();
+    if (!ctx) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
     const ip = getClientIp(req);
-    const limited = enforceRateLimits(
-      [`ip:${ip}`, `user:${userId}`],
+    const limited = await enforceRateLimitsAsync(
+      [`ip:${ip}`, `user:${ctx.userId}`],
       RATE_LIMITS.otpSend
     );
     if (limited) return limited;
 
     const user = await prisma.user.findUnique({
-      where: { id: userId },
+      where: { id: ctx.userId },
       select: { twoFactorEnabled: true },
     });
 
@@ -38,7 +38,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Autentikasi 2 langkah tidak aktif' }, { status: 400 });
     }
 
-    const result = await issueTwoFactorCode(userId, 'sensitive');
+    const result = await issueTwoFactorCode(ctx.userId, 'sensitive');
     return NextResponse.json(result);
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Gagal mengirim kode verifikasi';
@@ -50,20 +50,20 @@ export async function POST(req: NextRequest) {
 /** Verify OTP and grant sensitive access in DB */
 export async function PUT(req: NextRequest) {
   try {
-    const userId = await getSessionUserId();
-    if (!userId) {
+    const ctx = await getSessionUser();
+    if (!ctx) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
     const ip = getClientIp(req);
-    const limited = enforceRateLimits(
-      [`ip:${ip}`, `user:${userId}`],
+    const limited = await enforceRateLimitsAsync(
+      [`ip:${ip}`, `user:${ctx.userId}`],
       RATE_LIMITS.otpVerify
     );
     if (limited) return limited;
 
     const user = await prisma.user.findUnique({
-      where: { id: userId },
+      where: { id: ctx.userId },
       select: { twoFactorEnabled: true },
     });
 
@@ -77,8 +77,8 @@ export async function PUT(req: NextRequest) {
       return NextResponse.json({ error: 'Kode verifikasi wajib diisi' }, { status: 400 });
     }
 
-    await verifyTwoFactorCode(userId, code);
-    const sensitiveUntil = await grantSensitiveAccess(userId);
+    await verifyTwoFactorCode(ctx.userId, code);
+    const sensitiveUntil = await grantSensitiveAccess(ctx.userId, ctx.session);
 
     return NextResponse.json({
       success: true,

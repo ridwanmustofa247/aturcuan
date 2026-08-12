@@ -12,7 +12,7 @@ import {
   sendVerificationEmail,
 } from '@/lib/email-verification';
 import { getPasswordPolicyError } from '@/lib/password-policy';
-import { enforceRateLimits, getClientIp, RATE_LIMITS } from '@/lib/rate-limit';
+import { enforceRateLimitsAsync, getClientIp, RATE_LIMITS } from '@/lib/rate-limit';
 import { hashAtRest } from '@/lib/security-tokens';
 import bcrypt from 'bcryptjs';
 
@@ -27,7 +27,7 @@ class InvalidAdminInvitationError extends Error {
 export async function POST(req: Request) {
   try {
     const ip = getClientIp(req);
-    const limited = enforceRateLimits([`ip:${ip}`], RATE_LIMITS.register);
+    const limited = await enforceRateLimitsAsync([`ip:${ip}`], RATE_LIMITS.register);
     if (limited) return limited;
 
     const body = await req.json();
@@ -56,7 +56,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: passwordError }, { status: 400 });
     }
 
-    const emailLimited = enforceRateLimits([`email:${email}`], RATE_LIMITS.register);
+    const emailLimited = await enforceRateLimitsAsync([`email:${email}`], RATE_LIMITS.register);
     if (emailLimited) return emailLimited;
 
     const invitation = adminInviteToken

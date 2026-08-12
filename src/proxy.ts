@@ -29,7 +29,10 @@ const PROTECTED_PREFIXES = [
 ] as const;
 
 const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
-const MAX_REQUEST_BYTES = 3 * 1024 * 1024;
+// Keep the proxy ceiling aligned with Next's request buffering and the
+// support attachment endpoint. Sensitive JSON endpoints apply their own smaller
+// schema/content limits after authentication.
+const MAX_REQUEST_BYTES = 12 * 1024 * 1024;
 
 function isProtectedPath(pathname: string): boolean {
   return PROTECTED_PREFIXES.some(

@@ -25,6 +25,10 @@ class MemoryCacheStore implements CacheStore {
     this.values.delete(key);
   }
 
+  async expire(_key: string, _ttlSeconds: number) {
+    // Expiration is not needed for this deterministic in-memory test double.
+  }
+
   async mGet(keys: string[]) {
     return keys.map((key) => this.values.get(key) ?? null);
   }

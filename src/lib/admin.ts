@@ -11,6 +11,7 @@ import {
   TWO_FACTOR_SENSITIVE_REQUIRED,
   TWO_FACTOR_SENSITIVE_REQUIRED_MESSAGE,
 } from '@/lib/two-factor-constants';
+import { hasSensitiveAccessForSession } from '@/lib/two-factor';
 
 export function adminAuthErrorBody(auth: {
   error: string | null;
@@ -90,7 +91,6 @@ export async function requireAdminPermission(
       adminAccessEnabled: true,
       twoFactorEnabled: true,
       twoFactorVerifiedAt: true,
-      twoFactorSensitiveUntil: true,
       authVersion: true,
     },
   });
@@ -170,7 +170,7 @@ export async function requireAdminPermission(
   }
   if (
     options.requireTwoFactor &&
-    (!dbUser.twoFactorSensitiveUntil || dbUser.twoFactorSensitiveUntil <= new Date())
+    !(await hasSensitiveAccessForSession(dbUser.id, session))
   ) {
     return {
       error: TWO_FACTOR_SENSITIVE_REQUIRED_MESSAGE,
