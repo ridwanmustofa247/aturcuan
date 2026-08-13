@@ -3,6 +3,10 @@ import { Prisma, type MarketplacePlatform } from '@prisma/client';
 import { format } from 'date-fns';
 import { prisma } from '@/lib/prisma';
 import { calculateAdRatios } from './calculations';
+import {
+  groupMarketplaceFeeBreakdown,
+  reconcileMarketplaceFeeBreakdown,
+} from './fee-breakdown';
 
 const number = (value: Prisma.Decimal | number | null | undefined) => Number(value ?? 0);
 
@@ -45,6 +49,7 @@ export async function getMarketplaceOverview(input: {
         netRevenue: true,
         costOfGoods: true,
         profitBeforeAds: true,
+        fees: { select: { type: true, label: true, amount: true } },
       },
     }),
     prisma.marketplaceAdMetric.findMany({
@@ -141,6 +146,19 @@ export async function getMarketplaceOverview(input: {
   );
   const ratios = calculateAdRatios(adTotals);
   const profitAfterAds = totals.profitBeforeAds - adTotals.spend;
+  const marketplaceFeeBreakdown = groupMarketplaceFeeBreakdown(
+    orders.flatMap((order) =>
+      reconcileMarketplaceFeeBreakdown({
+        fees: order.fees.map((fee) => ({
+          type: fee.type,
+          label: fee.label,
+          amount: number(fee.amount),
+        })),
+        total: number(order.marketplaceFee),
+        fallbackLabel: 'Biaya marketplace lainnya',
+      })
+    )
+  );
 
   const trendMap = new Map<
     string,
@@ -182,6 +200,7 @@ export async function getMarketplaceOverview(input: {
       adSpend: adTotals.spend,
       attributedSales: adTotals.attributedSales,
       profitAfterAds,
+      marketplaceFeeBreakdown,
       marginPercent: totals.netRevenue > 0 ? (profitAfterAds / totals.netRevenue) * 100 : null,
       settledNetAmount: number(settlements._sum.netAmount),
       settlementCount: settlements._count,

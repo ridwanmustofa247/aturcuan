@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { signIn, useSession } from 'next-auth/react';
+import { signIn } from 'next-auth/react';
+import { useResilientSession } from '@/components/ResilientSessionProvider';
 import {
   clearPwaHandoffToken,
   clearPwaLogoutMarker,
@@ -19,7 +20,7 @@ const PUBLISH_INTERVAL_MS = 5 * 60 * 1000;
  * Needed mainly on iOS where standalone PWAs do not share cookies with Safari.
  */
 export default function PwaSessionBridge() {
-  const { status } = useSession();
+  const { status } = useResilientSession();
   const claimingRef = useRef(false);
   const lastPublishRef = useRef(0);
   const previousStatusRef = useRef<'loading' | 'authenticated' | 'unauthenticated'>('loading');

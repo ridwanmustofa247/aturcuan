@@ -1,0 +1,224 @@
+.triggerWrap {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  margin-inline-start: 4px;
+  vertical-align: middle;
+}
+
+.trigger {
+  display: inline-grid;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  place-items: center;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: help;
+  transition: color 140ms ease, background-color 140ms ease, transform 140ms ease;
+}
+
+.trigger:hover,
+.trigger:focus-visible,
+.trigger[aria-expanded='true'] {
+  background: color-mix(in srgb, var(--blue) 13%, transparent);
+  color: var(--blue-light);
+}
+
+.trigger:active {
+  transform: scale(0.94);
+}
+
+.trigger:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--blue) 68%, transparent);
+  outline-offset: 2px;
+}
+
+.panel {
+  position: fixed;
+  z-index: 1400;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--border) 82%, var(--text-muted));
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  box-shadow: 0 22px 60px rgb(2 8 23 / 26%), 0 4px 14px rgb(2 8 23 / 16%);
+  color: var(--text-primary);
+  backdrop-filter: blur(18px);
+  transform-origin: center top;
+  animation: breakdownIn 150ms ease-out both;
+}
+
+.opensTop {
+  transform-origin: center bottom;
+}
+
+.opensBottom {
+  transform-origin: center top;
+}
+
+.panel::after {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 2px;
+  content: '';
+  background: var(--amber);
+}
+
+.profit::after {
+  background: var(--emerald);
+}
+
+.loss::after {
+  background: var(--rose);
+}
+
+.header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 16px 10px;
+}
+
+.header > div {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+
+.header strong {
+  font-size: 0.91rem;
+  line-height: 1.3;
+}
+
+.kicker {
+  color: var(--text-muted);
+  font-size: 0.61rem;
+  font-weight: 750;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.badge {
+  flex: 0 0 auto;
+  padding: 3px 7px;
+  border: 1px solid color-mix(in srgb, var(--amber) 36%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--amber) 10%, transparent);
+  color: var(--amber);
+  font-size: 0.62rem;
+  font-weight: 750;
+}
+
+.panel > p {
+  margin: 0;
+  padding: 0 16px 12px;
+  color: var(--text-secondary);
+  font-size: 0.72rem;
+  line-height: 1.45;
+}
+
+.lines {
+  display: grid;
+  padding: 0 16px 10px;
+}
+
+.line,
+.total {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 14px;
+}
+
+.line {
+  padding: 7px 0;
+  color: var(--text-secondary);
+  font-size: 0.74rem;
+}
+
+.line.hasDivider {
+  margin-top: 4px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--border);
+}
+
+.line > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.lineValue {
+  color: var(--text-primary);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.lineValue.deduction {
+  color: color-mix(in srgb, var(--rose) 78%, var(--text-primary));
+}
+
+.lineValue.addition {
+  color: var(--emerald);
+}
+
+.total {
+  padding: 13px 16px 15px;
+  border-top: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface-hover) 52%, transparent);
+  font-size: 0.79rem;
+  font-weight: 750;
+}
+
+.total strong {
+  color: var(--amber);
+  font-size: 0.86rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.profit .total strong {
+  color: var(--emerald);
+}
+
+.loss .total strong {
+  color: var(--rose);
+}
+
+@keyframes breakdownIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (max-width: 720px) {
+  .trigger {
+    width: 28px;
+    height: 28px;
+  }
+
+  .panel {
+    border-radius: 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel {
+    animation: none;
+  }
+
+  .trigger {
+    transition: none;
+  }
+}

@@ -1,16 +1,17 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useSession } from 'next-auth/react';
+import { useResilientSession } from '@/components/ResilientSessionProvider';
 import { useRouter } from 'next/navigation';
 import { Building2, User } from 'lucide-react';
 import BrandLogo from '@/components/BrandLogo';
 import ThemeToggle from '@/components/ThemeToggle';
+import SessionRecoveryFallback from '@/components/SessionRecoveryFallback';
 
 type AccountType = 'INDIVIDUAL' | 'BUSINESS';
 
 export default function OnboardingPage() {
-  const { data: session, status, update } = useSession();
+  const { data: session, status, update, recoveryState, retrySession } = useResilientSession();
   const router = useRouter();
   const [ready, setReady] = useState(false);
   const [accountType, setAccountType] = useState<AccountType>('INDIVIDUAL');
@@ -32,7 +33,8 @@ export default function OnboardingPage() {
     let cancelled = false;
 
     const syncOnboardingState = async () => {
-      const companyId = (session?.user as any)?.companyId;
+      const companyId = (session?.user as { companyId?: string | null } | undefined)
+        ?.companyId;
       if (companyId) {
         router.replace('/dashboard');
         return;
@@ -106,6 +108,10 @@ export default function OnboardingPage() {
       setSaving(false);
     }
   };
+
+  if (recoveryState === 'unavailable') {
+    return <SessionRecoveryFallback onRetry={retrySession} />;
+  }
 
   if (status === 'loading' || (status === 'authenticated' && !ready)) {
     return (

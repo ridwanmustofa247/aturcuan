@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useSession } from 'next-auth/react';
+import { useResilientSession } from '@/components/ResilientSessionProvider';
 import { usePathname, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {
@@ -30,6 +30,7 @@ import {
 import TwoFactorSensitiveProvider from '@/components/TwoFactorSensitiveProvider';
 import type { AdminPermission } from '@/lib/admin-permissions';
 import SupportUnreadBadge from '@/components/SupportUnreadBadge';
+import SessionRecoveryFallback from '@/components/SessionRecoveryFallback';
 
 const ADMIN_SIDEBAR_COLLAPSE_KEY = 'aturcuan-admin-sidebar-collapsed';
 
@@ -172,7 +173,7 @@ function AdminSidebar({
 }
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
-  const { data: session, status } = useSession();
+  const { data: session, status, recoveryState, retrySession } = useResilientSession();
   const router = useRouter();
   const pathname = usePathname();
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
@@ -266,6 +267,10 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       router.replace('/admin');
     }
   }, [access, pathname, router]);
+
+  if (recoveryState === 'unavailable') {
+    return <SessionRecoveryFallback onRetry={retrySession} />;
+  }
 
   if (status === 'loading' || accessLoading) {
     return (

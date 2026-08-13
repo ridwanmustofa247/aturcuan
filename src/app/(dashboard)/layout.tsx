@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useRef } from 'react';
-import { useSession } from 'next-auth/react';
+import { useResilientSession } from '@/components/ResilientSessionProvider';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import {
@@ -34,6 +34,7 @@ import SubscriptionCapabilitiesProvider, {
   useSubscriptionCapabilities,
 } from '@/components/SubscriptionCapabilitiesProvider';
 import SupportUnreadBadge from '@/components/SupportUnreadBadge';
+import SessionRecoveryFallback from '@/components/SessionRecoveryFallback';
 
 const SIDEBAR_COLLAPSE_KEY = 'aturcuan-sidebar-collapsed';
 const LEGACY_SIDEBAR_COLLAPSE_KEY = 'laporanku-sidebar-collapsed';
@@ -76,7 +77,7 @@ function DashboardSidebar({
   isCollapsed: boolean;
   setIsCollapsed: (val: boolean) => void;
 }) {
-  const { data: session, status } = useSession();
+  const { data: session, status } = useResilientSession();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const sidebarRef = useRef<HTMLElement>(null);
@@ -317,7 +318,7 @@ function DashboardSidebar({
 }
 
 function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
-  const { data: session, status } = useSession();
+  const { data: session, status, recoveryState, retrySession } = useResilientSession();
   const router = useRouter();
   const pathname = usePathname();
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
@@ -341,7 +342,7 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (status === 'unauthenticated') {
-      router.push('/login');
+      router.replace('/login');
       return;
     }
     if (status === 'authenticated' && sessionUser) {
@@ -378,6 +379,10 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
       };
     }
   }, [status, sessionUser, router, pathname]);
+
+  if (recoveryState === 'unavailable') {
+    return <SessionRecoveryFallback onRetry={retrySession} />;
+  }
 
   if (status === 'loading') {
     return (

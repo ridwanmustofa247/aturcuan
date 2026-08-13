@@ -1,6 +1,6 @@
 'use client';
 
-import { SessionProvider } from 'next-auth/react';
+import ResilientSessionProvider from '@/components/ResilientSessionProvider';
 import PwaInstallProvider from '@/components/PwaInstallProvider';
 import PwaRegister from '@/components/PwaRegister';
 import PwaSessionBridge from '@/components/PwaSessionBridge';
@@ -11,7 +11,7 @@ import TikTokPixel from '@/components/TikTokPixel';
 
 export default function Providers({ children }: { children: React.ReactNode }) {
   return (
-    <SessionProvider>
+    <ResilientSessionProvider>
       <WebQueryProvider>
         <PwaInstallProvider>
           {children}
@@ -22,6 +22,6 @@ export default function Providers({ children }: { children: React.ReactNode }) {
           <CookieConsent />
         </PwaInstallProvider>
       </WebQueryProvider>
-    </SessionProvider>
+    </ResilientSessionProvider>
   );
 }

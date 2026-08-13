@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { signIn, useSession } from 'next-auth/react';
+import { signIn } from 'next-auth/react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { ShieldCheck, Mail } from 'lucide-react';
@@ -10,12 +10,14 @@ import GoogleSignInButton from '@/components/GoogleSignInButton';
 import { TWO_FACTOR_REQUIRED } from '@/lib/two-factor-constants';
 import { safeInternalRedirectPath } from '@/lib/safe-redirect';
 import { clearPwaLogoutMarker } from '@/lib/pwa-handoff-client';
+import { useResilientSession } from '@/components/ResilientSessionProvider';
+import SessionRecoveryFallback from '@/components/SessionRecoveryFallback';
 
 type Step = 'credentials' | 'otp';
 
 export default function LoginPage() {
   const router = useRouter();
-  const { status } = useSession();
+  const { status, recoveryState, retrySession } = useResilientSession();
   const [step, setStep] = useState<Step>('credentials');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -155,6 +157,10 @@ export default function LoginPage() {
       setIsLoading(false);
     }
   };
+
+  if (recoveryState === 'unavailable') {
+    return <SessionRecoveryFallback onRetry={retrySession} />;
+  }
 
   if (status === 'loading' || status === 'authenticated') {
     return (

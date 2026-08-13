@@ -1,13 +1,14 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { useSession } from 'next-auth/react';
+import { useResilientSession } from '@/components/ResilientSessionProvider';
 import { useRouter } from 'next/navigation';
 import { Mail, ShieldCheck } from 'lucide-react';
 import AuthShell from '@/components/AuthShell';
+import SessionRecoveryFallback from '@/components/SessionRecoveryFallback';
 
 export default function VerifyTwoFactorPage() {
-  const { data: session, status, update } = useSession();
+  const { data: session, status, update, recoveryState, retrySession } = useResilientSession();
   const router = useRouter();
   const [otp, setOtp] = useState('');
   const [error, setError] = useState('');
@@ -106,6 +107,10 @@ export default function VerifyTwoFactorPage() {
       setLoading(false);
     }
   };
+
+  if (recoveryState === 'unavailable') {
+    return <SessionRecoveryFallback onRetry={retrySession} />;
+  }
 
   if (status === 'loading') {
     return (

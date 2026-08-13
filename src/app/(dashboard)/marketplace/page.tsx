@@ -1,6 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from 'react';
 import {
   BarChart3,
   Calculator,
@@ -38,7 +46,14 @@ import CurrencyInput from '@/components/CurrencyInput';
 import DashboardHeaderActions from '@/components/DashboardHeaderActions';
 import UpgradePrompt from '@/components/UpgradePrompt';
 import { useSubscriptionCapabilities } from '@/components/SubscriptionCapabilitiesProvider';
+import FinancialBreakdown, {
+  type FinancialBreakdownLine,
+} from '@/components/marketplace/FinancialBreakdownPopover';
 import { formatCurrency, parseInputCurrency } from '@/lib/utils';
+import {
+  reconcileMarketplaceFeeBreakdown,
+  type MarketplaceFeeBreakdownItem,
+} from '@/lib/marketplace/analytics/fee-breakdown';
 import { reconcileNewOrderSummary } from '@/lib/marketplace/sync-summary';
 
 type Tab = 'overview' | 'orders' | 'fulfillment' | 'products' | 'ads' | 'integrations';
@@ -54,8 +69,11 @@ type Connection = {
 type Totals = {
   grossSales: number;
   sellerDiscount: number;
+  platformDiscount: number;
+  refunds: number;
   marketplaceFees: number;
   shippingCosts: number;
+  reimbursements: number;
   netRevenue: number;
   costOfGoods: number;
   profitBeforeAds: number;
@@ -66,6 +84,7 @@ type Totals = {
   marginPercent: number | null;
   roas: number | null;
   acosPercent: number | null;
+  marketplaceFeeBreakdown: MarketplaceFeeBreakdownItem[];
 };
 type Overview = {
   totals: Totals;
@@ -113,7 +132,9 @@ type Order = {
   marketplaceFee: number;
   sellerDiscount: number;
   platformDiscount: number;
+  refundAmount: number;
   sellerShippingCost: number;
+  reimbursement: number;
   feeIsEstimated?: boolean;
   estimatedMarketplaceFee?: number | null;
   estimatedProfitBeforeAds?: number | null;
@@ -155,8 +176,11 @@ type FulfillmentSummary = {
 const EMPTY_TOTALS: Totals = {
   grossSales: 0,
   sellerDiscount: 0,
+  platformDiscount: 0,
+  refunds: 0,
   marketplaceFees: 0,
   shippingCosts: 0,
+  reimbursements: 0,
   netRevenue: 0,
   costOfGoods: 0,
   profitBeforeAds: 0,
@@ -167,6 +191,7 @@ const EMPTY_TOTALS: Totals = {
   marginPercent: null,
   roas: null,
   acosPercent: null,
+  marketplaceFeeBreakdown: [],
 };
 
 const platformLabel = (platform: string) =>
@@ -1065,6 +1090,33 @@ export default function MarketplacePage() {
   const marketplaceCosts = totals.marketplaceFees + totals.shippingCosts;
   const marketplaceCostRate = totalSales > 0 ? (marketplaceCosts / totalSales) * 100 : null;
   const hppRate = totals.netRevenue > 0 ? (totals.costOfGoods / totals.netRevenue) * 100 : null;
+  const marketplaceCostBreakdownLines: FinancialBreakdownLine[] = [
+    ...(totals.marketplaceFeeBreakdown ?? []).map((fee) => ({
+      label: fee.label,
+      value: fee.amount,
+      operation: 'subtract' as const,
+    })),
+    ...(totals.shippingCosts > 0
+      ? [{
+          label: 'Ongkir ditanggung penjual',
+          value: totals.shippingCosts,
+          operation: 'subtract' as const,
+        }]
+      : []),
+  ];
+  if (marketplaceCostBreakdownLines.length === 0) {
+    marketplaceCostBreakdownLines.push({
+      label: 'Belum ada potongan tercatat',
+      value: 0,
+      operation: 'result',
+    });
+  }
+  const netProfitBreakdownLines: FinancialBreakdownLine[] = [
+    { label: 'Pendapatan sebelum HPP', value: totals.netRevenue, operation: 'result' },
+    { label: 'HPP', value: totals.costOfGoods, operation: 'subtract' },
+    { label: 'Laba sebelum iklan', value: totals.profitBeforeAds, operation: 'result', divider: true },
+    { label: 'Biaya iklan', value: totals.adSpend, operation: 'subtract' },
+  ];
   const fulfillmentRangeLabel = formatOrderDateRange(syncRange);
   const fulfillmentStatusLabel =
     fulfillmentStatus === 'ready_to_ship'
@@ -1229,6 +1281,19 @@ export default function MarketplacePage() {
                 value={`−${formatCurrency(marketplaceCosts)}`}
                 meta={marketplaceCostRate == null ? 'Belum ada biaya' : `${formatPercentage(marketplaceCostRate)} dari penjualan`}
                 tone="cost"
+                detail={
+                  <FinancialBreakdown
+                    title="Potongan marketplace"
+                    description="Rincian biaya platform dan ongkir yang mengurangi pendapatan."
+                    lines={marketplaceCostBreakdownLines}
+                    totalLabel="Total biaya marketplace"
+                    totalValue={marketplaceCosts}
+                    totalOperation="subtract"
+                    tone="cost"
+                    estimated={(totals.marketplaceFeeBreakdown ?? []).some((fee) => /estimasi/i.test(fee.label))}
+                    ariaLabel="Lihat rincian biaya marketplace"
+                  />
+                }
               />
               <ProfitFlowStep
                 label="= Pendapatan diterima"
@@ -1253,6 +1318,18 @@ export default function MarketplacePage() {
                 value={formatCurrency(totals.profitAfterAds)}
                 meta={`Margin ${totals.marginPercent?.toFixed(1) ?? '—'}%`}
                 tone={totals.profitAfterAds >= 0 ? 'profit' : 'loss'}
+                detail={
+                  <FinancialBreakdown
+                    title="Dari pendapatan ke laba"
+                    description="Pendapatan sebelum HPP sudah memperhitungkan potongan marketplace."
+                    lines={netProfitBreakdownLines}
+                    totalLabel="Laba bersih"
+                    totalValue={totals.profitAfterAds}
+                    totalOperation="result"
+                    tone={totals.profitAfterAds >= 0 ? 'profit' : 'loss'}
+                    ariaLabel="Lihat rincian perhitungan laba bersih"
+                  />
+                }
               />
             </div>
           </section>
@@ -1386,6 +1463,55 @@ export default function MarketplacePage() {
                   const displayedProfit = usesEstimatedFee
                     ? (order.estimatedProfitBeforeAds ?? order.profitBeforeAds)
                     : order.profitBeforeAds;
+                  const displayedMarketplaceFee =
+                    financeTotalBiaya > 0
+                      ? order.marketplaceFee
+                      : (order.estimatedMarketplaceFee ?? 0);
+                  const orderCostBreakdownLines: FinancialBreakdownLine[] = [
+                    ...reconcileMarketplaceFeeBreakdown({
+                      fees: order.fees ?? [],
+                      total: displayedMarketplaceFee,
+                      fallbackLabel: usesEstimatedFee
+                        ? 'Estimasi potongan marketplace'
+                        : 'Biaya marketplace lainnya',
+                    }).map((fee) => ({
+                      label: fee.label,
+                      value: fee.amount,
+                      operation: 'subtract' as const,
+                    })),
+                    ...(order.sellerShippingCost > 0
+                      ? [{
+                          label: 'Ongkir ditanggung penjual',
+                          value: order.sellerShippingCost,
+                          operation: 'subtract' as const,
+                        }]
+                      : []),
+                  ];
+                  const revenueBeforeHpp = displayedProfit + order.costOfGoods;
+                  const orderProfitBreakdown = (
+                    <FinancialBreakdown
+                      title="Dari pendapatan ke laba"
+                      description="Nilai sebelum HPP dan hasil laba pesanan ini."
+                      lines={[
+                        {
+                          label: 'Pendapatan sebelum HPP',
+                          value: revenueBeforeHpp,
+                          operation: 'result',
+                        },
+                        {
+                          label: 'HPP',
+                          value: order.costOfGoods,
+                          operation: 'subtract',
+                        },
+                      ]}
+                      totalLabel="Laba"
+                      totalValue={displayedProfit}
+                      totalOperation="result"
+                      tone={displayedProfit >= 0 ? 'profit' : 'loss'}
+                      estimated={usesEstimatedFee}
+                      ariaLabel={`Lihat rincian laba pesanan ${order.orderNumber || order.id}`}
+                    />
+                  );
                   return (
                   <tr key={order.id} className={isCancelledOrder ? 'is-cancelled' : undefined}>
                     <td className="marketplace-order-details" data-label="Pesanan">
@@ -1423,7 +1549,20 @@ export default function MarketplacePage() {
                     <td className="currency marketplace-order-money" data-label="Total biaya">
                       {totalBiaya != null && totalBiaya > 0 ? (
                         <span className="marketplace-money-stack">
-                          <span>{formatCurrency(totalBiaya)}</span>
+                          <span className="marketplace-money-primary">
+                            <span>{formatCurrency(totalBiaya)}</span>
+                            <FinancialBreakdown
+                              title="Rincian total biaya"
+                              description="Potongan marketplace dan ongkir untuk pesanan ini."
+                              lines={orderCostBreakdownLines}
+                              totalLabel="Total biaya"
+                              totalValue={totalBiaya}
+                              totalOperation="subtract"
+                              tone="cost"
+                              estimated={usesEstimatedFee}
+                              ariaLabel={`Lihat rincian biaya pesanan ${order.orderNumber || order.id}`}
+                            />
+                          </span>
                           {(usesEstimatedFee || totalBiayaPercentage != null) ? (
                             <span className="marketplace-money-meta">
                               {usesEstimatedFee ? <span className="marketplace-estimate-note">Estimasi</span> : null}
@@ -1461,11 +1600,17 @@ export default function MarketplacePage() {
                         <span className="marketplace-empty-value">—</span>
                       ) : usesEstimatedFee ? (
                         <span className="marketplace-money-stack">
-                          <span>{formatCurrency(displayedProfit)}</span>
+                          <span className="marketplace-money-primary">
+                            <span>{formatCurrency(displayedProfit)}</span>
+                            {orderProfitBreakdown}
+                          </span>
                           <span className="marketplace-estimate-note">Estimasi</span>
                         </span>
                       ) : (
-                        formatCurrency(displayedProfit)
+                        <span className="marketplace-money-primary">
+                          <span>{formatCurrency(displayedProfit)}</span>
+                          {orderProfitBreakdown}
+                        </span>
                       )}
                     </td>
                   </tr>
@@ -2111,15 +2256,20 @@ function ProfitFlowStep({
   value,
   meta,
   tone,
+  detail,
 }: {
   label: string;
   value: string;
   meta: string;
   tone: 'sales' | 'cost' | 'subtotal' | 'ads' | 'profit' | 'loss';
+  detail?: ReactNode;
 }) {
   return (
     <div className={`marketplace-profit-flow-step is-${tone}`}>
-      <span className="marketplace-profit-flow-label">{label}</span>
+      <span className="marketplace-profit-flow-label">
+        <span>{label}</span>
+        {detail}
+      </span>
       <strong className="marketplace-profit-flow-value currency">{value}</strong>
       <span className="marketplace-profit-flow-meta">{meta}</span>
     </div>
