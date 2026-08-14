@@ -6,46 +6,70 @@ set -euo pipefail
 APP_DIR="${APP_DIR:-/var/www/aturcuan}"
 BRANCH="${DEPLOY_BRANCH:-main}"
 APP_NAME="${PM2_APP_NAME:-aturcuan}"
-# Daftar proses PM2 lain yang memakai dependency dari folder app yang sama.
-# Pisahkan dengan spasi jika ada lebih dari satu.
-RELATED_APP_NAMES="${PM2_RELATED_APPS:-aturcuan-webhook}"
+EXPECTED_USER="${DEPLOY_USER:-ridwan}"
+APP_HOST="${APP_HOST:-127.0.0.1}"
 PORT="${APP_PORT:-3001}"
 LOG_FILE="${DEPLOY_LOG:-/var/log/aturcuan-deploy.log}"
 NEXT_BIN="./node_modules/next/dist/bin/next"
 
 export GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -o BatchMode=yes -o ConnectTimeout=20}"
 
-STOPPED_RELATED_APPS=()
+if [ "$(id -u)" -eq 0 ]; then
+  echo "ERROR: deploy tidak boleh dijalankan sebagai root. Gunakan user $EXPECTED_USER."
+  exit 1
+fi
+if [ "$(id -un)" != "$EXPECTED_USER" ]; then
+  echo "ERROR: deploy wajib dijalankan sebagai user $EXPECTED_USER (saat ini: $(id -un))."
+  exit 1
+fi
 
-stop_related_pm2_apps() {
-  local related_app related_pid
-  for related_app in $RELATED_APP_NAMES; do
-    [ "$related_app" = "$APP_NAME" ] && continue
-    related_pid="$(pm2 pid "$related_app" 2>/dev/null || true)"
-    if [[ "$related_pid" =~ ^[1-9][0-9]*$ ]]; then
-      echo "-> pm2 stop proses terkait: $related_app"
-      pm2 stop "$related_app"
-      STOPPED_RELATED_APPS+=("$related_app")
-    fi
-  done
-}
+DEPLOY_HOME="$(getent passwd "$EXPECTED_USER" | cut -d: -f6)"
+if [ -z "$DEPLOY_HOME" ] || [ ! -d "$DEPLOY_HOME" ]; then
+  echo "ERROR: home user $EXPECTED_USER tidak ditemukan."
+  exit 1
+fi
+export HOME="$DEPLOY_HOME"
+if [ -n "${PM2_HOME:-}" ] && [ "$PM2_HOME" != "$DEPLOY_HOME/.pm2" ]; then
+  echo "ERROR: PM2_HOME harus $DEPLOY_HOME/.pm2, bukan $PM2_HOME"
+  exit 1
+fi
+export PM2_HOME="$DEPLOY_HOME/.pm2"
+umask 077
 
-restart_related_pm2_apps() {
-  local related_app
-  for related_app in "${STOPPED_RELATED_APPS[@]}"; do
-    echo "-> pm2 restart proses terkait: $related_app"
-    pm2 restart "$related_app" --update-env
-  done
-  STOPPED_RELATED_APPS=()
-}
+if [ "$APP_HOST" != "127.0.0.1" ]; then
+  echo "ERROR: APP_HOST production wajib 127.0.0.1 agar port Next.js tidak terbuka ke internet."
+  exit 1
+fi
+if ! [[ "$PORT" =~ ^[0-9]+$ ]] || [ "$PORT" -lt 1024 ] || [ "$PORT" -gt 65535 ]; then
+  echo "ERROR: APP_PORT tidak valid: $PORT"
+  exit 1
+fi
+
+STATE_DIR="$DEPLOY_HOME/.local/state/aturcuan"
+mkdir -p "$STATE_DIR"
+exec 9>"$STATE_DIR/deploy.lock"
+if ! flock -n 9; then
+  echo "ERROR: deployment lain masih berjalan."
+  exit 1
+fi
+
 
 mkdir -p "$(dirname "$LOG_FILE")"
+if ! touch "$LOG_FILE"; then
+  echo "ERROR: $EXPECTED_USER tidak dapat menulis $LOG_FILE"
+  exit 1
+fi
 exec > >(tee -a "$LOG_FILE") 2>&1
 
 echo "========== deploy start $(date -Iseconds) =========="
 cd "$APP_DIR"
 
-echo "-> remote: $(git remote get-url origin)"
+if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+  echo "ERROR: ada perubahan tracked yang belum disimpan di server. Deploy dibatalkan."
+  git status --short --untracked-files=no
+  exit 1
+fi
+
 echo "-> git fetch ($BRANCH)"
 timeout 120 git fetch origin
 git checkout "$BRANCH" 2>/dev/null || git checkout -B "$BRANCH" "origin/$BRANCH"
@@ -158,7 +182,22 @@ if [[ "${DATABASE_URL}" == *"localhost"* || "${DATABASE_URL}" == *"127.0.0.1"* ]
   exit 1
 fi
 
-echo "-> DATABASE_URL OK (host: $(echo "$DATABASE_URL" | sed -E 's#.*@([^/?]+).*#\1#'))"
+readarray -t DB_TLS_VALUES < <(
+  node -e 'const u=new URL(process.env.DATABASE_URL); console.log(u.searchParams.get("sslmode")||""); console.log(u.searchParams.get("sslrootcert")||""); console.log(u.hostname)'
+)
+DB_SSL_MODE="${DB_TLS_VALUES[0]:-}"
+DB_SSL_ROOT_CERT="${DB_TLS_VALUES[1]:-}"
+DB_HOST="${DB_TLS_VALUES[2]:-unknown}"
+if [ "$DB_SSL_MODE" != "verify-full" ]; then
+  echo "ERROR: DATABASE_URL production wajib memakai sslmode=verify-full."
+  exit 1
+fi
+if [ -z "$DB_SSL_ROOT_CERT" ] || [ ! -r "$DB_SSL_ROOT_CERT" ]; then
+  echo "ERROR: sslrootcert tidak ada atau tidak dapat dibaca: ${DB_SSL_ROOT_CERT:-belum-diisi}"
+  exit 1
+fi
+
+echo "-> DATABASE_URL OK (host: $DB_HOST, TLS: verify-full)"
 
 echo "-> memastikan folder upload persisten"
 mkdir -p storage/uploads/logos storage/uploads/avatars storage/uploads/signatures
@@ -170,34 +209,8 @@ node scripts/migrate-private-uploads.mjs
 
 echo "-> install dependensi web dari lockfile"
 if ! npm ci --include=dev --workspaces=false; then
-  echo "WARNING: install pertama gagal; menghentikan aplikasi dan membersihkan dependensi lama"
-  pm2 stop "$APP_NAME" 2>/dev/null || true
-  stop_related_pm2_apps
-
-  APP_DIR_RESOLVED="$(pwd -P)"
-  NODE_MODULES_DIR="$APP_DIR_RESOLVED/node_modules"
-  if [ "$APP_DIR_RESOLVED" = "/" ] ||
-     [ "$(basename "$NODE_MODULES_DIR")" != "node_modules" ] ||
-     [ "$(dirname "$NODE_MODULES_DIR")" != "$APP_DIR_RESOLVED" ]; then
-    echo "ERROR: target pembersihan node_modules tidak aman: $NODE_MODULES_DIR"
-    exit 1
-  fi
-
-  for cleanup_attempt in 1 2 3; do
-    rm -rf -- "$NODE_MODULES_DIR" 2>/dev/null || true
-    [ ! -e "$NODE_MODULES_DIR" ] && break
-    echo "WARNING: node_modules masih dipakai; mencoba lagi ($cleanup_attempt/3)"
-    sleep 2
-  done
-  if [ -e "$NODE_MODULES_DIR" ]; then
-    echo "ERROR: node_modules tidak dapat dibersihkan."
-    echo "       Pastikan tidak ada proses Node/PM2 lain yang memakai $APP_DIR_RESOLVED"
-    pm2 list || true
-    exit 1
-  fi
-
-  echo "-> mengulang install dependensi dari kondisi bersih"
-  npm ci --include=dev --workspaces=false
+  echo "ERROR: npm ci gagal. Aplikasi aktif tidak dihentikan dan node_modules tidak dihapus paksa."
+  exit 1
 fi
 
 if [ "${CACHE_ENABLED_VALUE}" = "true" ]; then
@@ -207,11 +220,12 @@ else
   echo "-> cache dinonaktifkan"
 fi
 
-echo "-> prisma db push"
-npm run db:push
-
-echo "-> membersihkan build lama"
-rm -rf .next
+if ! find prisma/migrations -mindepth 2 -maxdepth 2 -name migration.sql -type f -print -quit 2>/dev/null | grep -q .; then
+  echo "ERROR: migration Prisma belum tersedia. Deploy production dibatalkan."
+  exit 1
+fi
+echo "-> prisma migrate deploy"
+npm run db:migrate:deploy
 
 echo "-> npm run build (tunggu sampai selesai)..."
 npm run build
@@ -222,19 +236,25 @@ if [ ! -f .next/BUILD_ID ]; then
 fi
 echo "-> build OK (BUILD_ID=$(cat .next/BUILD_ID))"
 
-echo "-> membuang tooling development dari runtime"
-npm prune --omit=dev --workspaces=false
+echo "-> pm2 restart $APP_NAME pada $APP_HOST:$PORT"
+if pm2 describe "$APP_NAME" >/dev/null 2>&1; then
+  pm2 restart "$APP_NAME" --update-env
+else
+  pm2 start "$NEXT_BIN" --name "$APP_NAME" -- start -H "$APP_HOST" -p "$PORT"
+fi
 
-echo "-> pm2 restart $APP_NAME pada port $PORT"
-pm2 delete "$APP_NAME" 2>/dev/null || true
-pm2 start "$NEXT_BIN" --name "$APP_NAME" -- start -p "$PORT"
-restart_related_pm2_apps
-pm2 save
-
-sleep 2
-if ! curl -sf -o /dev/null -I "http://127.0.0.1:${PORT}"; then
+APP_READY=false
+for _ in {1..20}; do
+  if curl -sf -o /dev/null -I "http://${APP_HOST}:${PORT}/"; then
+    APP_READY=true
+    break
+  fi
+  sleep 1
+done
+if [ "$APP_READY" != "true" ]; then
   echo "WARNING: app belum merespons di :$PORT — cek: pm2 logs $APP_NAME"
   exit 1
 fi
+pm2 save
 
 echo "========== deploy ok $(date -Iseconds) =========="
