@@ -63,61 +63,103 @@ export async function adjustStock(
     createdById?: string | null;
   }
 ) {
-  const product = await db.product.findFirst({
+  let product = await db.product.findFirst({
     where: { id: input.productId, companyId: input.companyId },
   });
   if (!product) throw new Error('Produk tidak ditemukan');
 
-  const current = quantity(product.stockQty);
   const rawQty = decimal(input.quantity, 'quantity');
-
-  let next: Prisma.Decimal;
-  let movementQty: Prisma.Decimal;
-  let movementType: StockMovementType = input.type;
 
   if (input.type === 'ADJUST') {
     if (rawQty.isNegative()) throw new Error('Stok tidak boleh negatif');
-    next = quantity(rawQty);
-    const diff = next.minus(current);
-    if (diff.isZero()) {
-      return { product, movement: null };
+    const target = quantity(rawQty);
+
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const current = quantity(product.stockQty);
+      const diff = target.minus(current);
+      if (diff.isZero()) {
+        return { product, movement: null };
+      }
+
+      const [updated] = await db.product.updateManyAndReturn({
+        where: {
+          id: product.id,
+          companyId: input.companyId,
+          stockQty: current,
+        },
+        data: {
+          trackStock: true,
+          stockQty: target,
+        },
+      });
+
+      if (updated) {
+        const movement = await writeMovement(db, {
+          companyId: input.companyId,
+          productId: updated.id,
+          type: 'ADJUST',
+          quantity: diff.abs(),
+          balanceAfter: target,
+          note: input.note,
+          createdById: input.createdById,
+        });
+        return { product: updated, movement };
+      }
+
+      const refreshed = await db.product.findFirst({
+        where: { id: input.productId, companyId: input.companyId },
+      });
+      if (!refreshed) throw new Error('Produk tidak ditemukan');
+      product = refreshed;
     }
-    movementQty = diff.abs();
-    // Store as ADJUST with absolute target reflected in balanceAfter;
-    // quantity field holds |delta| for audit readability.
-    movementType = 'ADJUST';
-  } else if (input.type === 'IN') {
-    movementQty = stockQty(rawQty);
-    next = quantity(current.plus(movementQty));
-  } else {
-    movementQty = stockQty(rawQty);
-    next = quantity(current.minus(movementQty));
-    if (next.isNegative()) {
-      throw new Error(
-        `Stok ${product.name} tidak cukup (tersedia ${current.toString()}, diminta ${movementQty.toString()})`
-      );
-    }
+
+    throw new Error('Stok berubah bersamaan; coba lagi');
   }
 
-  if (!product.trackStock) {
-    await db.product.update({
-      where: { id: product.id },
-      data: { trackStock: true },
+  const movementQty = stockQty(rawQty);
+  const [updated] =
+    input.type === 'IN'
+      ? await db.product.updateManyAndReturn({
+          where: { id: product.id, companyId: input.companyId },
+          data: {
+            trackStock: true,
+            stockQty: { increment: movementQty },
+          },
+        })
+      : await db.product.updateManyAndReturn({
+          where: {
+            id: product.id,
+            companyId: input.companyId,
+            stockQty: { gte: movementQty },
+          },
+          data: {
+            trackStock: true,
+            stockQty: { decrement: movementQty },
+          },
+        });
+
+  if (!updated) {
+    const latest = await db.product.findFirst({
+      where: { id: input.productId, companyId: input.companyId },
     });
+    if (!latest) throw new Error('Produk tidak ditemukan');
+    const available = quantity(latest.stockQty);
+    throw new Error(
+      'Stok ' +
+        latest.name +
+        ' tidak cukup (tersedia ' +
+        available.toString() +
+        ', diminta ' +
+        movementQty.toString() +
+        ')'
+    );
   }
 
-  const updated = await db.product.update({
-    where: { id: product.id },
-    data: {
-      trackStock: true,
-      stockQty: next,
-    },
-  });
-
+  const next = quantity(updated.stockQty);
   const movement = await writeMovement(db, {
     companyId: input.companyId,
-    productId: product.id,
-    type: movementType,
+    productId: updated.id,
+    type: input.type,
     quantity: movementQty,
     balanceAfter: next,
     note: input.note,
@@ -173,26 +215,40 @@ export async function applyInvoiceStockOut(
     });
     if (!product || !product.trackStock) continue;
 
-    const current = quantity(product.stockQty);
-    const next = quantity(current.minus(qty));
-    if (next.isNegative()) {
+    const [updated] = await db.product.updateManyAndReturn({
+      where: {
+        id: productId,
+        companyId: input.companyId,
+        trackStock: true,
+        stockQty: { gte: qty },
+      },
+      data: { stockQty: { decrement: qty } },
+    });
+
+    if (!updated) {
+      const latest = await db.product.findFirst({
+        where: { id: productId, companyId: input.companyId },
+      });
+      const available = latest ? quantity(latest.stockQty) : ZERO;
       throw new Error(
-        `Stok "${product.name || name}" tidak cukup untuk menerbitkan invoice (tersedia ${current.toString()}, dibutuhkan ${qty.toString()})`
+        'Stok "' +
+          (latest?.name || product.name || name) +
+          '" tidak cukup untuk menerbitkan invoice (tersedia ' +
+          available.toString() +
+          ', dibutuhkan ' +
+          qty.toString() +
+          ')'
       );
     }
 
-    await db.product.update({
-      where: { id: productId },
-      data: { stockQty: next },
-    });
-
+    const next = quantity(updated.stockQty);
     await writeMovement(db, {
       companyId: input.companyId,
       productId,
       type: 'SALE',
       quantity: qty,
       balanceAfter: next,
-      note: `Penjualan invoice`,
+      note: 'Penjualan invoice',
       referenceType: INVOICE_REF,
       referenceId: input.invoiceId,
       createdById: input.createdById,
@@ -228,27 +284,21 @@ export async function reverseInvoiceStock(
     });
     if (existingReversal) continue;
 
-    const product = await db.product.findFirst({
-      where: { id: sale.productId, companyId: input.companyId },
-    });
-    if (!product) continue;
-
-    const current = quantity(product.stockQty);
     const restoreQty = quantity(sale.quantity);
-    const next = quantity(current.plus(restoreQty));
-
-    await db.product.update({
-      where: { id: product.id },
-      data: { stockQty: next },
+    const [updated] = await db.product.updateManyAndReturn({
+      where: { id: sale.productId, companyId: input.companyId },
+      data: { stockQty: { increment: restoreQty } },
     });
+    if (!updated) continue;
 
+    const next = quantity(updated.stockQty);
     await writeMovement(db, {
       companyId: input.companyId,
-      productId: product.id,
+      productId: updated.id,
       type: 'SALE_REVERSAL',
       quantity: restoreQty,
       balanceAfter: next,
-      note: `Pembatalan invoice`,
+      note: 'Pembatalan invoice',
       referenceType: INVOICE_REF,
       referenceId: input.invoiceId,
       createdById: input.createdById,

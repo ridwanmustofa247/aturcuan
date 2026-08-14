@@ -1,6 +1,5 @@
 import { format } from 'date-fns';
 import { computeAccountBalances } from '@/lib/accounts';
-import { removeLedgerForTransaction } from '@/lib/allocation-pockets';
 import { getCompanyDebtSummaries } from '@/lib/debts';
 import {
   calculatePayrollAmounts,
@@ -14,16 +13,16 @@ import {
   type PayRateType,
 } from '@/lib/payroll';
 import {
-  createPayrollExpenseTransaction,
-  ensurePayrollExpenseCategory,
+  PayrollActionError,
+  deletePayrollRunAtomically,
+  payPayrollRunAtomically,
   payrollRunInclude,
-  resolvePayrollPocket,
   serializePayrollRun,
 } from '@/lib/payroll-server';
 import { prisma } from '@/lib/prisma';
 import { requireAccountWritable } from '@/lib/subscription/resource-lock';
 import { getConfiguredPlanLimits } from '@/lib/subscription/plan-entitlements';
-import { countMonthlyTransactions, getEffectivePlanForCompany } from '@/lib/subscription/service';
+import { getEffectivePlanForCompany } from '@/lib/subscription/service';
 import { getDebtTransactionIds, whereOperatingTransactionStrict } from '@/lib/transactions/filters';
 import type { WhatsAppActor } from '../auth';
 import type { AiParseResult } from '../ai-parse';
@@ -412,58 +411,54 @@ export async function executePayrollAction(
     return { ok: true, reply: `Payroll ${run.period} dibuat untuk ${employees.length} karyawan ✅`, resourceId: run.id };
   }
   if (action.kind === 'pay_payroll_run') {
-    const run = await prisma.payrollRun.findFirst({
-      where: { id: action.payrollRunId, companyId: actor.companyId },
-      include: { items: { include: { employee: true } } },
-    });
-    if (!run || run.status !== 'DRAFT') return { ok: false, reply: 'Payroll bukan draft atau tidak ditemukan.' };
-    const payable = run.items.filter((item) => item.netAmount > 0);
-    if (!payable.length) return { ok: false, reply: 'Tidak ada gaji netto yang dapat dibayar.' };
-    const [account, accountLock, plan, txCount] = await Promise.all([
-      prisma.account.findFirst({ where: { id: action.accountId, companyId: actor.companyId } }),
+    const [accountLock, plan] = await Promise.all([
       requireAccountWritable(actor.companyId, action.accountId),
       getEffectivePlanForCompany(actor.companyId),
-      countMonthlyTransactions(actor.companyId),
     ]);
-    if (!account) return { ok: false, reply: 'Rekening tidak valid.' };
     if (accountLock) return { ok: false, reply: accountLock.message };
     const limit = (await getConfiguredPlanLimits(plan)).transactionsPerMonth;
-    if (limit !== null && txCount + payable.length > limit) {
-      return { ok: false, reply: `Butuh ${payable.length} transaksi gaji, sisa kuota ${Math.max(0, limit - txCount)}.` };
-    }
-    const pocket = await resolvePayrollPocket(prisma, { companyId: actor.companyId, accountId: account.id });
-    if (!pocket.ok) return { ok: false, reply: pocket.error };
-    const categoryId = await ensurePayrollExpenseCategory(actor.companyId);
-    await prisma.$transaction(async (db) => {
-      for (const item of payable) {
-        const tx = await createPayrollExpenseTransaction(db, {
-          companyId: actor.companyId, userId: actor.userId, employeeName: item.employee.name,
-          period: run.period, amount: item.netAmount, payDate: new Date(action.payDate),
-          accountId: account.id, allocationCategoryId: pocket.allocationCategoryId, categoryId,
-        });
-        await db.payrollItem.update({ where: { id: item.id }, data: { transactionId: tx.id } });
+
+    try {
+      const result = await payPayrollRunAtomically({
+        id: action.payrollRunId,
+        companyId: actor.companyId,
+        userId: actor.userId,
+        accountId: action.accountId,
+        payDate: new Date(action.payDate),
+        transactionLimit: limit,
+      });
+      return {
+        ok: true,
+        reply: `Payroll ${result.run.period} dibayar dari ${result.accountName} ✅`,
+        resourceId: result.run.id,
+      };
+    } catch (error) {
+      if (error instanceof PayrollActionError) {
+        return { ok: false, reply: error.message };
       }
-      await db.payrollRun.update({ where: { id: run.id }, data: { status: 'PAID', payDate: new Date(action.payDate), accountId: account.id, allocationCategoryId: pocket.allocationCategoryId } });
-    });
-    return { ok: true, reply: `Payroll ${run.period} dibayar dari ${account.name} ✅`, resourceId: run.id };
+      throw error;
+    }
   }
   if (action.kind === 'delete_payroll_run') {
-    const run = await prisma.payrollRun.findFirst({ where: { id: action.payrollRunId, companyId: actor.companyId }, include: { items: true } });
-    if (!run || run.status === 'CANCELED') return { ok: false, reply: 'Payroll tidak ditemukan atau sudah dibatalkan.' };
-    if (run.status === 'PAID') {
-      await prisma.$transaction(async (db) => {
-        for (const item of run.items) {
-          if (!item.transactionId) continue;
-          await removeLedgerForTransaction(db, item.transactionId);
-          await db.payrollItem.update({ where: { id: item.id }, data: { transactionId: null } });
-          await db.transaction.deleteMany({ where: { id: item.transactionId, companyId: actor.companyId } });
-        }
-        await db.payrollRun.update({ where: { id: run.id }, data: { status: 'CANCELED', accountId: null, allocationCategoryId: null } });
+    try {
+      const result = await deletePayrollRunAtomically({
+        id: action.payrollRunId,
+        companyId: actor.companyId,
       });
-      return { ok: true, reply: `Payroll ${run.period} dibatalkan dan transaksi gaji dibalik ✅`, resourceId: run.id };
+      return {
+        ok: true,
+        reply:
+          result.kind === 'canceled'
+            ? `Payroll ${result.period} dibatalkan dan transaksi gaji dibalik ✅`
+            : `Draft payroll ${result.period} dihapus ✅`,
+        resourceId: action.payrollRunId,
+      };
+    } catch (error) {
+      if (error instanceof PayrollActionError) {
+        return { ok: false, reply: error.message };
+      }
+      throw error;
     }
-    await prisma.payrollRun.delete({ where: { id: run.id } });
-    return { ok: true, reply: `Draft payroll ${run.period} dihapus ✅`, resourceId: run.id };
   }
   return { ok: false, reply: 'Aksi payroll tidak dikenali.' };
 }

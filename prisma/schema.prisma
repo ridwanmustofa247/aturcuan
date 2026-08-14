@@ -1522,7 +1522,7 @@ model PayrollRun {
   companyId            String
   period               String
   payDate              DateTime
-  /// DRAFT | PAID | CANCELED
+  /// DRAFT | PAID | CANCELED; EDITING | PROCESSING | CANCELING are transaction-local guards
   status               String              @default("DRAFT")
   accountId            String?
   allocationCategoryId String?
