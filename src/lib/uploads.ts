@@ -99,9 +99,13 @@ export async function resolveExistingUploadFile(urlPath: string): Promise<string
   if (!relative) return null;
   const subdir = relative.split(path.sep)[0];
 
-  const candidates = [path.join(getUploadRoot(), relative)];
+  const candidates = [
+    path.join(/*turbopackIgnore: true*/ getUploadRoot(), relative),
+  ];
   if (subdir !== 'signatures' && subdir !== 'support') {
-    candidates.push(path.join(getLegacyUploadRoot(), relative));
+    candidates.push(
+      path.join(/*turbopackIgnore: true*/ getLegacyUploadRoot(), relative),
+    );
   }
 
   for (const filePath of candidates) {
