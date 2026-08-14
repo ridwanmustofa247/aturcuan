@@ -61,6 +61,7 @@ interface Transfer {
   description: string;
   fromAccount: { id: string; name: string; color: string };
   toAccount: { id: string; name: string; color: string };
+  fromAllocationCategory?: { id: string; name: string; color: string | null } | null;
   purpose?: string | null;
   recommendationAmount?: number | null;
 }
@@ -186,6 +187,7 @@ export default function AccountsView() {
   const [transferForm, setTransferForm] = useState({
     date: new Date().toISOString().split('T')[0],
     fromAccountId: '',
+    fromAllocationCategoryId: '',
     toAccountId: '',
     amount: '',
     description: '',
@@ -255,6 +257,12 @@ export default function AccountsView() {
   const summaryByAccountId = new Map(
     (insights?.accountSummaries || []).map((s) => [s.accountId, s])
   );
+  const pocketsForAccount = (accountId: string) =>
+    (insights?.allocations || []).filter((pocket) => pocket.accountId === accountId);
+  const transferSourcePockets = pocketsForAccount(transferForm.fromAccountId);
+  const selectedTransferSourcePocket = transferSourcePockets.find(
+    (pocket) => pocket.id === transferForm.fromAllocationCategoryId
+  );
 
   const ungroupedAccounts = accounts.filter((a) => !a.accountGroupId);
   const groupsWithBalances = groups.map((g) => {
@@ -273,9 +281,12 @@ export default function AccountsView() {
     description?: string;
     recommendationId?: string;
   }) => {
+    const fromAccountId = prefills?.fromAccountId || '';
+    const sourcePockets = pocketsForAccount(fromAccountId);
     setTransferForm({
       date: new Date().toISOString().split('T')[0],
-      fromAccountId: prefills?.fromAccountId || '',
+      fromAccountId,
+      fromAllocationCategoryId: sourcePockets.length === 1 ? sourcePockets[0].id : '',
       toAccountId: prefills?.toAccountId || '',
       amount: prefills?.amount != null ? String(Math.round(prefills.amount)) : '',
       description: prefills?.description || '',
@@ -398,6 +409,11 @@ export default function AccountsView() {
 
   const handleTransfer = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (transferSourcePockets.length > 1 && !transferForm.fromAllocationCategoryId) {
+      alert('Pilih kantong sumber dana');
+      return;
+    }
+
     const fromAcc = accounts.find((a) => a.id === transferForm.fromAccountId);
     const amount = parseFloat(transferForm.amount);
     if (fromAcc && Number.isFinite(amount) && Math.round(amount) > Math.round(fromAcc.balance)) {
@@ -418,6 +434,7 @@ export default function AccountsView() {
         setTransferForm({
           date: new Date().toISOString().split('T')[0],
           fromAccountId: '',
+          fromAllocationCategoryId: '',
           toAccountId: '',
           amount: '',
           description: '',
@@ -1181,6 +1198,18 @@ export default function AccountsView() {
                       >
                         {t.fromAccount.name}
                       </span>
+                      {t.fromAllocationCategory ? (
+                        <span className="transfer-source-pocket">
+                          <span
+                            className="transfer-source-pocket-dot"
+                            style={{
+                              background: t.fromAllocationCategory.color || 'var(--emerald)',
+                            }}
+                            aria-hidden="true"
+                          />
+                          {t.fromAllocationCategory.name}
+                        </span>
+                      ) : null}
                     </td>
                     <td>
                       <span
@@ -1431,11 +1460,23 @@ export default function AccountsView() {
                   />
                 </div>
                 <div className="form-group">
-                  <label className="form-label">Dari Rekening</label>
+                  <label className="form-label" htmlFor="transfer-from-account">
+                    Dari Rekening
+                  </label>
                   <select
+                    id="transfer-from-account"
                     className="form-select"
                     value={transferForm.fromAccountId}
-                    onChange={(e) => setTransferForm({ ...transferForm, fromAccountId: e.target.value })}
+                    onChange={(e) => {
+                      const fromAccountId = e.target.value;
+                      const linkedPockets = pocketsForAccount(fromAccountId);
+                      setTransferForm({
+                        ...transferForm,
+                        fromAccountId,
+                        fromAllocationCategoryId:
+                          linkedPockets.length === 1 ? linkedPockets[0].id : '',
+                      });
+                    }}
                     disabled={!!transferForm.recommendationId}
                     required
                   >
@@ -1449,6 +1490,59 @@ export default function AccountsView() {
                     ))}
                   </select>
                 </div>
+                {transferSourcePockets.length > 1 ? (
+                  <div className="form-group transfer-pocket-field">
+                    <label className="form-label" htmlFor="transfer-source-pocket">
+                      Kantong Sumber
+                    </label>
+                    <select
+                      id="transfer-source-pocket"
+                      className="form-select"
+                      value={transferForm.fromAllocationCategoryId}
+                      onChange={(e) =>
+                        setTransferForm({
+                          ...transferForm,
+                          fromAllocationCategoryId: e.target.value,
+                        })
+                      }
+                      aria-describedby="transfer-source-pocket-help"
+                      required
+                    >
+                      <option value="">Pilih kantong sumber</option>
+                      {transferSourcePockets.map((pocket) => (
+                        <option key={pocket.id} value={pocket.id}>
+                          {pocket.name} ({formatCurrency(pocket.pocketBalance)})
+                        </option>
+                      ))}
+                    </select>
+                    <div
+                      id="transfer-source-pocket-help"
+                      className="transfer-pocket-preview"
+                      role="status"
+                    >
+                      {selectedTransferSourcePocket ? (
+                        <>
+                          <span
+                            className="transfer-pocket-preview-dot"
+                            style={{
+                              background: selectedTransferSourcePocket.color || 'var(--emerald)',
+                            }}
+                            aria-hidden="true"
+                          />
+                          <span>
+                            <strong>{selectedTransferSourcePocket.name}</strong>
+                            <small>
+                              Saldo {formatCurrency(selectedTransferSourcePocket.pocketBalance)}.
+                              Nominal transfer dipotong dari kantong ini.
+                            </small>
+                          </span>
+                        </>
+                      ) : (
+                        <span>Pilih kantong yang membiayai transfer ini.</span>
+                      )}
+                    </div>
+                  </div>
+                ) : null}
                 <div className="form-group">
                   <label className="form-label">Ke Rekening</label>
                   <select

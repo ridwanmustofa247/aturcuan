@@ -374,11 +374,28 @@ export async function getPocketBalances(
     select: { allocationCategoryId: true, amount: true },
   });
 
+  const sourceTransfers = await db.accountTransfer.findMany({
+    where: {
+      companyId,
+      fromAllocationCategoryId: { not: null },
+    },
+    select: { fromAllocationCategoryId: true, amount: true },
+  });
+
   const trackedMap = new Map<string, number>();
   for (const row of trackedRows) {
     trackedMap.set(
       row.allocationCategoryId,
       (trackedMap.get(row.allocationCategoryId) || 0) + row.amount
+    );
+  }
+
+  for (const transfer of sourceTransfers) {
+    const pocketId = transfer.fromAllocationCategoryId;
+    if (!pocketId) continue;
+    trackedMap.set(
+      pocketId,
+      (trackedMap.get(pocketId) || 0) - transfer.amount
     );
   }
 

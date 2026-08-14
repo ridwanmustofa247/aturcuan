@@ -13193,6 +13193,67 @@ select option:checked {
   padding: 1rem 1rem 0.75rem;
 }
 
+.transfer-pocket-field {
+  padding: 0.85rem;
+  border: 1px solid color-mix(in srgb, var(--emerald) 24%, var(--border));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--emerald-bg) 58%, var(--bg-secondary));
+}
+
+.transfer-pocket-preview {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-height: 44px;
+  margin-top: 0.55rem;
+  padding: 0.6rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+}
+
+.transfer-pocket-preview > span:last-child {
+  display: grid;
+  gap: 0.12rem;
+}
+
+.transfer-pocket-preview strong {
+  color: var(--text-primary);
+  font-size: 0.82rem;
+}
+
+.transfer-pocket-preview small {
+  color: var(--text-secondary);
+  font-size: 0.72rem;
+  line-height: 1.4;
+}
+
+.transfer-pocket-preview-dot,
+.transfer-source-pocket-dot {
+  width: 9px;
+  height: 9px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px var(--surface-hover);
+}
+
+.transfer-source-pocket {
+  display: flex;
+  align-items: center;
+  gap: 0.38rem;
+  margin-top: 0.38rem;
+  color: var(--text-secondary);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.transfer-source-pocket-dot {
+  width: 7px;
+  height: 7px;
+}
+
 @media (max-width: 1024px) {
   .accounts-content-grid {
     grid-template-columns: 1fr;

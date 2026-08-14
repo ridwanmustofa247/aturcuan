@@ -1,6 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { computeAccountBalances } from '@/lib/accounts';
 import { computeAllocationInsights } from '@/lib/allocation-insights';
+import { resolvePocketForAccount } from '@/lib/allocation-pockets';
 import { ALLOCATION_TRANSFER_PURPOSE } from '@/lib/allocation-tracking';
 import type { TransferRecommendation } from '@/lib/allocation-transfer-recommendations';
 import { prisma } from '@/lib/prisma';
@@ -16,6 +17,8 @@ export type CreateTransferInput = {
   description?: string | null;
   fromAccountId: string;
   toAccountId: string;
+  fromAllocationCategoryId?: string | null;
+  requireSourcePocket?: boolean;
   recommendationId?: string | null;
 };
 
@@ -57,6 +60,15 @@ export async function createAccountTransfer(
     return { ok: false, error: 'Rekening tidak valid', status: 400 };
   }
 
+  const sourcePocket = await resolvePocketForAccount(prisma, {
+    companyId: input.companyId,
+    accountId: input.fromAccountId,
+    allocationCategoryId: input.fromAllocationCategoryId,
+    requireForMulti: input.requireSourcePocket,
+  });
+  if (!sourcePocket.ok) {
+    return { ok: false, error: sourcePocket.error, status: 400 };
+  }
   let recommendation: TransferRecommendation | null = null;
   if (input.recommendationId) {
     const insights = await computeAllocationInsights(input.companyId);
@@ -97,6 +109,7 @@ export async function createAccountTransfer(
   const transfer = await createTransferRecord({
     ...input,
     amount,
+    fromAllocationCategoryId: sourcePocket.allocationCategoryId,
     recommendation,
     description:
       input.description?.trim() ||
@@ -122,6 +135,7 @@ async function createTransferRecord(
       toAccountId: input.toAccountId,
       companyId: input.companyId,
       createdById: input.userId,
+      fromAllocationCategoryId: input.fromAllocationCategoryId,
       purpose: input.recommendation
         ? ALLOCATION_TRANSFER_PURPOSE.RECOMMENDATION
         : ALLOCATION_TRANSFER_PURPOSE.GENERAL,
@@ -134,6 +148,7 @@ async function createTransferRecord(
     include: {
       fromAccount: { select: { id: true, name: true, color: true } },
       toAccount: { select: { id: true, name: true, color: true } },
+      fromAllocationCategory: { select: { id: true, name: true, color: true } },
     },
   });
 }
@@ -151,6 +166,7 @@ export async function deleteAccountTransfer(
     toAccountId: string;
     companyId: string;
     createdById: string;
+    fromAllocationCategoryId: string | null;
     purpose: string | null;
     recommendationId: string | null;
     recommendationAmount: number | null;
@@ -158,6 +174,7 @@ export async function deleteAccountTransfer(
     createdAt: Date;
     fromAccount: { name: string };
     toAccount: { name: string };
+    fromAllocationCategory: { name: string } | null;
   }>
 > {
   const existing = await prisma.accountTransfer.findFirst({
@@ -171,6 +188,7 @@ export async function deleteAccountTransfer(
       toAccountId: true,
       companyId: true,
       createdById: true,
+      fromAllocationCategoryId: true,
       purpose: true,
       recommendationId: true,
       recommendationAmount: true,
@@ -178,6 +196,7 @@ export async function deleteAccountTransfer(
       createdAt: true,
       fromAccount: { select: { name: true } },
       toAccount: { select: { name: true } },
+      fromAllocationCategory: { select: { name: true } },
     },
   });
   if (!existing) {

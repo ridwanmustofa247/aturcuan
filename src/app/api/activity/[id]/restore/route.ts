@@ -251,11 +251,25 @@ async function restoreResource(
 
     const fromAccountId = stringValue(snapshot.fromAccountId, 'fromAccountId');
     const toAccountId = stringValue(snapshot.toAccountId, 'toAccountId');
+    const fromAllocationCategoryId = stringValue(
+      snapshot.fromAllocationCategoryId,
+      'fromAllocationCategoryId',
+      false
+    );
     const accounts = await db.account.findMany({
       where: { companyId, id: { in: [fromAccountId, toAccountId] } },
       select: { id: true },
     });
     if (accounts.length !== 2) throw new RestoreFailure('Rekening transfer sudah tidak tersedia', 409);
+    if (fromAllocationCategoryId) {
+      const pocket = await db.allocationCategory.findFirst({
+        where: { id: fromAllocationCategoryId, companyId, accountId: fromAccountId },
+        select: { id: true },
+      });
+      if (!pocket) {
+        throw new RestoreFailure('Kantong sumber transfer sudah tidak tersedia', 409);
+      }
+    }
 
     const recommendationDetails = jsonInput(snapshot.recommendationDetails);
     await db.accountTransfer.create({
@@ -265,6 +279,7 @@ async function restoreResource(
         amount: numberValue(snapshot.amount, 'amount'),
         description: stringValue(snapshot.description, 'description'),
         fromAccountId,
+        fromAllocationCategoryId,
         toAccountId,
         companyId,
         createdById: stringValue(snapshot.createdById, 'createdById', false) || userId,

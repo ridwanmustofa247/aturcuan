@@ -37,6 +37,7 @@ export async function DELETE(
       amount: -result.value.amount,
       metadata: {
         fromAccountName: result.value.fromAccount.name,
+        fromAllocationCategoryName: result.value.fromAllocationCategory?.name,
         toAccountName: result.value.toAccount.name,
         snapshot: {
           version: 1,
@@ -45,6 +46,7 @@ export async function DELETE(
           amount: result.value.amount,
           description: result.value.description,
           fromAccountId: result.value.fromAccountId,
+          fromAllocationCategoryId: result.value.fromAllocationCategoryId,
           toAccountId: result.value.toAccountId,
           companyId: result.value.companyId,
           createdById: result.value.createdById,

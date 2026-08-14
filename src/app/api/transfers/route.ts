@@ -15,6 +15,7 @@ export async function GET() {
       include: {
         fromAccount: { select: { id: true, name: true, color: true } },
         toAccount: { select: { id: true, name: true, color: true } },
+        fromAllocationCategory: { select: { id: true, name: true, color: true } },
       },
       orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
       take: 50,
@@ -42,6 +43,11 @@ export async function POST(req: Request) {
       description: body.description,
       fromAccountId: body.fromAccountId,
       toAccountId: body.toAccountId,
+      fromAllocationCategoryId:
+        typeof body.fromAllocationCategoryId === 'string'
+          ? body.fromAllocationCategoryId
+          : null,
+      requireSourcePocket: true,
       recommendationId:
         typeof body.recommendationId === 'string' ? body.recommendationId : null,
     });
@@ -63,6 +69,7 @@ export async function POST(req: Request) {
       amount: -result.value.amount,
       metadata: {
         fromAccountName: result.value.fromAccount?.name,
+        fromAllocationCategoryName: result.value.fromAllocationCategory?.name,
         toAccountName: result.value.toAccount?.name,
       },
     });

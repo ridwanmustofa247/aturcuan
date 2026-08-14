@@ -10,7 +10,11 @@ vi.mock('server-only', () => ({}));
 vi.mock('@/lib/prisma', () => ({ prisma: {} }));
 vi.mock('@/lib/allocation-tracking', () => trackingMocks);
 
-import { getPocketBalances, syncLedgerForTransaction } from './allocation-pockets';
+import {
+  getPocketBalances,
+  resolvePocketForAccount,
+  syncLedgerForTransaction,
+} from './allocation-pockets';
 
 const incomeTransaction = {
   id: 'tx-income',
@@ -27,6 +31,9 @@ function fakeDb() {
   return {
     allocationLedger: {
       deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+      findMany: vi.fn().mockResolvedValue([]),
+    },
+    accountTransfer: {
       findMany: vi.fn().mockResolvedValue([]),
     },
     incomeAllocationPlan: {
@@ -118,5 +125,76 @@ describe('syncLedgerForTransaction income allocation choice', () => {
         }),
       })
     );
+  });
+
+  it('mewajibkan pilihan saat rekening sumber memiliki beberapa kantong', async () => {
+    const db = fakeDb();
+    db.allocationCategory.findMany.mockResolvedValue([
+      { id: 'pocket-ops', name: 'Operasional' },
+      { id: 'pocket-tax', name: 'Pajak' },
+    ]);
+
+    const result = await resolvePocketForAccount(db as never, {
+      companyId: 'company-1',
+      accountId: 'account-1',
+      requireForMulti: true,
+    });
+
+    expect(result).toEqual({
+      ok: false,
+      error: 'Pilih kantong — rekening ini punya lebih dari satu kantong',
+    });
+  });
+
+  it('mengurangi tepat kantong sumber tanpa mengubah saldo kantong saudaranya', async () => {
+    const db = fakeDb();
+    db.allocationCategory.findMany.mockResolvedValue([
+      {
+        id: 'pocket-ops',
+        name: 'Operasional',
+        color: '#10b981',
+        kind: 'USER',
+        accountId: 'account-1',
+        account: {
+          id: 'account-1',
+          name: 'Bank',
+          color: '#0f766e',
+        },
+        allocationGroupId: null,
+        allocationGroup: null,
+        budgets: [{ percentage: 50 }],
+      },
+      {
+        id: 'pocket-tax',
+        name: 'Pajak',
+        color: '#f59e0b',
+        kind: 'USER',
+        accountId: 'account-1',
+        account: {
+          id: 'account-1',
+          name: 'Bank',
+          color: '#0f766e',
+        },
+        allocationGroupId: null,
+        allocationGroup: null,
+        budgets: [{ percentage: 50 }],
+      },
+    ]);
+    db.accountTransfer.findMany.mockResolvedValue([
+      {
+        fromAllocationCategoryId: 'pocket-ops',
+        amount: 200,
+      },
+    ]);
+
+    const result = await getPocketBalances('company-1', {
+      period: '2026-08',
+      accountBalances: new Map([['account-1', 800]]),
+      db: db as never,
+    });
+
+    expect(result.find((pocket) => pocket.id === 'pocket-ops')?.balance).toBe(300);
+    expect(result.find((pocket) => pocket.id === 'pocket-tax')?.balance).toBe(500);
+    expect(result.reduce((sum, pocket) => sum + pocket.balance, 0)).toBe(800);
   });
 });

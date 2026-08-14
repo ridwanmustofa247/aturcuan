@@ -669,6 +669,7 @@ model AllocationCategory {
   invoicePayments   InvoicePayment[]
   advancesLent      PocketAdvance[]             @relation("PocketAdvanceLender")
   advancesBorrowed  PocketAdvance[]             @relation("PocketAdvanceBorrower")
+  sourceTransfers   AccountTransfer[]           @relation("TransferSourcePocket")
 
   @@index([allocationGroupId])
 }
@@ -716,6 +717,7 @@ model AccountTransfer {
   description           String
   fromAccountId         String
   toAccountId           String
+  fromAllocationCategoryId String?
   companyId             String
   createdById           String
   /// GENERAL | ALLOCATION_RECOMMENDATION | LEGACY_ALLOCATION
@@ -726,6 +728,7 @@ model AccountTransfer {
   createdAt             DateTime @default(now())
   fromAccount           Account  @relation("FromAccount", fields: [fromAccountId], references: [id])
   toAccount             Account  @relation("ToAccount", fields: [toAccountId], references: [id])
+  fromAllocationCategory AllocationCategory? @relation("TransferSourcePocket", fields: [fromAllocationCategoryId], references: [id], onDelete: SetNull)
   company               Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   pocketAdvanceFunding  PocketAdvance?          @relation("PocketAdvanceFundingTransfer")
   pocketAdvanceReversal PocketAdvance?          @relation("PocketAdvanceReversalTransfer")
@@ -733,6 +736,7 @@ model AccountTransfer {
   repaymentReversal     PocketAdvanceRepayment? @relation("PocketAdvanceRepaymentReversalTransfer")
 
   @@index([companyId, purpose, date])
+  @@index([fromAllocationCategoryId])
 }
 
 /// Temporary internal funding between two allocation pockets.
