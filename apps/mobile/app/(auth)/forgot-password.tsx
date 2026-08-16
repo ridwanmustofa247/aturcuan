@@ -1,18 +1,127 @@
 import { useState } from 'react';
-import { Alert, StyleSheet, Text, TextInput, View } from 'react-native';
-import { router } from 'expo-router';
-import { PrimaryButton } from '@/components/ui';
+import { Alert, StyleSheet, Text, View } from 'react-native';
+import { Link, router } from 'expo-router';
+import { AuthField, AuthNotice, AuthShell } from '@/components/auth-ui';
+import { PrimaryButton, SecondaryButton, colors } from '@/components/ui';
 import { mobileAuthFetch } from '@/lib/api';
 
 export default function ForgotPasswordScreen() {
   const [email, setEmail] = useState('');
   const [sent, setSent] = useState(false);
+  const [loading, setLoading] = useState(false);
+
   const submit = async () => {
+    setLoading(true);
     try {
-      const result = await mobileAuthFetch<{ message: string }>('/api/auth/forgot-password', { email });
-      setSent(true); Alert.alert('Periksa email', result.message, [{ text: 'Masukkan kode', onPress: () => router.push({ pathname: '/(auth)/reset-password', params: { email } }) }]);
-    } catch (error) { Alert.alert('Gagal', error instanceof Error ? error.message : 'Silakan coba lagi'); }
+      const result = await mobileAuthFetch<{ message: string }>(
+        '/api/auth/forgot-password',
+        { email: email.trim() }
+      );
+      setSent(true);
+      Alert.alert('Periksa email', result.message, [
+        {
+          text: 'Masukkan kode',
+          onPress: () =>
+            router.push({
+              pathname: '/(auth)/reset-password',
+              params: { email: email.trim() },
+            }),
+        },
+      ]);
+    } catch (error) {
+      Alert.alert(
+        'Belum berhasil',
+        error instanceof Error ? error.message : 'Silakan coba lagi'
+      );
+    } finally {
+      setLoading(false);
+    }
   };
-  return <View style={styles.root}><Text style={styles.title}>Reset kata sandi</Text><Text style={styles.copy}>Kami akan mengirim kode verifikasi ke email Anda.</Text><TextInput placeholder="Email" value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" style={styles.input}/><PrimaryButton title={sent ? 'Kirim ulang kode' : 'Kirim kode'} disabled={!email} onPress={() => void submit()}/></View>;
+
+  return (
+    <AuthShell
+      eyebrow="Pemulihan akun"
+      title="Kembali pegang kendali."
+      subtitle="Kami akan mengirim kode enam digit ke email yang terdaftar."
+      icon="key-outline"
+      footer={
+        <View style={styles.footer}>
+          <Text style={styles.footerText}>Sudah ingat kata sandi?</Text>
+          <Link href="/(auth)/sign-in" style={styles.footerLink}>
+            Kembali masuk
+          </Link>
+        </View>
+      }
+    >
+      <AuthField
+        label="Email akun"
+        icon="mail-outline"
+        value={email}
+        onChangeText={setEmail}
+        autoCapitalize="none"
+        autoCorrect={false}
+        keyboardType="email-address"
+        textContentType="emailAddress"
+        placeholder="nama@email.com"
+        onSubmitEditing={() => {
+          if (email && !loading) void submit();
+        }}
+      />
+      {sent ? (
+        <AuthNotice
+          icon="mail-open-outline"
+          title="Kode sudah dikirim"
+          message="Periksa kotak masuk dan folder spam. Anda juga dapat mengirim ulang kode."
+        />
+      ) : (
+        <AuthNotice
+          icon="shield-checkmark-outline"
+          title="Tetap aman"
+          message="Kami tidak akan mengubah kata sandi sebelum kode email berhasil diverifikasi."
+        />
+      )}
+      <PrimaryButton
+        icon={sent ? 'refresh' : 'paper-plane-outline'}
+        title={
+          loading
+            ? 'Mengirim…'
+            : sent
+              ? 'Kirim ulang kode'
+              : 'Kirim kode verifikasi'
+        }
+        disabled={loading || !email}
+        onPress={() => void submit()}
+      />
+      {sent ? (
+        <SecondaryButton
+          icon="arrow-forward"
+          title="Masukkan kode"
+          onPress={() =>
+            router.push({
+              pathname: '/(auth)/reset-password',
+              params: { email: email.trim() },
+            })
+          }
+        />
+      ) : null}
+    </AuthShell>
+  );
 }
-const styles = StyleSheet.create({ root: { flex: 1, padding: 24, justifyContent: 'center', backgroundColor: '#f8fafc' }, title: { fontSize: 26, fontWeight: '800', color: '#0f172a' }, copy: { color: '#64748b', marginVertical: 16 }, input: { backgroundColor: '#fff', borderWidth: 1, borderColor: '#e2e8f0', borderRadius: 12, padding: 14, marginBottom: 14 } });
+
+const styles = StyleSheet.create({
+  footer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  footerText: {
+    color: colors.muted,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  footerLink: {
+    color: colors.brand,
+    fontSize: 12,
+    fontWeight: '900',
+  },
+});

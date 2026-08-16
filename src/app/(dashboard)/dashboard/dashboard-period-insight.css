@@ -1,0 +1,217 @@
+.dashboard-insight-card {
+  --dashboard-insight-accent: var(--blue);
+  --dashboard-insight-surface: var(--blue-bg);
+  position: relative;
+  min-width: 0;
+  isolation: isolate;
+  overflow: hidden;
+  padding: 1rem;
+  border-color: color-mix(
+    in srgb,
+    var(--dashboard-insight-accent) 26%,
+    var(--border)
+  );
+  background:
+    linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--dashboard-insight-accent) 8%, transparent),
+      transparent 44%
+    ),
+    var(--bg-secondary);
+}
+
+.dashboard-insight-card::before {
+  position: absolute;
+  z-index: -1;
+  top: -7rem;
+  right: -5.5rem;
+  width: 14rem;
+  height: 14rem;
+  border: 1px solid
+    color-mix(in srgb, var(--dashboard-insight-accent) 18%, transparent);
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 1.2rem
+      color-mix(in srgb, var(--dashboard-insight-accent) 5%, transparent),
+    0 0 0 2.5rem
+      color-mix(in srgb, var(--dashboard-insight-accent) 3%, transparent);
+  content: "";
+}
+
+.dashboard-insight-card.is-emerald {
+  --dashboard-insight-accent: var(--emerald);
+  --dashboard-insight-surface: var(--emerald-bg);
+}
+
+.dashboard-insight-card.is-amber {
+  --dashboard-insight-accent: var(--amber);
+  --dashboard-insight-surface: var(--amber-bg);
+}
+
+.dashboard-insight-card.is-rose {
+  --dashboard-insight-accent: var(--rose);
+  --dashboard-insight-surface: var(--rose-bg);
+}
+
+.dashboard-insight-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.dashboard-insight-header > div {
+  min-width: 0;
+}
+
+.dashboard-insight-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-bottom: 0.3rem;
+  color: var(--dashboard-insight-accent);
+  font-size: 0.64rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.dashboard-insight-header h2 {
+  max-width: 30rem;
+  margin: 0;
+  color: var(--text-primary);
+  font-size: clamp(1rem, 1.5vw, 1.2rem);
+  letter-spacing: -0.025em;
+}
+
+.dashboard-insight-header p {
+  max-width: 36rem;
+  margin: 0.35rem 0 0;
+  color: var(--text-secondary);
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+
+.dashboard-insight-status {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 0.3rem;
+  padding: 0.35rem 0.55rem;
+  border: 1px solid
+    color-mix(in srgb, var(--dashboard-insight-accent) 28%, transparent);
+  border-radius: 999px;
+  color: var(--dashboard-insight-accent);
+  background: var(--dashboard-insight-surface);
+  font-size: 0.64rem;
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+.dashboard-insight-signals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 0.45rem;
+  margin-top: 0.85rem;
+}
+
+.dashboard-insight-signal {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 0.45rem;
+  min-height: 52px;
+  padding: 0.55rem 0.6rem;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  color: var(--text-secondary);
+  background: color-mix(in srgb, var(--bg-primary) 80%, transparent);
+}
+
+.dashboard-insight-signal.is-emerald {
+  color: var(--emerald);
+}
+
+.dashboard-insight-signal.is-amber {
+  color: var(--amber);
+}
+
+.dashboard-insight-signal.is-blue {
+  color: var(--blue);
+}
+
+.dashboard-insight-signal.is-rose {
+  color: var(--rose);
+}
+
+.dashboard-insight-signal-dot {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.dashboard-insight-signal > span:last-child {
+  min-width: 0;
+}
+
+.dashboard-insight-signal small,
+.dashboard-insight-signal strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dashboard-insight-signal small {
+  color: var(--text-tertiary);
+  font-size: 0.6rem;
+}
+
+.dashboard-insight-signal strong {
+  margin-top: 0.12rem;
+  color: var(--text-primary);
+  font-size: 0.69rem;
+}
+
+.dashboard-insight-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  margin-top: 0.8rem;
+  color: var(--dashboard-insight-accent);
+  font-size: 0.69rem;
+  font-weight: 750;
+  text-decoration: none;
+  transition: gap 160ms ease;
+}
+
+.dashboard-insight-action:hover {
+  gap: 0.45rem;
+}
+
+@media (max-width: 640px) {
+  .dashboard-insight-card {
+    padding: 0.85rem;
+  }
+
+  .dashboard-insight-header {
+    flex-direction: column;
+    gap: 0.55rem;
+  }
+
+  .dashboard-insight-status {
+    align-self: flex-start;
+  }
+
+  .dashboard-insight-signals {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dashboard-insight-action {
+    transition: none;
+  }
+}

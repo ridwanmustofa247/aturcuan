@@ -29,7 +29,10 @@ export async function GET(request: NextRequest) {
           'global-plan-config',
         ],
       },
-      () => getCompanyDashboardData(companyId, periodInput)
+      () =>
+        getCompanyDashboardData(companyId, periodInput, {
+          includeTrend: false,
+        })
     );
 
     return NextResponse.json(data);

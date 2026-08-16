@@ -66,6 +66,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [applyTokens]);
 
+  // Restoring a persisted native session is an intentional mount-time bootstrap.
+  // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { void restore(); }, [restore]);
 
   const completeLogin = useCallback(async (result: MobileTokens | MobileTwoFactorChallenge) => {

@@ -1,10 +1,18 @@
 import { useEffect, useState } from 'react';
-import { Alert, Platform, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { Alert, Platform, StyleSheet, Text, View } from 'react-native';
 import { Link, router } from 'expo-router';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import * as Google from 'expo-auth-session/providers/google';
 import * as WebBrowser from 'expo-web-browser';
+import {
+  AuthDivider,
+  AuthField,
+  AuthNotice,
+  AuthShell,
+  SocialButton,
+} from '@/components/auth-ui';
 import { PrimaryButton, colors } from '@/components/ui';
+import { isExpoGo } from '@/lib/runtime';
 import { useAuth } from '@/providers/AuthProvider';
 
 WebBrowser.maybeCompleteAuthSession();
@@ -18,9 +26,11 @@ function GoogleSignInButton() {
 
   if (!clientId) {
     return (
-      <TouchableOpacity disabled style={[styles.social, styles.socialDisabled]}>
-        <Text style={[styles.socialText, styles.socialTextDisabled]}>Google belum dikonfigurasi</Text>
-      </TouchableOpacity>
+      <SocialButton
+        disabled
+        icon="logo-google"
+        label="Google belum dikonfigurasi"
+      />
     );
   }
 
@@ -38,22 +48,33 @@ function ConfiguredGoogleSignInButton() {
 
   useEffect(() => {
     if (response?.type !== 'success') return;
-    const identityToken = response.authentication?.idToken || response.params.id_token;
+    const identityToken =
+      response.authentication?.idToken || response.params.id_token;
     if (!identityToken) {
-      Alert.alert('Google', 'Google tidak mengembalikan token login. Periksa client ID OAuth.');
+      Alert.alert(
+        'Google',
+        'Google tidak mengembalikan token login. Periksa client ID OAuth.'
+      );
       return;
     }
+
     void (async () => {
       setLoading(true);
       try {
         const result = await signInSocial('GOOGLE', identityToken);
         if (result) {
-          router.push({ pathname: '/(auth)/verify-2fa', params: { challenge: result.challenge } });
+          router.push({
+            pathname: '/(auth)/verify-2fa',
+            params: { challenge: result.challenge },
+          });
         } else {
           router.replace('/');
         }
       } catch (error) {
-        Alert.alert('Google', error instanceof Error ? error.message : 'Login Google gagal');
+        Alert.alert(
+          'Google',
+          error instanceof Error ? error.message : 'Login Google gagal'
+        );
       } finally {
         setLoading(false);
       }
@@ -61,9 +82,13 @@ function ConfiguredGoogleSignInButton() {
   }, [response, signInSocial]);
 
   return (
-    <TouchableOpacity disabled={!request || loading} onPress={() => void promptAsync()} style={styles.social}>
-      <Text style={styles.socialText}>{loading ? 'Menghubungkan…' : 'Lanjutkan dengan Google'}</Text>
-    </TouchableOpacity>
+    <SocialButton
+      icon="logo-google"
+      label="Lanjutkan dengan Google"
+      loading={loading}
+      disabled={!request || loading}
+      onPress={() => void promptAsync()}
+    />
   );
 }
 
@@ -75,7 +100,10 @@ export default function SignInScreen() {
 
   const continueResult = async (result: Awaited<ReturnType<typeof signIn>>) => {
     if (result) {
-      router.push({ pathname: '/(auth)/verify-2fa', params: { challenge: result.challenge } });
+      router.push({
+        pathname: '/(auth)/verify-2fa',
+        params: { challenge: result.challenge },
+      });
     } else {
       router.replace('/');
     }
@@ -83,52 +111,148 @@ export default function SignInScreen() {
 
   const submit = async () => {
     setLoading(true);
-    try { await continueResult(await signIn(email, password)); }
-    catch (error) { Alert.alert('Masuk gagal', error instanceof Error ? error.message : 'Silakan coba lagi'); }
-    finally { setLoading(false); }
+    try {
+      await continueResult(await signIn(email.trim(), password));
+    } catch (error) {
+      Alert.alert(
+        'Masuk gagal',
+        error instanceof Error ? error.message : 'Silakan coba lagi'
+      );
+    } finally {
+      setLoading(false);
+    }
   };
 
   const signInApple = async () => {
     try {
       const credential = await AppleAuthentication.signInAsync({
-        requestedScopes: [AppleAuthentication.AppleAuthenticationScope.FULL_NAME, AppleAuthentication.AppleAuthenticationScope.EMAIL],
+        requestedScopes: [
+          AppleAuthentication.AppleAuthenticationScope.FULL_NAME,
+          AppleAuthentication.AppleAuthenticationScope.EMAIL,
+        ],
       });
-      if (!credential.identityToken) throw new Error('Apple tidak mengembalikan token login');
-      await continueResult(await signInSocial('APPLE', credential.identityToken, {
-        email: credential.email || undefined,
-        name: [credential.fullName?.givenName, credential.fullName?.familyName].filter(Boolean).join(' ') || undefined,
-      }));
+      if (!credential.identityToken) {
+        throw new Error('Apple tidak mengembalikan token login');
+      }
+      await continueResult(
+        await signInSocial('APPLE', credential.identityToken, {
+          email: credential.email || undefined,
+          name:
+            [credential.fullName?.givenName, credential.fullName?.familyName]
+              .filter(Boolean)
+              .join(' ') || undefined,
+        })
+      );
     } catch (error) {
-      if ((error as { code?: string }).code !== 'ERR_REQUEST_CANCELED') Alert.alert('Apple', error instanceof Error ? error.message : 'Login Apple gagal');
+      if ((error as { code?: string }).code !== 'ERR_REQUEST_CANCELED') {
+        Alert.alert(
+          'Apple',
+          error instanceof Error ? error.message : 'Login Apple gagal'
+        );
+      }
     }
   };
 
   return (
-    <View style={styles.root}>
-      <Text style={styles.brand}>AturCuan</Text>
-      <Text style={styles.title}>Masuk ke keuangan Anda</Text>
-      <Text style={styles.subtitle}>Catat dan pantau usaha dari mana saja.</Text>
-      <TextInput value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" placeholder="Email" style={styles.input} />
-      <TextInput value={password} onChangeText={setPassword} secureTextEntry placeholder="Kata sandi" style={styles.input} />
-      <PrimaryButton title={loading ? 'Memproses…' : 'Masuk'} disabled={loading || !email || !password} onPress={() => void submit()} />
+    <AuthShell
+      eyebrow="Selamat datang kembali"
+      title="Uang lebih tenang, usaha lebih fokus."
+      subtitle="Masuk untuk melihat arus kas dan melanjutkan pencatatan hari ini."
+      icon="wallet-outline"
+      footer={
+        <View style={styles.accountLink}>
+          <Text style={styles.footerText}>Belum punya akun?</Text>
+          <Link href="/(auth)/register" style={styles.footerLink}>
+            Buat akun gratis
+          </Link>
+        </View>
+      }
+    >
+      <AuthField
+        label="Email"
+        icon="mail-outline"
+        value={email}
+        onChangeText={setEmail}
+        autoCapitalize="none"
+        autoCorrect={false}
+        keyboardType="email-address"
+        textContentType="emailAddress"
+        placeholder="nama@email.com"
+      />
+      <AuthField
+        label="Kata sandi"
+        icon="lock-closed-outline"
+        value={password}
+        onChangeText={setPassword}
+        secure
+        textContentType="password"
+        placeholder="Masukkan kata sandi"
+        onSubmitEditing={() => {
+          if (email && password && !loading) void submit();
+        }}
+      />
+      <Link href="/(auth)/forgot-password" style={styles.forgotLink}>
+        Lupa kata sandi?
+      </Link>
+      <PrimaryButton
+        icon="arrow-forward"
+        title={loading ? 'Memproses…' : 'Masuk ke workspace'}
+        disabled={loading || !email || !password}
+        onPress={() => void submit()}
+      />
+
+      <AuthDivider />
       <GoogleSignInButton />
-      {Platform.OS === 'ios' ? <AppleAuthentication.AppleAuthenticationButton buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE} buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.BLACK} cornerRadius={12} style={styles.apple} onPress={() => void signInApple()} /> : null}
-      <View style={styles.links}><Link href="/(auth)/register" style={styles.link}>Buat akun</Link><Link href="/(auth)/forgot-password" style={styles.link}>Lupa kata sandi?</Link></View>
-    </View>
+
+      {Platform.OS === 'ios' ? (
+        isExpoGo ? (
+          <AuthNotice
+            icon="logo-apple"
+            title="Apple Sign In di build iOS"
+            message="Expo Go memakai identitas bundle yang berbeda. Login Apple aktif saat aplikasi di-build."
+          />
+        ) : (
+          <AppleAuthentication.AppleAuthenticationButton
+            buttonType={
+              AppleAuthentication.AppleAuthenticationButtonType.CONTINUE
+            }
+            buttonStyle={
+              AppleAuthentication.AppleAuthenticationButtonStyle.BLACK
+            }
+            cornerRadius={12}
+            style={styles.apple}
+            onPress={() => void signInApple()}
+          />
+        )
+      ) : null}
+    </AuthShell>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, justifyContent: 'center', padding: 24, backgroundColor: '#f8fafc' },
-  brand: { color: colors.brand, fontWeight: '900', fontSize: 30, marginBottom: 30 },
-  title: { fontSize: 26, fontWeight: '800', color: colors.ink },
-  subtitle: { color: colors.muted, marginTop: 8, marginBottom: 26 },
-  input: { backgroundColor: '#fff', borderWidth: 1, borderColor: colors.line, padding: 14, borderRadius: 12, marginBottom: 12, fontSize: 16 },
-  social: { borderWidth: 1, borderColor: colors.line, borderRadius: 12, alignItems: 'center', padding: 14, marginTop: 12, backgroundColor: '#fff' },
-  socialText: { color: colors.ink, fontWeight: '700' },
-  socialDisabled: { backgroundColor: '#f1f5f9' },
-  socialTextDisabled: { color: colors.muted },
-  apple: { height: 48, marginTop: 12 },
-  links: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 26 },
-  link: { color: colors.brand, fontWeight: '700' },
+  forgotLink: {
+    alignSelf: 'flex-end',
+    color: colors.brand,
+    fontSize: 11,
+    fontWeight: '800',
+    marginTop: -3,
+  },
+  apple: {
+    height: 52,
+  },
+  accountLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  footerText: {
+    color: colors.muted,
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  footerLink: {
+    color: colors.brand,
+    fontSize: 12,
+    fontWeight: '900',
+  },
 });

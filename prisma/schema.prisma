@@ -365,6 +365,7 @@ model Company {
   categories                Category[]
   transactions              Transaction[]
   budgets                   BudgetAllocation[]
+  monthlyTargets            MonthlyTarget[]
   allocationCategories      AllocationCategory[]
   allocationGroups          AllocationGroup[]
   accounts                  Account[]
@@ -1468,6 +1469,21 @@ model BudgetAllocation {
   company              Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
   @@unique([allocationCategoryId, companyId, period])
+}
+
+/// Sasaran kinerja bulanan perusahaan yang ditampilkan di dashboard.
+model MonthlyTarget {
+  id            String   @id @default(cuid())
+  companyId     String
+  period        String
+  incomeTarget  Float    @default(0)
+  expenseLimit  Float    @default(0)
+  profitTarget  Float    @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  company       Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, period])
 }
 
 /// HR employee master (bukan Member login).

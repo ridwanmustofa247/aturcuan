@@ -1,30 +1,36 @@
-import { prisma } from '@/lib/prisma';
-import { endOfMonth, format, startOfMonth } from 'date-fns';
-import { computeAccountBalances } from '@/lib/accounts';
-import { ensureLedgersBackfilled, getPocketBalances } from '@/lib/allocation-pockets';
+import { prisma } from "@/lib/prisma";
+import { endOfMonth, format, startOfMonth } from "date-fns";
+import { computeAccountBalances } from "@/lib/accounts";
+import {
+  ensureLedgersBackfilled,
+  getPocketBalances,
+} from "@/lib/allocation-pockets";
 import {
   accountIncomeNet,
   computeAllocationInsights,
   loadPeriodIncomeAndTransfers,
-} from '@/lib/allocation-insights';
+} from "@/lib/allocation-insights";
 import {
   type DashboardPeriodInput,
   getCustomMonthlyTrendMonths,
   getDailyTrendDays,
   getMonthlyTrendMonths,
   resolveDashboardPeriod,
-} from '@/lib/dashboard-period';
-import { getCompanyDebtSummaries } from '@/lib/debts';
-import { whereOperatingTransactionStrict, getDebtTransactionIds } from '@/lib/transactions/filters';
-import { canUseConfiguredFeature } from '@/lib/subscription/plan-entitlements';
-import { getEffectivePlanForCompany } from '@/lib/subscription/service';
+} from "@/lib/dashboard-period";
+import { getCompanyDebtSummaries } from "@/lib/debts";
+import {
+  whereOperatingTransactionStrict,
+  getDebtTransactionIds,
+} from "@/lib/transactions/filters";
+import { canUseConfiguredFeature } from "@/lib/subscription/plan-entitlements";
+import { getEffectivePlanForCompany } from "@/lib/subscription/service";
 
 async function aggregateByType(
   companyId: string,
-  type: 'INCOME' | 'EXPENSE',
+  type: "INCOME" | "EXPENSE",
   start: Date,
   end: Date,
-  debtTransactionIds: string[]
+  debtTransactionIds: string[],
 ) {
   const result = await prisma.transaction.aggregate({
     _sum: { amount: true },
@@ -34,7 +40,7 @@ async function aggregateByType(
         type,
         date: { gte: start, lte: end },
       },
-      debtTransactionIds
+      debtTransactionIds,
     ),
   });
   return result._sum.amount || 0;
@@ -42,9 +48,11 @@ async function aggregateByType(
 
 export async function getCompanyDashboardData(
   companyId: string,
-  periodInput?: Partial<DashboardPeriodInput>
+  periodInput?: Partial<DashboardPeriodInput>,
+  options: { includeTrend?: boolean } = {},
 ) {
   const period = resolveDashboardPeriod(periodInput);
+  const includeTrend = options.includeTrend !== false;
   const debtTransactionIds = await getDebtTransactionIds(companyId);
 
   const company = await prisma.company.findUnique({
@@ -61,64 +69,81 @@ export async function getCompanyDashboardData(
 
   const ownerMember = company
     ? await prisma.member.findFirst({
-        where: { companyId, role: 'OWNER' },
+        where: { companyId, role: "OWNER" },
         include: { user: { select: { name: true, avatar: true } } },
       })
     : null;
 
-  const isIndividual = company?.accountType === 'INDIVIDUAL';
+  const isIndividual = company?.accountType === "INDIVIDUAL";
 
   const totalIncome = await aggregateByType(
     companyId,
-    'INCOME',
+    "INCOME",
     period.start,
     period.end,
-    debtTransactionIds
+    debtTransactionIds,
   );
   const totalExpense = await aggregateByType(
     companyId,
-    'EXPENSE',
+    "EXPENSE",
     period.start,
     period.end,
-    debtTransactionIds
+    debtTransactionIds,
   );
   const profit = totalIncome - totalExpense;
   const profitMargin = totalIncome > 0 ? (profit / totalIncome) * 100 : 0;
 
   const prevIncome = await aggregateByType(
     companyId,
-    'INCOME',
+    "INCOME",
     period.compareStart,
     period.compareEnd,
-    debtTransactionIds
+    debtTransactionIds,
   );
   const prevExpense = await aggregateByType(
     companyId,
-    'EXPENSE',
+    "EXPENSE",
     period.compareStart,
     period.compareEnd,
-    debtTransactionIds
+    debtTransactionIds,
   );
   const prevProfit = prevIncome - prevExpense;
 
-  const monthlyTrend: { month: string; income: number; expense: number; profit: number }[] = [];
+  const monthlyTrend: {
+    month: string;
+    income: number;
+    expense: number;
+    profit: number;
+  }[] = [];
 
-  if (period.trendMode === 'daily') {
+  if (includeTrend && period.trendMode === "daily") {
     const days = getDailyTrendDays(period);
     for (const day of days) {
       const dayStart = day;
       const dayEnd = new Date(day);
       dayEnd.setHours(23, 59, 59, 999);
-      const inc = await aggregateByType(companyId, 'INCOME', dayStart, dayEnd, debtTransactionIds);
-      const exp = await aggregateByType(companyId, 'EXPENSE', dayStart, dayEnd, debtTransactionIds);
+      const inc = await aggregateByType(
+        companyId,
+        "INCOME",
+        dayStart,
+        dayEnd,
+        debtTransactionIds,
+      );
+      const exp = await aggregateByType(
+        companyId,
+        "EXPENSE",
+        dayStart,
+        dayEnd,
+        debtTransactionIds,
+      );
       monthlyTrend.push({
-        month: format(day, 'd MMM'),
+        month: format(day, "d MMM"),
         income: inc,
         expense: exp,
         profit: inc - exp,
       });
     }
-  } else if (period.preset === 'custom') {
+  } else if (includeTrend && period.preset === "custom") {
     const months = getCustomMonthlyTrendMonths(period);
     for (const monthDate of months) {
       const mStart = startOfMonth(monthDate);
@@ -127,34 +152,46 @@ export async function getCompanyDashboardData(
       const rangeEnd = mEnd > period.end ? period.end : mEnd;
       const inc = await aggregateByType(
         companyId,
-        'INCOME',
+        "INCOME",
         rangeStart,
         rangeEnd,
-        debtTransactionIds
+        debtTransactionIds,
       );
       const exp = await aggregateByType(
         companyId,
-        'EXPENSE',
+        "EXPENSE",
         rangeStart,
         rangeEnd,
-        debtTransactionIds
+        debtTransactionIds,
       );
       monthlyTrend.push({
-        month: format(monthDate, 'MMM yy'),
+        month: format(monthDate, "MMM yy"),
         income: inc,
         expense: exp,
         profit: inc - exp,
       });
     }
-  } else {
+  } else if (includeTrend) {
     const months = getMonthlyTrendMonths(period);
     for (const monthDate of months) {
       const mStart = startOfMonth(monthDate);
       const mEnd = endOfMonth(monthDate);
-      const inc = await aggregateByType(companyId, 'INCOME', mStart, mEnd, debtTransactionIds);
-      const exp = await aggregateByType(companyId, 'EXPENSE', mStart, mEnd, debtTransactionIds);
+      const inc = await aggregateByType(
+        companyId,
+        "INCOME",
+        mStart,
+        mEnd,
+        debtTransactionIds,
+      );
+      const exp = await aggregateByType(
+        companyId,
+        "EXPENSE",
+        mStart,
+        mEnd,
+        debtTransactionIds,
+      );
       monthlyTrend.push({
-        month: format(monthDate, 'MMM yy'),
+        month: format(monthDate, "MMM yy"),
         income: inc,
         expense: exp,
         profit: inc - exp,
@@ -166,15 +203,18 @@ export async function getCompanyDashboardData(
     where: whereOperatingTransactionStrict(
       {
         companyId,
-        type: 'EXPENSE',
+        type: "EXPENSE",
         date: { gte: period.start, lte: period.end },
       },
-      debtTransactionIds
+      debtTransactionIds,
     ),
     include: { category: true },
   });
 
-  const expenseMap = new Map<string, { name: string; value: number; color: string | null }>();
+  const expenseMap = new Map<
+    string,
+    { name: string; value: number; color: string | null }
+  >();
   expenseTransactions.forEach((tx) => {
     const current = expenseMap.get(tx.categoryId) || {
       name: tx.category.name,
@@ -184,16 +224,20 @@ export async function getCompanyDashboardData(
     current.value += tx.amount;
     expenseMap.set(tx.categoryId, current);
   });
-  const expenseByCategory = Array.from(expenseMap.values()).sort((a, b) => b.value - a.value);
+  const expenseByCategory = Array.from(expenseMap.values()).sort(
+    (a, b) => b.value - a.value,
+  );
 
   let accountBalances: Awaited<ReturnType<typeof computeAccountBalances>> = [];
   try {
     accountBalances = await computeAccountBalances(companyId);
   } catch (accountError) {
-    console.error('Account balances query failed:', accountError);
+    console.error("Account balances query failed:", accountError);
     accountBalances = [];
   }
-  const balanceByAccountId = new Map(accountBalances.map((a) => [a.id, a.balance]));
+  const balanceByAccountId = new Map(
+    accountBalances.map((a) => [a.id, a.balance]),
+  );
   const totalBalance = accountBalances.reduce((sum, a) => sum + a.balance, 0);
 
   await ensureLedgersBackfilled(companyId);
@@ -218,7 +262,7 @@ export async function getCompanyDashboardData(
         p.accountId,
         splitIncomeByAccount,
         transferInByAccount,
-        transferOutByAccount
+        transferOutByAccount,
       );
       const siblings = pockets.filter((x) => x.accountId === p.accountId);
       const sibPct = siblings.reduce((s, x) => s + (x.percentage || 0), 0);
@@ -253,13 +297,18 @@ export async function getCompanyDashboardData(
     };
   });
 
-  const totalAllocated = omzetAllocations.reduce((sum, a) => sum + a.pocketBalance, 0);
-  const linkedAccountIds = new Set(
-    omzetAllocations.map((a) => a.accountId).filter((id): id is string => !!id)
+  const totalAllocated = omzetAllocations.reduce(
+    (sum, a) => sum + a.pocketBalance,
+    0,
   );
-  const unallocated = accountBalances
-    .filter((a) => !linkedAccountIds.has(a.id))
-    .reduce((sum, a) => sum + a.balance, 0);
+  const linkedAccountIds = new Set(
+    omzetAllocations.map((a) => a.accountId).filter((id): id is string => !!id),
+  );
+  const unlinkedAccounts = accountBalances.filter(
+    (a) => !linkedAccountIds.has(a.id),
+  );
+  const unlinkedAccountCount = unlinkedAccounts.length;
+  const unallocated = unlinkedAccounts.reduce((sum, a) => sum + a.balance, 0);
 
   const allocationBalanceMismatch = (() => {
     const pocketSumByAccount = new Map<string, number>();
@@ -267,7 +316,7 @@ export async function getCompanyDashboardData(
       if (!alloc.accountId) continue;
       pocketSumByAccount.set(
         alloc.accountId,
-        (pocketSumByAccount.get(alloc.accountId) || 0) + alloc.pocketBalance
+        (pocketSumByAccount.get(alloc.accountId) || 0) + alloc.pocketBalance,
       );
     }
 
@@ -286,10 +335,11 @@ export async function getCompanyDashboardData(
   let transferRecommendationCount = 0;
   try {
     const insights = await computeAllocationInsights(companyId);
-    transferRecommendationCount = insights.recommendations.length +
+    transferRecommendationCount =
+      insights.recommendations.length +
       insights.pocketAdvanceRecommendations.length;
   } catch (insightsError) {
-    console.error('Transfer insights query failed:', insightsError);
+    console.error("Transfer insights query failed:", insightsError);
   }
 
   // Jangan tampilkan selisih kuning kalau tidak ada saran transfer actionable
@@ -304,15 +354,32 @@ export async function getCompanyDashboardData(
     allocationBalanceMismatch ||
     (totalsMismatch && Math.abs(unallocated) < 1);
 
+  // Keep this all-time: an older income left outside the allocation plan is
+  // still actionable even when the dashboard period changes.
+  const unallocatedIncomeSummary = await prisma.transaction.aggregate({
+    _count: { _all: true },
+    _sum: { amount: true },
+    where: whereOperatingTransactionStrict(
+      {
+        companyId,
+        type: "INCOME",
+        incomeAllocationPlan: { is: { mode: "NONE" } },
+      },
+      debtTransactionIds,
+    ),
+  });
+  const unallocatedIncomeCount = unallocatedIncomeSummary._count._all;
+  const unallocatedIncomeAmount = unallocatedIncomeSummary._sum.amount || 0;
+
   const recentTxs = await prisma.transaction.findMany({
     where: whereOperatingTransactionStrict(
       {
         companyId,
         date: { gte: period.start, lte: period.end },
       },
-      debtTransactionIds
+      debtTransactionIds,
     ),
-    orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
+    orderBy: [{ date: "desc" }, { createdAt: "desc" }],
     take: 8,
     include: { category: true, account: true },
   });
@@ -328,12 +395,19 @@ export async function getCompanyDashboardData(
     accountName: tx.account?.name || null,
   }));
 
-  const transactionCount = await prisma.transaction.count({ where: { companyId } });
+  const transactionCount = await prisma.transaction.count({
+    where: { companyId },
+  });
   const plan = await getEffectivePlanForCompany(companyId);
-  const canUseDebts = await canUseConfiguredFeature(plan, 'debts');
+  const canUseDebts = await canUseConfiguredFeature(plan, "debts");
   const debtSummary = canUseDebts
     ? await getCompanyDebtSummaries(companyId)
-    : { outstandingUtang: 0, outstandingPiutang: 0, dueSoonCount: 0, openCount: 0 };
+    : {
+        outstandingUtang: 0,
+        outstandingPiutang: 0,
+        dueSoonCount: 0,
+        openCount: 0,
+      };
 
   return {
     company: company
@@ -347,7 +421,7 @@ export async function getCompanyDashboardData(
           address: company.address,
           phone: company.phone,
           logo: company.logo ?? null,
-          avatar: isIndividual ? ownerMember?.user.avatar ?? null : null,
+          avatar: isIndividual ? (ownerMember?.user.avatar ?? null) : null,
         }
       : null,
     totalIncome,
@@ -362,12 +436,15 @@ export async function getCompanyDashboardData(
     omzetAllocations,
     totalAllocated,
     unallocated,
+    unlinkedAccountCount,
     accountBalances,
     totalBalance,
     totalsMismatch,
     allocationBalanceMismatch,
     transferRecommendationCount,
     showAllocationTransferAlert,
+    unallocatedIncomeCount,
+    unallocatedIncomeAmount,
     recentTransactions,
     transactionCount,
     canUseDebts,

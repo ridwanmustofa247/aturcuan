@@ -31,25 +31,27 @@ Dokumen ini adalah panduan utama untuk mengembangkan, menjalankan, menguji, dan 
 
 Aplikasi mobile berada di `apps/mobile` dan dibangun menggunakan:
 
-| Komponen | Teknologi |
-| --- | --- |
-| Framework | Expo SDK 54 |
-| UI native | React Native 0.81 |
-| React | React 19.1 |
-| Navigasi | Expo Router 6 |
-| Penyimpanan rahasia | Expo SecureStore |
-| Cache dan draf lokal | Expo SQLite |
-| App lock | Expo Local Authentication |
-| Pembelian langganan | React Native IAP |
-| API/backend | Next.js di root repository |
-| Database server | PostgreSQL melalui Prisma |
-| Kontrak tipe bersama | `packages/contracts` |
-| Build cloud | EAS Build |
-| Update JavaScript | EAS Update |
+| Komponen             | Teknologi                  |
+| -------------------- | -------------------------- |
+| Framework            | Expo SDK 54                |
+| UI native            | React Native 0.81          |
+| React                | React 19.1                 |
+| Navigasi             | Expo Router 6              |
+| Penyimpanan rahasia  | Expo SecureStore           |
+| Cache dan draf lokal | Expo SQLite                |
+| App lock             | Expo Local Authentication  |
+| Pembelian langganan  | React Native IAP           |
+| API/backend          | Next.js di root repository |
+| Database server      | PostgreSQL melalui Prisma  |
+| Kontrak tipe bersama | `packages/contracts`       |
+| Build cloud          | EAS Build                  |
+| Update JavaScript    | EAS Update                 |
 
 Aplikasi ini adalah UI React Native asli, bukan WebView. Backend Next.js dan PostgreSQL tetap menjadi sumber data tunggal untuk web dan mobile.
 
-Expo Go tidak cukup untuk proyek ini karena SecureStore, biometrik, Apple Sign In, SQLite, dan in-app purchase membutuhkan development build dengan modul native.
+Expo Go dapat dipakai gratis untuk menguji UI, navigasi, login email, transaksi, laporan, cache SQLite, draf, dan koneksi API. Saat runtime mendeteksi Expo Go, aplikasi otomatis tidak memuat modul native in-app purchase.
+
+Pembelian/pemulihan App Store dan Apple Sign In production dinonaktifkan pada mode ini. Gunakan development build untuk menguji integrasi toko, identitas aplikasi final, dan perilaku native yang sama dengan rilis produksi.
 
 ## Status implementasi
 
@@ -71,14 +73,14 @@ Expo Go tidak cukup untuk proyek ini karena SecureStore, biometrik, Apple Sign I
 - Billing BASIC, PRO, dan BUSINESS melalui App Store/Google Play.
 - Cache data terakhir dan draf lokal.
 - App lock setelah aplikasi berada di background selama minimal 30 detik.
+- Payroll: karyawan, absensi, draft gajian, rincian per karyawan, dan pembayaran dari rekening/kantong.
+- Marketplace: ringkasan laba, pesanan, HPP, sinkronisasi, koneksi TikTok Shop, dan pengelolaan toko. Integrasi Shopee masih berstatus segera.
 - Bearer token, refresh token berotasi, pencabutan perangkat, dan idempotensi mutasi.
 
 ### Belum termasuk rilis pertama
 
 - Invoice, pelanggan, dan produk.
 - Stok.
-- Payroll.
-- Marketplace.
 - WhatsApp bot.
 - Panel admin.
 - Ekspor file dari aplikasi.
@@ -122,6 +124,9 @@ apps/mobile/
 │   │   ├── debt-new.tsx
 │   │   ├── debts.tsx
 │   │   ├── reports.tsx
+│   │   ├── payroll.tsx
+│   │   ├── payroll-run/[id].tsx
+│   │   ├── marketplace.tsx
 │   │   ├── settings.tsx
 │   │   └── billing.tsx
 │   ├── _layout.tsx
@@ -144,7 +149,7 @@ Komponen backend terkait mobile:
 
 ```text
 packages/contracts/             # DTO dan tipe lintas web/mobile
-src/app/api/mobile/             # Auth dan verifikasi billing mobile
+src/app/api/mobile/             # Auth, OAuth marketplace, dan verifikasi billing mobile
 src/app/api/billing/            # Webhook, notifikasi, dan rekonsiliasi
 src/lib/mobile-auth.ts           # Token dan sesi mobile
 src/lib/idempotency.ts           # Proteksi mutasi ganda
@@ -173,7 +178,7 @@ prisma/schema.prisma             # Model database
 ### Untuk iOS
 
 - iPhone fisik untuk pengujian perangkat.
-- Apple Developer Program diperlukan untuk EAS device build, TestFlight, dan rilis App Store.
+- Apple Developer Program tidak diperlukan untuk mode Expo Go terbatas, tetapi tetap diperlukan untuk EAS device build, TestFlight, dan rilis App Store.
 - Mac dan Xcode diperlukan jika ingin melakukan build iOS lokal.
 - Windows tidak dapat menjalankan iOS Simulator.
 
@@ -234,13 +239,13 @@ npx eas-cli@latest login
 
 Proyek saat ini sudah terhubung ke:
 
-| Properti | Nilai |
-| --- | --- |
-| Expo project | `aturcuan-mobile` |
-| Owner | `inovasi-cuan-digital` |
-| EAS project ID | `6885626e-bce3-4c1c-8483-abf79f1cd18e` |
-| Android package | `com.aturcuan.mobile` |
-| iOS bundle ID | `com.aturcuan.mobile` |
+| Properti        | Nilai                                  |
+| --------------- | -------------------------------------- |
+| Expo project    | `aturcuan-mobile`                      |
+| Owner           | `inovasi-cuan-digital`                 |
+| EAS project ID  | `6885626e-bce3-4c1c-8483-abf79f1cd18e` |
+| Android package | `com.aturcuan.mobile`                  |
+| iOS bundle ID   | `com.aturcuan.mobile`                  |
 
 Jangan menjalankan `eas init` dengan project ID lain kecuali memang ingin memindahkan proyek.
 
@@ -262,12 +267,12 @@ Semua variabel dengan awalan `EXPO_PUBLIC_` masuk ke bundle aplikasi. Jangan men
 
 ### Memilih URL backend
 
-| Target | Contoh `EXPO_PUBLIC_API_URL` |
-| --- | --- |
-| Android Emulator | `http://10.0.2.2:3000` |
-| Android fisik pada Wi-Fi yang sama | `http://192.168.101.7:3000` |
-| iPhone fisik pada Wi-Fi yang sama | `http://192.168.101.7:3000` |
-| Preview/production | `https://app.aturcuan.com` |
+| Target                             | Contoh `EXPO_PUBLIC_API_URL` |
+| ---------------------------------- | ---------------------------- |
+| Android Emulator                   | `http://10.0.2.2:3000`       |
+| Android fisik pada Wi-Fi yang sama | `http://192.168.101.7:3000`  |
+| iPhone fisik pada Wi-Fi yang sama  | `http://192.168.101.7:3000`  |
+| Preview/production                 | `https://app.aturcuan.com`   |
 
 `10.0.2.2` adalah alamat khusus Android Emulator untuk mengakses `localhost` milik PC. Alamat tersebut tidak dapat digunakan pada perangkat fisik.
 
@@ -371,6 +376,15 @@ npm run dev -- --hostname 0.0.0.0
 
 ### Terminal 2: Metro
 
+Untuk iPhone melalui Expo Go gratis:
+
+```powershell
+cd C:\Users\ridwa\.gemini\antigravity\scratch\umkm-finance\apps\mobile
+npm run start:go
+```
+
+Untuk development build dengan semua modul native:
+
 ```powershell
 cd C:\Users\ridwa\.gemini\antigravity\scratch\umkm-finance\apps\mobile
 npx expo start --dev-client --clear --lan
@@ -378,13 +392,13 @@ npx expo start --dev-client --clear --lan
 
 Perintah berguna saat Metro aktif:
 
-| Tombol | Fungsi |
-| --- | --- |
-| `a` | Membuka aplikasi pada Android Emulator |
-| `r` | Reload aplikasi |
-| `j` | Membuka debugger |
-| `m` | Membuka development menu |
-| `Ctrl+C` | Menghentikan Metro |
+| Tombol   | Fungsi                                 |
+| -------- | -------------------------------------- |
+| `a`      | Membuka aplikasi pada Android Emulator |
+| `r`      | Reload aplikasi                        |
+| `j`      | Membuka debugger                       |
+| `m`      | Membuka development menu               |
+| `Ctrl+C` | Menghentikan Metro                     |
 
 Untuk pemakaian harian, `--clear` tidak wajib. Gunakan `--clear` setelah mengubah dependency, Babel, Metro, `.env`, atau ketika cache bermasalah.
 
@@ -491,6 +505,31 @@ Build lokal dapat memakan waktu dan membutuhkan Android SDK lengkap. EAS APK + L
 
 ## Pengujian iPhone
 
+### Expo Go gratis (mode terbatas)
+
+Mode ini tidak membutuhkan Apple Developer Program dan cocok untuk menguji sebagian besar alur aplikasi pada iPhone fisik.
+
+1. Pasang **Expo Go** dari App Store.
+2. Pastikan iPhone dan PC berada pada jaringan lokal yang sama.
+3. Atur `apps/mobile/.env` menggunakan IP LAN PC, bukan `localhost`:
+
+```dotenv
+EXPO_PUBLIC_API_URL=http://<IP-LAN-PC>:3000
+```
+
+4. Jalankan backend seperti pada bagian sebelumnya.
+5. Dari folder `apps/mobile`, jalankan:
+
+```powershell
+npm run start:go
+```
+
+6. Scan QR Metro menggunakan kamera iPhone atau pemindai di Expo Go.
+7. Izinkan Expo Go mengakses jaringan lokal saat iOS meminta izin.
+
+Gunakan login email dan kata sandi karena Apple Sign In production memiliki audience bundle aplikasi yang berbeda dari Expo Go.
+Layar paket tetap dapat dibuka, tetapi pembelian dan pemulihan App Store diganti dengan pemberitahuan mode Expo Go.
+
 ### Keterbatasan pada Windows
 
 - iOS Simulator hanya tersedia pada macOS/Xcode.
@@ -525,11 +564,11 @@ iPhone dan PC harus berada pada Wi-Fi yang sama. Gunakan IP LAN PC pada `EXPO_PU
 
 File `apps/mobile/eas.json` menyediakan tiga profile:
 
-| Profile | Tujuan | Hasil umum |
-| --- | --- | --- |
-| `development` | Coding/debug, Metro, modul native | APK/dev client internal |
-| `preview` | QA internal tanpa development menu utama | Build internal |
-| `production` | Store/TestFlight/Play Console | AAB Android atau archive iOS |
+| Profile       | Tujuan                                   | Hasil umum                   |
+| ------------- | ---------------------------------------- | ---------------------------- |
+| `development` | Coding/debug, Metro, modul native        | APK/dev client internal      |
+| `preview`     | QA internal tanpa development menu utama | Build internal               |
+| `production`  | Store/TestFlight/Play Console            | AAB Android atau archive iOS |
 
 ### Development
 
@@ -621,23 +660,23 @@ npx eas-cli@latest update --channel production --message "Perbaikan mobile produ
 
 ### Endpoint autentikasi
 
-| Method | Endpoint | Fungsi |
-| --- | --- | --- |
-| POST | `/api/mobile/auth/login` | Login email/password |
-| POST | `/api/mobile/auth/social` | Login Google/Apple |
-| POST | `/api/mobile/auth/two-factor` | Verifikasi challenge 2FA |
-| POST | `/api/mobile/auth/refresh` | Rotasi refresh token |
-| POST | `/api/mobile/auth/logout` | Cabut sesi saat ini |
-| GET | `/api/mobile/auth/me` | Profil mobile aktif |
+| Method | Endpoint                      | Fungsi                   |
+| ------ | ----------------------------- | ------------------------ |
+| POST   | `/api/mobile/auth/login`      | Login email/password     |
+| POST   | `/api/mobile/auth/social`     | Login Google/Apple       |
+| POST   | `/api/mobile/auth/two-factor` | Verifikasi challenge 2FA |
+| POST   | `/api/mobile/auth/refresh`    | Rotasi refresh token     |
+| POST   | `/api/mobile/auth/logout`     | Cabut sesi saat ini      |
+| GET    | `/api/mobile/auth/me`         | Profil mobile aktif      |
 
 Alur register/reset masih menggunakan endpoint web bersama:
 
-| Method | Endpoint |
-| --- | --- |
-| POST | `/api/auth/register` |
-| POST | `/api/auth/forgot-password` |
-| POST | `/api/auth/reset-password` |
-| POST | `/api/auth/onboarding` |
+| Method | Endpoint                    |
+| ------ | --------------------------- |
+| POST   | `/api/auth/register`        |
+| POST   | `/api/auth/forgot-password` |
+| POST   | `/api/auth/reset-password`  |
+| POST   | `/api/auth/onboarding`      |
 
 ### Device session
 
@@ -672,26 +711,29 @@ Logout:
 
 ### Tab utama
 
-| Tab | Route | Fungsi |
-| --- | --- | --- |
-| Beranda | `/(app)/(tabs)` | Ringkasan dashboard periode berjalan |
-| Transaksi | `/(app)/(tabs)/transactions` | Daftar pemasukan/pengeluaran |
-| Rekening | `/(app)/(tabs)/accounts` | Rekening, saldo, dan akses transfer |
-| Kantong | `/(app)/(tabs)/budget` | Anggaran/kantong alokasi |
-| Lainnya | `/(app)/(tabs)/more` | Utang, laporan, pengaturan, billing |
+| Tab       | Route                        | Fungsi                                                    |
+| --------- | ---------------------------- | --------------------------------------------------------- |
+| Beranda   | `/(app)/(tabs)`              | Ringkasan dashboard periode berjalan                      |
+| Transaksi | `/(app)/(tabs)/transactions` | Daftar pemasukan/pengeluaran                              |
+| Rekening  | `/(app)/(tabs)/accounts`     | Rekening, saldo, dan akses transfer                       |
+| Kantong   | `/(app)/(tabs)/budget`       | Anggaran/kantong alokasi                                  |
+| Lainnya   | `/(app)/(tabs)/more`         | Payroll, marketplace, utang, laporan, pengaturan, billing |
 
 ### Layar modal/sekunder
 
-| Layar | Route |
-| --- | --- |
-| Transaksi baru | `/(app)/transaction-new` |
-| Transfer baru | `/(app)/transfer-new` |
-| Rekening baru | `/(app)/account-new` |
-| Daftar utang-piutang | `/(app)/debts` |
-| Utang-piutang baru | `/(app)/debt-new` |
-| Laporan | `/(app)/reports` |
-| Profil/pengaturan | `/(app)/settings` |
-| Paket dan langganan | `/(app)/billing` |
+| Layar                | Route                     |
+| -------------------- | ------------------------- |
+| Transaksi baru       | `/(app)/transaction-new`  |
+| Transfer baru        | `/(app)/transfer-new`     |
+| Rekening baru        | `/(app)/account-new`      |
+| Daftar utang-piutang | `/(app)/debts`            |
+| Utang-piutang baru   | `/(app)/debt-new`         |
+| Laporan              | `/(app)/reports`          |
+| Payroll              | `/(app)/payroll`          |
+| Rincian gajian       | `/(app)/payroll-run/[id]` |
+| Marketplace          | `/(app)/marketplace`      |
+| Profil/pengaturan    | `/(app)/settings`         |
+| Paket dan langganan  | `/(app)/billing`          |
 
 ### Workspace
 
@@ -710,10 +752,10 @@ aturcuan-mobile.db
 
 Tabel lokal:
 
-| Tabel | Isi |
-| --- | --- |
+| Tabel           | Isi                                                   |
+| --------------- | ----------------------------------------------------- |
 | `cache_entries` | Respons terakhir per pengguna/workspace dan cache key |
-| `drafts` | Draf form per pengguna/workspace dan draft key |
+| `drafts`        | Draf form per pengguna/workspace dan draft key        |
 
 ### Cache
 
@@ -724,7 +766,7 @@ Tabel lokal:
 3. Meminta data terbaru dari server.
 4. Menimpa cache setelah permintaan berhasil.
 
-Cache yang tersedia meliputi dashboard, transaksi, rekening, kantong, utang, profil, workspace, perangkat, kategori, laporan, dan billing.
+Cache yang tersedia meliputi dashboard, transaksi, rekening, kantong, utang, payroll, marketplace, profil, workspace, perangkat, kategori, laporan, dan billing.
 
 ### Draf
 
@@ -766,10 +808,10 @@ Idempotensi tidak menggantikan transaction database, validasi saldo, role, limit
 
 ### SKU default
 
-| Paket | Bulanan | Tahunan |
-| --- | --- | --- |
-| BASIC | `aturcuan.basic.monthly` | `aturcuan.basic.yearly` |
-| PRO | `aturcuan.pro.monthly` | `aturcuan.pro.yearly` |
+| Paket    | Bulanan                     | Tahunan                    |
+| -------- | --------------------------- | -------------------------- |
+| BASIC    | `aturcuan.basic.monthly`    | `aturcuan.basic.yearly`    |
+| PRO      | `aturcuan.pro.monthly`      | `aturcuan.pro.yearly`      |
 | BUSINESS | `aturcuan.business.monthly` | `aturcuan.business.yearly` |
 
 Harga dan mata uang harus dibaca dari toko aplikasi. Jangan hard-code harga web ke aplikasi mobile.
@@ -784,13 +826,13 @@ Harga dan mata uang harus dibaca dari toko aplikasi. Jangan hard-code harga web 
 
 ### Endpoint
 
-| Method | Endpoint | Fungsi |
-| --- | --- | --- |
-| POST | `/api/mobile/billing/verify` | Verifikasi transaksi setelah purchase |
-| POST | `/api/mobile/billing/restore` | Restore dan sinkronkan transaksi |
-| POST | `/api/billing/apple/notifications` | App Store Server Notifications V2 |
-| POST | `/api/billing/google/notifications` | Google Play RTDN |
-| POST | `/api/billing/cron/reconcile-store` | Rekonsiliasi harian |
+| Method | Endpoint                            | Fungsi                                |
+| ------ | ----------------------------------- | ------------------------------------- |
+| POST   | `/api/mobile/billing/verify`        | Verifikasi transaksi setelah purchase |
+| POST   | `/api/mobile/billing/restore`       | Restore dan sinkronkan transaksi      |
+| POST   | `/api/billing/apple/notifications`  | App Store Server Notifications V2     |
+| POST   | `/api/billing/google/notifications` | Google Play RTDN                      |
+| POST   | `/api/billing/cron/reconcile-store` | Rekonsiliasi harian                   |
 
 Cron rekonsiliasi harus mengirim:
 
@@ -830,14 +872,14 @@ APK yang di-sideload tidak selalu merepresentasikan alur billing Play secara len
 
 Model baru:
 
-| Model | Fungsi |
-| --- | --- |
-| `DeviceSession` | Identitas dan pencabutan perangkat |
-| `MobileAuthSession` | Refresh session dan rotasi token |
-| `AuthIdentity` | Hubungan akun Google/Apple dengan user |
-| `ApiIdempotencyKey` | Ledger hasil mutasi |
-| `BillingEntitlement` | Entitlement multi-sumber |
-| `BillingWebhookEvent` | Deduplikasi event toko |
+| Model                 | Fungsi                                 |
+| --------------------- | -------------------------------------- |
+| `DeviceSession`       | Identitas dan pencabutan perangkat     |
+| `MobileAuthSession`   | Refresh session dan rotasi token       |
+| `AuthIdentity`        | Hubungan akun Google/Apple dengan user |
+| `ApiIdempotencyKey`   | Ledger hasil mutasi                    |
+| `BillingEntitlement`  | Entitlement multi-sumber               |
+| `BillingWebhookEvent` | Deduplikasi event toko                 |
 
 Jika login memberi pesan generik `Gagal masuk. Silakan coba lagi` setelah kredensial benar, periksa apakah tabel tersebut sudah ada.
 
@@ -1142,4 +1184,4 @@ Metro dan backend perlu dijalankan ulang setelah restart PC.
 
 ---
 
-Terakhir diperbarui: 27 Juli 2026.
+Terakhir diperbarui: 17 Agustus 2026.

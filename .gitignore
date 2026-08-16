@@ -52,6 +52,7 @@ prisma/backups/
 next-env.d.ts
 
 # local temp / scratch
+.expo/
 out.html
 midtrans-tnc-extract.txt
 .tmp-midtrans-pdf/

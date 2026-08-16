@@ -2,6 +2,7 @@
   "expo": {
     "name": "AturCuan",
     "slug": "aturcuan-mobile",
+    "icon": "./assets/logo-aturcuan.png",
     "scheme": "aturcuan",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -19,7 +20,8 @@
     "android": {
       "package": "com.aturcuan.mobile",
       "adaptiveIcon": {
-        "backgroundColor": "#0f766e"
+        "foregroundImage": "./assets/logo-aturcuan.png",
+        "backgroundColor": "#06060B"
       },
       "permissions": [
         "android.permission.USE_BIOMETRIC",
@@ -40,6 +42,7 @@
       "expo-build-properties"
     ],
     "experiments": {
+      "autolinkingModuleResolution": true,
       "typedRoutes": true
     },
     "extra": {

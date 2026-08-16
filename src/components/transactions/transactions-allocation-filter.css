@@ -1,0 +1,50 @@
+.transaction-allocation-filter-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin: 0.75rem 0;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid color-mix(in srgb, var(--amber) 30%, var(--border));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--amber) 7%, var(--bg-secondary));
+}
+
+.transaction-allocation-filter-copy {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.transaction-allocation-filter-copy > svg {
+  flex-shrink: 0;
+  color: var(--amber);
+}
+
+.transaction-allocation-filter-copy strong,
+.transaction-allocation-filter-copy span {
+  display: block;
+}
+
+.transaction-allocation-filter-copy strong {
+  color: var(--text-primary);
+  font-size: 0.78rem;
+}
+
+.transaction-allocation-filter-copy span {
+  margin-top: 0.1rem;
+  color: var(--text-secondary);
+  font-size: 0.68rem;
+}
+
+.transaction-allocation-filter-banner .btn {
+  flex-shrink: 0;
+}
+
+@media (max-width: 600px) {
+  .transaction-allocation-filter-banner {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}

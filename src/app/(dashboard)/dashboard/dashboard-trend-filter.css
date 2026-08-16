@@ -1,0 +1,108 @@
+.dashboard-trend-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.8rem;
+}
+
+.dashboard-trend-panel-heading {
+  min-width: 0;
+}
+
+.dashboard-trend-panel-heading > span {
+  display: block;
+  margin-bottom: 0.2rem;
+  color: var(--text-tertiary);
+  font-size: 0.6rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.dashboard-trend-panel-heading .chart-card-title {
+  margin: 0;
+}
+
+.dashboard-trend-filter-wrap {
+  min-width: 0;
+  flex: 0 1 auto;
+  display: grid;
+  justify-items: end;
+}
+
+.dashboard-trend-filter {
+  position: relative;
+  width: clamp(154px, 16vw, 178px);
+}
+
+.dashboard-trend-filter select {
+  width: 100%;
+  min-height: 34px;
+  padding: 0.45rem 2rem 0.45rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  outline: none;
+  appearance: none;
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--bg-primary) 82%, transparent);
+  font: inherit;
+  font-size: 0.68rem;
+  font-weight: 720;
+  line-height: 1;
+  cursor: pointer;
+  transition: border-color 160ms ease, background 160ms ease;
+}
+
+.dashboard-trend-filter select:hover {
+  border-color: color-mix(in srgb, var(--blue) 32%, var(--border));
+  background: var(--bg-secondary);
+}
+
+.dashboard-trend-filter select:focus-visible {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--blue) 18%, transparent);
+}
+
+.dashboard-trend-filter svg {
+  position: absolute;
+  top: 50%;
+  right: 0.65rem;
+  pointer-events: none;
+  transform: translateY(-50%);
+  color: var(--text-tertiary);
+}
+
+.dashboard-trend-filter-status {
+  display: block;
+  margin-top: 0.3rem;
+  color: var(--text-tertiary);
+  font-size: 0.58rem;
+  text-align: right;
+}
+
+@media (max-width: 900px) {
+  .dashboard-trend-panel-header {
+    flex-direction: column;
+    gap: 0.65rem;
+  }
+
+  .dashboard-trend-filter-wrap {
+    width: 100%;
+    justify-items: start;
+  }
+
+  .dashboard-trend-filter {
+    width: min(100%, 220px);
+  }
+
+  .dashboard-trend-filter-status {
+    text-align: left;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dashboard-trend-filter select {
+    transition: none;
+  }
+}

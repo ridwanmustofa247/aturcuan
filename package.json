@@ -15,6 +15,7 @@
     "postcss": "8.5.26",
     "react": "19.1.0",
     "react-dom": "19.1.0",
+    "react-native": "0.81.5",
     "valibot": "1.4.2"
   },
   "scripts": {
@@ -74,6 +75,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.3.0",
     "prisma": "^7.8.0",
+    "react-native": "0.81.5",
     "supabase": "^2.110.0",
     "typescript": "^5",
     "vitest": "^4.1.10"

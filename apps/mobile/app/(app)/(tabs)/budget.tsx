@@ -20,6 +20,7 @@ import {
   colors,
   ui,
 } from '@/components/ui';
+import { CurrencyInput } from '@/components/currency-input';
 import { useApiData } from '@/hooks/use-api-data';
 import { ApiError, apiFetch } from '@/lib/api';
 
@@ -230,6 +231,7 @@ export default function BudgetScreen() {
 
   return (
     <Screen
+      safeTop
       refreshing={budget.loading || advances.loading}
       onRefresh={() => void refreshAll()}
     >
@@ -424,12 +426,12 @@ export default function BudgetScreen() {
             <Text style={styles.fieldLabel}>
               {modal === 'safe' ? 'Saldo aman' : 'Nominal'}
             </Text>
-            <TextInput
-              style={styles.input}
-              keyboardType="number-pad"
+            <CurrencyInput
               value={amount}
-              onChangeText={(value) => setAmount(value.replace(/\D/g, ''))}
-              placeholder="Rp0"
+              onChangeValue={setAmount}
+              accessibilityLabel={
+                modal === 'safe' ? 'Saldo aman' : 'Nominal talangan'
+              }
             />
             {modal !== 'safe' ? (
               <TextInput
@@ -461,34 +463,34 @@ export default function BudgetScreen() {
 }
 
 const styles = StyleSheet.create({
-  hero: { backgroundColor: '#fffbeb', borderColor: '#fde68a' },
-  eyebrow: { color: '#b45309', fontWeight: '900', fontSize: 11, letterSpacing: 1 },
-  heroAmount: { color: '#b45309', fontWeight: '900', fontSize: 27, marginTop: 8 },
+  hero: { backgroundColor: colors.amberSoft, borderColor: colors.warningLine },
+  eyebrow: { color: colors.amber, fontWeight: '900', fontSize: 11, letterSpacing: 1 },
+  heroAmount: { color: colors.amber, fontWeight: '900', fontSize: 27, marginTop: 8 },
   heroCopy: { color: colors.muted, marginTop: 2 },
   sectionTitle: { color: colors.ink, fontWeight: '900', fontSize: 17, marginBottom: 8 },
   copy: { color: colors.muted, lineHeight: 19 },
-  upgrade: { color: '#b45309', fontSize: 12, marginTop: 8, textAlign: 'center' },
-  recommendation: { borderColor: '#bbf7d0', backgroundColor: '#f0fdf4', gap: 8 },
-  recommendationTitle: { color: '#15803d', fontWeight: '900', fontSize: 16 },
+  upgrade: { color: colors.amber, fontSize: 12, marginTop: 8, textAlign: 'center' },
+  recommendation: { borderColor: colors.brandLine, backgroundColor: colors.mintSoft, gap: 8 },
+  recommendationTitle: { color: colors.positive, fontWeight: '900', fontSize: 16 },
   buttonRow: { flexDirection: 'row', gap: 8, marginTop: 12 },
-  primaryAction: { flex: 1, alignItems: 'center', borderRadius: 10, backgroundColor: colors.brand, padding: 11 },
-  primaryActionText: { color: '#fff', fontWeight: '800' },
+  primaryAction: { flex: 1, alignItems: 'center', borderRadius: 8, backgroundColor: colors.brand, padding: 11 },
+  primaryActionText: { color: colors.white, fontWeight: '800' },
   secondaryAction: { flex: 1, alignItems: 'center', borderRadius: 10, borderWidth: 1, borderColor: colors.brand, padding: 10 },
   secondaryActionText: { color: colors.brandDark, fontWeight: '800' },
   advance: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line, paddingVertical: 13 },
   route: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 },
   routeName: { color: colors.ink, fontWeight: '800', flexShrink: 1 },
-  arrow: { color: '#d97706', fontWeight: '900' },
-  outstanding: { color: '#b45309', fontWeight: '900' },
-  reverseAction: { alignItems: 'center', justifyContent: 'center', borderRadius: 10, borderWidth: 1, borderColor: '#fecaca', paddingHorizontal: 14 },
+  arrow: { color: colors.amber, fontWeight: '900' },
+  outstanding: { color: colors.amber, fontWeight: '900' },
+  reverseAction: { alignItems: 'center', justifyContent: 'center', borderRadius: 10, borderWidth: 1, borderColor: colors.negativeLine, paddingHorizontal: 14 },
   reverseText: { color: colors.negative, fontWeight: '800' },
   modalShade: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(15,23,42,0.46)' },
-  modalCard: { maxHeight: '90%', backgroundColor: colors.card, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, gap: 10 },
+  modalCard: { maxHeight: '90%', backgroundColor: colors.card, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20, gap: 10 },
   modalTitle: { color: colors.ink, fontSize: 22, fontWeight: '900', marginBottom: 4 },
   fieldLabel: { color: colors.ink, fontWeight: '800', fontSize: 13, marginTop: 4 },
   choices: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },
   choice: { borderRadius: 999, borderWidth: 1, borderColor: colors.line, paddingVertical: 8, paddingHorizontal: 12 },
-  choiceActive: { borderColor: colors.brand, backgroundColor: '#ccfbf1' },
+  choiceActive: { borderColor: colors.brand, backgroundColor: colors.mintSoft },
   choiceText: { color: colors.muted, fontWeight: '700' },
   choiceTextActive: { color: colors.brandDark },
   input: { borderWidth: 1, borderColor: colors.line, borderRadius: 11, paddingHorizontal: 13, paddingVertical: 12, color: colors.ink },
