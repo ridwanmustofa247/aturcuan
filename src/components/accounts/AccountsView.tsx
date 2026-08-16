@@ -636,15 +636,6 @@ export default function AccountsView() {
             style={{ marginTop: '6px', fontSize: '0.72rem', color: 'var(--text-secondary)' }}
           >
             <span>Kantong tertaut: {formatCurrency(summary.pocketTotal)}</span>
-            <span
-              style={{
-                color: summary.difference >= 0 ? 'var(--emerald)' : 'var(--rose)',
-                fontWeight: 600,
-              }}
-            >
-              {summary.difference >= 0 ? 'Rek +' : 'Rek −'}
-              {formatCurrency(Math.abs(summary.difference))}
-            </span>
             {summary.linkedAllocations.length > 0 && (
               <div style={{ marginTop: '4px', color: 'var(--text-muted)' }}>
                 {summary.linkedAllocations.map((a) => a.name).join(', ')}
@@ -1110,18 +1101,12 @@ export default function AccountsView() {
                               ({alloc.percentage || 0}%)
                             </span>
                           </div>
-                          <div style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)', marginTop: '4px' }}>
-                            Saldo kantong:{' '}
-                            <span className="currency" style={{ fontWeight: 600 }}>
-                              {formatCurrency(alloc.pocketBalance)}
-                            </span>
-                            {alloc.monthIn != null && (
-                              <>
-                                {' · '}Masuk {formatCurrency(alloc.monthIn)} · Keluar{' '}
-                                {formatCurrency(alloc.monthOut || 0)}
-                              </>
-                            )}
-                          </div>
+                          {alloc.monthIn != null && (
+                            <div style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)', marginTop: '4px' }}>
+                              Masuk {formatCurrency(alloc.monthIn)} · Keluar{' '}
+                              {formatCurrency(alloc.monthOut || 0)}
+                            </div>
+                          )}
                           <div style={{ fontSize: '0.8125rem', color: 'var(--text-secondary)', marginTop: '4px' }}>
                             {alloc.accountName ? (
                               <>
@@ -1134,20 +1119,22 @@ export default function AccountsView() {
                           </div>
                         </div>
                       </div>
-                      {alloc.difference != null && (
+                      <div className="allocation-diff" style={{ flexShrink: 0 }}>
+                        <div style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>
+                          Saldo kantong
+                        </div>
                         <div
-                          className="allocation-diff currency"
+                          className="currency"
                           style={{
+                            marginTop: '2px',
                             fontSize: '0.875rem',
-                            fontWeight: 600,
-                            color: alloc.difference >= 0 ? 'var(--emerald)' : 'var(--rose)',
-                            flexShrink: 0,
+                            fontWeight: 700,
+                            color: 'var(--blue)',
                           }}
                         >
-                          {alloc.difference >= 0 ? 'Rek +' : 'Rek −'}
-                          {formatCurrency(Math.abs(alloc.difference))}
+                          {formatCurrency(alloc.pocketBalance)}
                         </div>
-                      )}
+                      </div>
                     </div>
                   ))}
                 </div>
