@@ -705,12 +705,16 @@
 
 .dashboard-compact-balance-title small {
   color: var(--text-secondary);
-  font-size: 0.62rem;
+  font-size: 0.7rem;
+  font-weight: 650;
 }
 
 .dashboard-compact-balance-title strong {
   margin-top: 0.1rem;
-  font-size: 0.9rem;
+  color: var(--emerald);
+  font-size: 1.5rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
 }
 
 .dashboard-compact-balance-header > a,
@@ -718,8 +722,7 @@
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
-  color: var(--blue);
-  font-size: 0.66rem;
+  font-size: 0.72rem;
   font-weight: 750;
   text-decoration: none;
   white-space: nowrap;
@@ -732,8 +735,8 @@
 .dashboard-compact-balance-row {
   min-width: 0;
   gap: 0.55rem;
-  min-height: 48px;
-  padding: 0.48rem 0;
+  min-height: 52px;
+  padding: 0.52rem 0;
 }
 
 .dashboard-compact-balance-row + .dashboard-compact-balance-row {
@@ -761,13 +764,14 @@
 }
 
 .dashboard-compact-balance-name strong {
-  font-size: 0.74rem;
+  font-size: 1rem;
+  font-weight: 750;
 }
 
 .dashboard-compact-balance-name strong em {
   margin-left: 0.25rem;
   color: var(--text-tertiary);
-  font-size: 0.61rem;
+  font-size: 0.75rem;
   font-style: normal;
   font-weight: 650;
 }
@@ -775,13 +779,14 @@
 .dashboard-compact-balance-name small {
   margin-top: 0.12rem;
   color: var(--text-tertiary);
-  font-size: 0.61rem;
+  font-size: 0.68rem;
 }
 
 .dashboard-compact-balance-row > strong {
   flex-shrink: 0;
-  color: var(--text-primary);
-  font-size: 0.74rem;
+  color: var(--blue);
+  font-size: 1rem;
+  font-weight: 800;
 }
 
 .dashboard-compact-balance-row > strong.is-negative {
