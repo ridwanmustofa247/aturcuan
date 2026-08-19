@@ -28,6 +28,7 @@ import UserAccountMenu from '@/components/UserAccountMenu';
 import BrandLogo from '@/components/BrandLogo';
 import MobileDashboardHeader from '@/components/MobileDashboardHeader';
 import TrialBanner from '@/components/TrialBanner';
+import SubscriptionExpiryBanner from '@/components/SubscriptionExpiryBanner';
 import TwoFactorSensitiveProvider from '@/components/TwoFactorSensitiveProvider';
 import DeviceSessionSync from '@/components/DeviceSessionSync';
 import SubscriptionCapabilitiesProvider, {
@@ -422,6 +423,7 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
         <MobileDashboardHeader pathname={pathname} onMenuClick={() => setIsSidebarOpen(true)} />
         <main className={`main-content${GLOBAL_PAGE_HEADER_ROUTES.has(pathname) ? ' global-page-header' : ''}`}>
           <TrialBanner />
+          <SubscriptionExpiryBanner />
           {children}
         </main>
       </div>

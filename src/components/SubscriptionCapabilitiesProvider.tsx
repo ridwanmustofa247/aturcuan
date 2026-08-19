@@ -19,12 +19,16 @@ import { fetchJson, financeQueryKeys } from '@/lib/web-query';
 type CapabilitiesResponse = {
   effectivePlan: SubscriptionPlan;
   limits: PlanLimits;
+  subscriptionStatus: string;
+  currentPeriodEnd: string | null;
 };
 
 type SubscriptionCapabilitiesValue = {
   loading: boolean;
   effectivePlan: SubscriptionPlan;
   limits: PlanLimits;
+  subscriptionStatus: string;
+  currentPeriodEnd: string | null;
   features: PlanLimits['features'];
   canUse: (feature: SubscriptionFeature) => boolean;
   refresh: () => Promise<void>;
@@ -40,10 +44,15 @@ export default function SubscriptionCapabilitiesProvider({
 }) {
   const { data: session, status } = useSession();
   const sessionUser = session?.user as
-    | { companyId?: string | null; effectivePlan?: string | null }
+    | {
+        companyId?: string | null;
+        effectivePlan?: string | null;
+        subscriptionStatus?: string | null;
+      }
     | undefined;
   const companyId = sessionUser?.companyId || null;
   const fallbackPlan = normalizePlan(sessionUser?.effectivePlan);
+  const fallbackSubscriptionStatus = sessionUser?.subscriptionStatus || 'ACTIVE';
   const enabled = status === 'authenticated' && Boolean(companyId);
   const query = useQuery({
     queryKey: financeQueryKeys.capabilities(companyId || 'none'),
@@ -60,17 +69,21 @@ export default function SubscriptionCapabilitiesProvider({
 
   const effectivePlan = queryData?.effectivePlan || fallbackPlan;
   const limits = queryData?.limits || PLAN_LIMITS[effectivePlan];
+  const subscriptionStatus = queryData?.subscriptionStatus || fallbackSubscriptionStatus;
+  const currentPeriodEnd = queryData?.currentPeriodEnd || null;
   const loading = enabled ? isPending : false;
   const value = useMemo<SubscriptionCapabilitiesValue>(
     () => ({
       loading,
       effectivePlan,
       limits,
+      subscriptionStatus,
+      currentPeriodEnd,
       features: limits.features,
       canUse: (feature) => limits.features[feature],
       refresh,
     }),
-    [effectivePlan, limits, loading, refresh]
+    [currentPeriodEnd, effectivePlan, limits, loading, refresh, subscriptionStatus]
   );
 
   return (

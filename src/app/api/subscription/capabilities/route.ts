@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { requireCompanyAccess } from '@/lib/api-auth';
 import { getConfiguredPlanLimits } from '@/lib/subscription/plan-entitlements';
-import { getEffectivePlanForCompany } from '@/lib/subscription/service';
+import { getCompanySubscription } from '@/lib/subscription/service';
+import { resolveEffectivePlan } from '@/lib/subscription/trial';
 import { getCachedCompanyView } from '@/lib/cache/company-view-cache';
 
 export async function GET() {
@@ -16,9 +17,15 @@ export async function GET() {
         dependencies: ['company-subscription', 'global-plan-config'],
       },
       async () => {
-        const effectivePlan = await getEffectivePlanForCompany(companyId);
+        const subscription = await getCompanySubscription(companyId);
+        const effectivePlan = resolveEffectivePlan(subscription);
         const limits = await getConfiguredPlanLimits(effectivePlan);
-        return { effectivePlan, limits };
+        return {
+          effectivePlan,
+          limits,
+          subscriptionStatus: subscription.status,
+          currentPeriodEnd: subscription.currentPeriodEnd?.toISOString() ?? null,
+        };
       }
     );
     return NextResponse.json(capabilities);
