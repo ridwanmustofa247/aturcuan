@@ -14,6 +14,7 @@ import {
   Layers,
   Receipt,
   FolderTree,
+  RefreshCw,
   X,
   ArrowRight,
 } from 'lucide-react';
@@ -254,6 +255,7 @@ export default function BillingPage() {
 
   const canTrial = isOwner && data.canStartTrial;
   const isTrialing = data.subscription.status === 'TRIALING';
+  const canRenew = isOwner && data.effectivePlan !== 'FREE' && !isTrialing;
   const presentationByPlan = new Map(
     (data.planPresentations || []).map((presentation) => [
       presentation.plan,
@@ -546,6 +548,17 @@ export default function BillingPage() {
               Naik ke {planDisplayName('BUSINESS')}
             </button>
           )}
+          {canRenew && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={!!actionLoading || !data.midtransConfigured}
+              onClick={() => setCompareOpen(true)}
+            >
+              {actionLoading ? <Loader2 size={16} className="spin" /> : <RefreshCw size={16} />}
+              Perpanjang {planDisplayName(data.effectivePlan)}
+            </button>
+          )}
           {isOwner && data.effectivePlan === 'BUSINESS' && !isTrialing && (
             <span className="billing-active-pill">
               <Check size={14} /> Plan tertinggi
@@ -754,11 +767,16 @@ export default function BillingPage() {
                         const isCurrent = data.effectivePlan === plan;
                         const isLower = !isCurrent && planAtLeast(data.effectivePlan, plan);
                         const isHigher = !isCurrent && !planAtLeast(data.effectivePlan, plan);
+                        const isRenewableCurrent = isCurrent && plan !== 'FREE' && !isTrialing;
                         const isRecommended = isRecommendedPlan(plan);
                         const ctaLabel =
-                          billingInterval === 'yearly'
-                            ? `Bayar ${planDisplayName(plan)}/thn`
-                            : `Upgrade ${planDisplayName(plan)}`;
+                          isRenewableCurrent
+                            ? `Perpanjang ${planDisplayName(plan)}${
+                                billingInterval === 'yearly' ? '/thn' : ''
+                              }`
+                            : billingInterval === 'yearly'
+                              ? `Bayar ${planDisplayName(plan)}/thn`
+                              : `Upgrade ${planDisplayName(plan)}`;
                         return (
                           <td
                             key={plan}
@@ -771,9 +789,21 @@ export default function BillingPage() {
                               .join(' ')}
                           >
                             {isCurrent ? (
-                              <button type="button" className="btn btn-secondary btn-sm" disabled>
-                                <Check size={14} /> Aktif
-                              </button>
+                              isRenewableCurrent && isOwner ? (
+                                <button
+                                  type="button"
+                                  className="btn btn-primary btn-sm"
+                                  disabled={!!actionLoading || !data.midtransConfigured}
+                                  onClick={() => handleCheckout(plan)}
+                                >
+                                  {actionLoading === plan ? <Loader2 size={14} className="spin" /> : null}
+                                  {data.midtransConfigured ? ctaLabel : 'Belum siap'}
+                                </button>
+                              ) : (
+                                <button type="button" className="btn btn-secondary btn-sm" disabled>
+                                  <Check size={14} /> Aktif
+                                </button>
+                              )
                             ) : isLower ? (
                               <button type="button" className="btn btn-secondary btn-sm" disabled>
                                 {plan === 'FREE' ? 'Dasar' : 'Termasuk'}

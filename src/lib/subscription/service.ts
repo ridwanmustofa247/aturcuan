@@ -1,7 +1,7 @@
 import { startOfMonth, endOfMonth } from 'date-fns';
 import { prisma } from '@/lib/prisma';
-import { nextBillingPeriodEnd } from '@/lib/billing/common';
-import type { SubscriptionPlan, SubscriptionRecord } from './types';
+import { nextBillingPeriodEnd, nextPaidSubscriptionPeriodEnd } from '@/lib/billing/common';
+import type { BillingInterval, SubscriptionPlan, SubscriptionRecord } from './types';
 import { resolveEffectivePlan } from './trial';
 import { normalizePlan } from './plans';
 import { invalidateCompanySubscription } from '@/lib/cache/company-view-cache';
@@ -133,10 +133,19 @@ export async function activatePaidSubscription(input: {
   companyId: string;
   plan: Exclude<SubscriptionPlan, 'FREE'>;
   orderId: string;
+  interval?: BillingInterval;
   periodEnd?: Date;
 }) {
-  const periodEnd = input.periodEnd ?? nextBillingPeriodEnd();
   const { companyId, plan, orderId } = input;
+  const existing = input.interval
+    ? await prisma.subscription.findUnique({
+        where: { companyId },
+        select: { plan: true, status: true, currentPeriodEnd: true },
+      })
+    : null;
+  const periodEnd = input.interval
+    ? nextPaidSubscriptionPeriodEnd(existing, plan, input.interval)
+    : input.periodEnd ?? nextBillingPeriodEnd();
 
   await prisma.subscription.upsert({
     where: { companyId },

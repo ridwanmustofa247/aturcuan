@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
-import { nextBillingPeriodEnd } from '@/lib/billing/common';
 import {
   isSuccessfulMidtransPayment,
   isTerminalMidtransFailure,
@@ -125,7 +124,7 @@ export async function POST(req: Request) {
       companyId: snapshot.companyId,
       plan,
       orderId,
-      periodEnd: nextBillingPeriodEnd(new Date(), interval),
+      interval,
     });
     await prisma.billingCheckoutSession.update({
       where: { orderId },

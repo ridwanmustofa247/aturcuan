@@ -56,3 +56,31 @@ export function parseOrderMetadata(orderId: string): {
     interval: match[3].toUpperCase() === 'Y' ? 'yearly' : 'monthly',
   };
 }
+
+type ExistingSubscriptionForRenewal = {
+  plan?: string | null;
+  status?: string | null;
+  currentPeriodEnd?: Date | null;
+};
+
+/**
+ * Keeps an already-active subscription's remaining time when the owner buys
+ * the same plan again. Expired subscriptions start a fresh period from now.
+ */
+export function nextPaidSubscriptionPeriodEnd(
+  existing: ExistingSubscriptionForRenewal | null | undefined,
+  plan: Exclude<SubscriptionPlan, 'FREE'>,
+  interval: BillingInterval,
+  now = new Date()
+) {
+  const existingPeriodEnd = existing?.currentPeriodEnd;
+  const canExtendExistingPeriod = Boolean(
+    existing?.plan === plan &&
+      existing?.status !== 'TRIALING' &&
+      existingPeriodEnd &&
+      existingPeriodEnd > now
+  );
+
+  const baseDate = canExtendExistingPeriod && existingPeriodEnd ? existingPeriodEnd : now;
+  return nextBillingPeriodEnd(baseDate, interval);
+}
