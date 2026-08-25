@@ -29,15 +29,6 @@ export async function POST(
       { status: 404 },
     );
   }
-  if (platform === "SHOPEE") {
-    return NextResponse.json(
-      {
-        error: "Integrasi Shopee sedang menunggu onboarding Open Shopee.",
-        code: "COMING_SOON",
-      },
-      { status: 409 },
-    );
-  }
 
   try {
     const origin = getAppBaseUrl(new URL(request.url).origin);

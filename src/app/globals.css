@@ -13737,22 +13737,6 @@ select option:checked {
   opacity: 0.72;
 }
 
-.marketplace-platform-filter .btn.is-coming-soon {
-  gap: 6px;
-}
-
-.marketplace-platform-coming-soon {
-  padding: 2px 5px;
-  border: 1px solid color-mix(in srgb, #f59e0b 28%, var(--border));
-  border-radius: 999px;
-  color: #fbbf24;
-  background: color-mix(in srgb, #f59e0b 12%, transparent);
-  font-size: 0.58rem;
-  font-weight: 800;
-  letter-spacing: 0.04em;
-  line-height: 1.1;
-  text-transform: uppercase;
-}
 
 .marketplace-platform-control {
   display: inline-flex;
@@ -15270,14 +15254,6 @@ select option:checked {
   background: color-mix(in srgb, var(--surface) 84%, transparent);
 }
 
-.marketplace-connect-card.is-coming-soon {
-  border-color: color-mix(in srgb, #f59e0b 30%, var(--border));
-  background: color-mix(in srgb, #f59e0b 4%, var(--surface));
-}
-
-.marketplace-connect-card.is-coming-soon::before {
-  background: linear-gradient(90deg, #f59e0b, #fbbf24 55%, transparent);
-}
 
 .marketplace-connect-copy {
   min-width: 0;
@@ -15300,38 +15276,8 @@ select option:checked {
   text-transform: uppercase;
 }
 
-.marketplace-coming-soon-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 7px;
-  border: 1px solid color-mix(in srgb, #f59e0b 28%, var(--border));
-  border-radius: 999px;
-  color: #fbbf24;
-  background: color-mix(in srgb, #f59e0b 12%, transparent);
-  font-size: 0.62rem;
-  font-weight: 800;
-  letter-spacing: 0.04em;
-  line-height: 1;
-  text-transform: uppercase;
-}
 
-.marketplace-coming-soon-note {
-  display: block;
-  margin-top: 10px;
-  color: var(--text-muted);
-  font-size: 0.74rem;
-  line-height: 1.45;
-}
 
-.marketplace-connect-disabled,
-.marketplace-connect-disabled:disabled {
-  cursor: not-allowed;
-  opacity: 1;
-  border-color: color-mix(in srgb, #f59e0b 28%, var(--border));
-  color: #fbbf24;
-  background: color-mix(in srgb, #f59e0b 9%, var(--surface));
-}
 
 .marketplace-connection-copy > span,
 .marketplace-connect-card > div > span {

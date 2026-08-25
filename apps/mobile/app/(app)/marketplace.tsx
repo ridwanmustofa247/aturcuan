@@ -302,7 +302,9 @@ export default function MarketplaceScreen() {
   const [savingCost, setSavingCost] = useState(false);
   const [syncingId, setSyncingId] = useState<string | null>(null);
   const [syncStage, setSyncStage] = useState("");
-  const [connecting, setConnecting] = useState(false);
+  const [connectingPlatform, setConnectingPlatform] = useState<
+    Exclude<Platform, "ALL"> | null
+  >(null);
 
   const range = rangeForPeriod(period);
   const platformParam = platform === "ALL" ? "" : `&platform=${platform}`;
@@ -441,11 +443,13 @@ export default function MarketplaceScreen() {
     }
   };
 
-  const connectTikTok = async () => {
-    setConnecting(true);
+  const connectMarketplace = async (
+    marketplacePlatform: Exclude<Platform, "ALL">,
+  ) => {
+    setConnectingPlatform(marketplacePlatform);
     try {
       const result = await apiFetch<{ authorizationUrl: string }>(
-        "/api/mobile/marketplace/connect/tiktok_shop",
+        `/api/mobile/marketplace/connect/${marketplacePlatform.toLowerCase()}`,
         { method: "POST", body: "{}" },
       );
       await WebBrowser.openBrowserAsync(result.authorizationUrl);
@@ -456,7 +460,7 @@ export default function MarketplaceScreen() {
         error instanceof Error ? error.message : "Silakan coba lagi.",
       );
     } finally {
-      setConnecting(false);
+      setConnectingPlatform(null);
     }
   };
 
@@ -1071,15 +1075,15 @@ export default function MarketplaceScreen() {
             </View>
             <Pressable
               accessibilityRole="button"
-              disabled={connecting}
-              onPress={() => void connectTikTok()}
+              disabled={Boolean(connectingPlatform)}
+              onPress={() => void connectMarketplace("TIKTOK_SHOP")}
               style={({ pressed }) => [
                 styles.connectButton,
                 pressed && styles.pressed,
               ]}
             >
               <Text style={styles.connectButtonText}>
-                {connecting ? "Membuka…" : "Hubungkan"}
+                {connectingPlatform === "TIKTOK_SHOP" ? "Membuka…" : "Hubungkan"}
               </Text>
             </Pressable>
           </Card>
@@ -1095,10 +1099,22 @@ export default function MarketplaceScreen() {
             <View style={styles.connectCopy}>
               <Text style={styles.connectTitle}>Shopee</Text>
               <Text style={styles.connectText}>
-                Menunggu persetujuan onboarding Open Shopee.
+                Otorisasi dibuka melalui browser aman Shopee.
               </Text>
             </View>
-            <Pill label="Segera" tone="warning" />
+            <Pressable
+              accessibilityRole="button"
+              disabled={Boolean(connectingPlatform)}
+              onPress={() => void connectMarketplace("SHOPEE")}
+              style={({ pressed }) => [
+                styles.connectButton,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text style={styles.connectButtonText}>
+                {connectingPlatform === "SHOPEE" ? "Membuka…" : "Hubungkan"}
+              </Text>
+            </Pressable>
           </Card>
         </>
       ) : null}
