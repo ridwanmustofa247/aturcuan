@@ -71,6 +71,72 @@ describe('Shopee provider contract', () => {
     );
   });
 
+  it('membaca respons token Shopee yang berada di root JSON', async () => {
+    vi.stubEnv('SHOPEE_PARTNER_ID', '123');
+    vi.stubEnv('SHOPEE_PARTNER_KEY', 'secret');
+    vi.stubEnv('SHOPEE_API_BASE_URL', 'https://openplatform.sandbox.test-stable.shopee.sg');
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({
+        access_token: 'access-token',
+        refresh_token: 'refresh-token',
+        expire_in: 14_400,
+      }))
+      .mockResolvedValueOnce(Response.json({
+        response: { shop_name: 'Toko Sandbox', region: 'ID', currency: 'IDR' },
+      }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await shopeeProvider.exchangeAuthorizationCode({
+      code: 'authorization-code',
+      shopId: '987',
+      redirectUri: 'https://aturcuan.com/api/marketplace/callback/shopee',
+    });
+
+    expect(result).toMatchObject({
+      credentials: {
+        accessToken: 'access-token',
+        refreshToken: 'refresh-token',
+        shopId: '987',
+      },
+      shopName: 'Toko Sandbox',
+      region: 'ID',
+      currency: 'IDR',
+    });
+    const tokenUrl = new URL(fetchMock.mock.calls[0][0]);
+    expect(tokenUrl.origin + tokenUrl.pathname).toBe(
+      'https://openplatform.sandbox.test-stable.shopee.sg/api/v2/auth/token/get'
+    );
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+      code: 'authorization-code',
+      shop_id: 987,
+      partner_id: 123,
+    });
+  });
+
+  it('membaca respons refresh token Shopee yang berada di root JSON', async () => {
+    vi.stubEnv('SHOPEE_PARTNER_ID', '123');
+    vi.stubEnv('SHOPEE_PARTNER_KEY', 'secret');
+    vi.stubEnv('SHOPEE_API_BASE_URL', 'https://openplatform.sandbox.test-stable.shopee.sg');
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({
+      access_token: 'new-access-token',
+      refresh_token: 'new-refresh-token',
+      expire_in: 14_400,
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await shopeeProvider.refreshCredentials({
+      accessToken: 'old-access-token',
+      refreshToken: 'refresh-token',
+      shopId: '987',
+    });
+
+    expect(result.credentials).toEqual({
+      accessToken: 'new-access-token',
+      refreshToken: 'new-refresh-token',
+      shopId: '987',
+    });
+  });
+
   it('menormalisasi order dan item Shopee', () => {
     const order = normalizeShopeeOrder({
       order_sn: 'SHP-1',

@@ -104,7 +104,12 @@ async function postJson(
 
 function unwrapResponse(payload: JsonObject) {
   if (payload.error) throw new Error(`Shopee API: ${text(payload.message, text(payload.error))}`);
-  return object(payload.response);
+  // Shop endpoints use { response: {...} }, while the auth token endpoints
+  // return their token fields at the root of the JSON response.
+  const response = payload.response;
+  return response && typeof response === 'object' && !Array.isArray(response)
+    ? (response as JsonObject)
+    : payload;
 }
 
 export function normalizeShopeeOrder(value: unknown): NormalizedOrder {
