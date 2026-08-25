@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/lib/api-auth', () => ({
   requireCompanyAccess: mocks.requireCompanyAccess,
 }));
-import { requireMarketplaceAccess } from './access';
+import { canAccessMarketplacePlatform, requireMarketplaceAccess, SHOPEE_COMING_SOON_CODE } from './access';
 
 const companyAccess = {
   ok: true as const,
@@ -21,6 +21,7 @@ const companyAccess = {
     session: {},
     twoFactorEnabled: false,
     twoFactorVerified: true,
+    isSuperAdmin: false,
   },
 };
 
@@ -45,5 +46,24 @@ describe('requireMarketplaceAccess', () => {
     };
     mocks.requireCompanyAccess.mockResolvedValue(denied);
     await expect(requireMarketplaceAccess()).resolves.toBe(denied);
+  });
+
+  it('membatasi Shopee untuk user yang bukan super admin', async () => {
+    const result = await requireMarketplaceAccess({ platform: 'SHOPEE' });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.response.status).toBe(403);
+      await expect(result.response.json()).resolves.toMatchObject({
+        code: SHOPEE_COMING_SOON_CODE,
+      });
+    }
+    expect(mocks.requireCompanyAccess).toHaveBeenCalledWith({ feature: 'marketplace' });
+  });
+
+  it('tetap mengizinkan TikTok dan Shopee untuk super admin', () => {
+    expect(canAccessMarketplacePlatform({ isSuperAdmin: false }, 'TIKTOK_SHOP')).toBe(true);
+    expect(canAccessMarketplacePlatform({ isSuperAdmin: false }, 'SHOPEE')).toBe(false);
+    expect(canAccessMarketplacePlatform({ isSuperAdmin: true }, 'SHOPEE')).toBe(true);
   });
 });

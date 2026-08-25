@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { Prisma } from '@prisma/client';
-import { requireMarketplaceAccess } from '@/lib/marketplace/access';
+import { canAccessMarketplacePlatform, requireMarketplaceAccess, shopeeComingSoonResponse } from '@/lib/marketplace/access';
 import {
   averageMarketplaceFeeRate,
   estimateMarketplaceFee,
@@ -29,6 +29,35 @@ export async function GET(request: Request) {
   const status = query.get('status')?.trim().toUpperCase() || undefined;
   const profit = query.get('profit');
   const payment = query.get('payment');
+  if (platformValue && !platform) {
+    return NextResponse.json({ error: 'Platform tidak valid' }, { status: 400 });
+  }
+  if (!canAccessMarketplacePlatform(authResult.auth, platform)) {
+    return shopeeComingSoonResponse();
+  }
+
+  const requestedConnection = connectionId
+    ? await prisma.marketplaceConnection.findFirst({
+        where: {
+          id: connectionId,
+          companyId: authResult.auth.companyId,
+        },
+        select: { platform: true },
+      })
+    : null;
+  if (!canAccessMarketplacePlatform(authResult.auth, requestedConnection?.platform)) {
+    return shopeeComingSoonResponse();
+  }
+
+  const connectionWhere: Prisma.MarketplaceConnectionWhereInput = {
+    ...(connectionId ? { id: connectionId } : {}),
+    ...(platform
+      ? { platform }
+      : !authResult.auth.isSuperAdmin
+        ? { platform: { not: 'SHOPEE' } }
+        : {}),
+  };
+
 
   // Drop phantom HPP left by older wrong SKU matching before rendering.
   await sanitizeMarketplaceOrderCosts({
@@ -38,8 +67,7 @@ export async function GET(request: Request) {
 
   const baseWhere: Prisma.MarketplaceOrderWhereInput = {
     companyId: authResult.auth.companyId,
-    ...(connectionId ? { connectionId } : {}),
-    ...(platform ? { connection: { platform } } : {}),
+    ...(Object.keys(connectionWhere).length ? { connection: connectionWhere } : {}),
     ...(from || to
       ? {
           orderedAt: {
@@ -104,8 +132,7 @@ export async function GET(request: Request) {
       where: {
         companyId: authResult.auth.companyId,
         marketplaceFee: { gt: 0 },
-        ...(connectionId ? { connectionId } : {}),
-        ...(platform ? { connection: { platform } } : {}),
+        ...(Object.keys(connectionWhere).length ? { connection: connectionWhere } : {}),
       },
       select: {
         marketplaceFee: true,

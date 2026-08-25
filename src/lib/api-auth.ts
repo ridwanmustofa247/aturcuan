@@ -23,6 +23,8 @@ export type SessionUser = {
   isMobile: boolean;
   twoFactorEnabled: boolean;
   twoFactorVerified: boolean;
+  /** Loaded from the database for server-side privileged feature checks. */
+  isSuperAdmin: boolean;
 };
 
 export type CompanyAuth = SessionUser & {
@@ -93,6 +95,7 @@ export async function requireSession(
       name: true,
       avatar: true,
       activeCompanyId: true,
+      isSuperAdmin: true,
       twoFactorEnabled: true,
       twoFactorVerifiedAt: true,
       authVersion: true,
@@ -155,6 +158,7 @@ export async function requireSession(
       isMobile: Boolean(mobileSession),
       twoFactorEnabled: dbUser.twoFactorEnabled,
       twoFactorVerified,
+      isSuperAdmin: dbUser.isSuperAdmin,
     },
   };
 }
@@ -175,6 +179,7 @@ export async function requireCompanyAccess(
     where: { id: auth.userId },
     select: {
       activeCompanyId: true,
+      isSuperAdmin: true,
       members: {
         include: { company: { select: { id: true, name: true } } },
         orderBy: { id: 'asc' },
@@ -245,6 +250,9 @@ export async function requireCompanyAccess(
     ok: true,
     auth: {
       ...auth,
+      // Reload this flag with the company membership so a stale session cannot
+      // retain privileged marketplace access after it has been revoked.
+      isSuperAdmin: dbUser.isSuperAdmin,
       companyId: membership.companyId,
       role: membership.role,
     },

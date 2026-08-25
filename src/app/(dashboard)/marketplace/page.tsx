@@ -333,6 +333,7 @@ export default function MarketplacePage() {
   const isSuperAdmin = Boolean(
     (session?.user as { isSuperAdmin?: boolean } | undefined)?.isSuperAdmin
   );
+  const visiblePlatforms: Platform[] = isSuperAdmin ? ['TIKTOK_SHOP', 'SHOPEE'] : ['TIKTOK_SHOP'];
   const [tab, setTab] = useState<Tab>('overview');
   const [selectedPlatform, setSelectedPlatform] = useState<Platform>('TIKTOK_SHOP');
   const [syncRange, setSyncRange] = useState<SyncDateRange>(() => defaultSyncDateRange());
@@ -1224,7 +1225,7 @@ export default function MarketplacePage() {
         <div className="marketplace-platform-control">
           <span className="marketplace-platform-label">Data dari</span>
           <div className="marketplace-platform-filter" role="group" aria-label="Pilih sumber data marketplace">
-            {(['TIKTOK_SHOP', 'SHOPEE'] as const).map((platform) => (
+            {visiblePlatforms.map((platform) => (
               <button
                 key={platform}
                 type="button"
@@ -1998,7 +1999,10 @@ export default function MarketplacePage() {
           <ConnectCard
             platform="shopee"
             title="Shopee Seller Center"
-            copy="Hubungkan akun Shopee untuk menyinkronkan pesanan, produk, dan keuangan."
+            copy={isSuperAdmin
+              ? 'Hubungkan akun Shopee untuk menyinkronkan pesanan, produk, dan keuangan.'
+              : 'Integrasi Shopee sedang dalam pengembangan.'}
+            comingSoon={!isSuperAdmin}
           />
           <ConnectCard platform="tiktok_shop" title="TikTok Shop" copy="Pesanan, finance/settlement, produk, dan Shop Ads. Aktifkan scope Product, Order, dan Finance di Partner Center." />
         </div>
@@ -2270,10 +2274,12 @@ function ConnectCard({
   platform,
   title,
   copy,
+  comingSoon = false,
 }: {
   platform: string;
   title: string;
   copy: string;
+  comingSoon?: boolean;
 }) {
   return (
     <div
@@ -2287,9 +2293,13 @@ function ConnectCard({
         <h3>{title}</h3>
         <p>{copy}</p>
       </div>
-      <a href={`/api/marketplace/connect/${platform}`} className="btn btn-secondary">
-        <Link2 size={16} /> Hubungkan
-      </a>
+      {comingSoon ? (
+        <span className="badge amber">Coming Soon</span>
+      ) : (
+        <a href={`/api/marketplace/connect/${platform}`} className="btn btn-secondary">
+          <Link2 size={16} /> Hubungkan
+        </a>
+      )}
     </div>
   );
 }

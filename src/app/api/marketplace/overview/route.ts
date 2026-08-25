@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { endOfMonth, startOfMonth } from 'date-fns';
-import { requireMarketplaceAccess } from '@/lib/marketplace/access';
+import { canAccessMarketplacePlatform, requireMarketplaceAccess, shopeeComingSoonResponse } from '@/lib/marketplace/access';
 import { getMarketplaceOverview } from '@/lib/marketplace/analytics/query';
 import { parseMarketplacePlatform } from '@/lib/marketplace/providers';
 import { getCachedCompanyView } from '@/lib/cache/company-view-cache';
@@ -21,6 +21,9 @@ export async function GET(request: Request) {
   if (platformValue && !parsedPlatform) {
     return NextResponse.json({ error: 'Platform tidak valid' }, { status: 400 });
   }
+  if (!canAccessMarketplacePlatform(authResult.auth, parsedPlatform)) {
+    return shopeeComingSoonResponse();
+  }
   const from = parseDate(query.get('from'), startOfMonth(now));
   const to = parseDate(query.get('to'), endOfMonth(now));
   const connectionId = query.get('connectionId') || undefined;
@@ -33,6 +36,7 @@ export async function GET(request: Request) {
         to: to.toISOString(),
         platform: parsedPlatform ?? null,
         connectionId: connectionId ?? null,
+        includeShopee: authResult.auth.isSuperAdmin,
       },
       dependencies: ['marketplace-data'],
     },
@@ -43,6 +47,7 @@ export async function GET(request: Request) {
         to,
         platform: parsedPlatform ?? undefined,
         connectionId,
+        includeShopee: authResult.auth.isSuperAdmin,
       })
   );
   return NextResponse.json(data);

@@ -5,6 +5,8 @@ import { listMarketplaceConnections } from '@/lib/marketplace/connections';
 export async function GET() {
   const authResult = await requireMarketplaceAccess();
   if (!authResult.ok) return authResult.response;
-  const connections = await listMarketplaceConnections(authResult.auth.companyId);
+  const connections = await listMarketplaceConnections(authResult.auth.companyId, {
+    includeShopee: authResult.auth.isSuperAdmin,
+  });
   return NextResponse.json({ connections });
 }

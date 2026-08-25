@@ -15,11 +15,15 @@ export function serializeMarketplaceConnection(
   return connection;
 }
 
-export async function listMarketplaceConnections(companyId: string) {
+export async function listMarketplaceConnections(
+  companyId: string,
+  options: { includeShopee?: boolean } = {}
+) {
   return prisma.marketplaceConnection.findMany({
     where: {
       companyId,
       status: { not: 'REVOKED' },
+      ...(options.includeShopee === false ? { platform: { not: 'SHOPEE' } } : {}),
     },
     omit: { credentialsEncrypted: true },
     orderBy: [{ platform: 'asc' }, { shopName: 'asc' }],

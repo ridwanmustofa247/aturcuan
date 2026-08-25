@@ -16,12 +16,6 @@ export async function POST(
   request: Request,
   { params }: { params: Promise<{ platform: string }> },
 ) {
-  const authResult = await requireMarketplaceAccess({
-    write: true,
-    roles: ["OWNER", "ADMIN"],
-  });
-  if (!authResult.ok) return authResult.response;
-
   const platform = parseMarketplacePlatform((await params).platform);
   if (!platform) {
     return NextResponse.json(
@@ -29,6 +23,13 @@ export async function POST(
       { status: 404 },
     );
   }
+
+  const authResult = await requireMarketplaceAccess({
+    write: true,
+    roles: ["OWNER", "ADMIN"],
+    platform,
+  });
+  if (!authResult.ok) return authResult.response;
 
   try {
     const origin = getAppBaseUrl(new URL(request.url).origin);

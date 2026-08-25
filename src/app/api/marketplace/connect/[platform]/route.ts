@@ -8,14 +8,15 @@ export async function GET(
   request: Request,
   { params }: { params: Promise<{ platform: string }> }
 ) {
+  const platform = parseMarketplacePlatform((await params).platform);
+  if (!platform) return NextResponse.json({ error: 'Platform tidak didukung' }, { status: 404 });
+
   const authResult = await requireMarketplaceAccess({
     write: true,
     roles: ['OWNER', 'ADMIN'],
+    platform,
   });
   if (!authResult.ok) return authResult.response;
-
-  const platform = parseMarketplacePlatform((await params).platform);
-  if (!platform) return NextResponse.json({ error: 'Platform tidak didukung' }, { status: 404 });
 
   try {
     const origin = getAppBaseUrl(new URL(request.url).origin);

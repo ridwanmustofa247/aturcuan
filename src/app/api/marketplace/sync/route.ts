@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server';
-import { requireMarketplaceAccess } from '@/lib/marketplace/access';
+import { canAccessMarketplacePlatform, requireMarketplaceAccess, shopeeComingSoonResponse } from '@/lib/marketplace/access';
 import { syncMarketplaceConnection } from '@/lib/marketplace/sync';
 import type { MarketplaceSyncResource } from '@/lib/marketplace/types';
 import { checkRateLimitAsync, rateLimitResponse } from '@/lib/rate-limit';
+import { prisma } from '@/lib/prisma';
 
 export const maxDuration = 60;
 export const dynamic = 'force-dynamic';
@@ -28,6 +29,19 @@ export async function POST(request: Request) {
   } | null;
   if (!body?.connectionId) {
     return NextResponse.json({ error: 'connectionId wajib diisi' }, { status: 400 });
+  }
+  const connection = await prisma.marketplaceConnection.findFirst({
+    where: {
+      id: body.connectionId,
+      companyId: authResult.auth.companyId,
+    },
+    select: { platform: true },
+  });
+  if (!connection) {
+    return NextResponse.json({ error: 'Koneksi marketplace tidak ditemukan' }, { status: 404 });
+  }
+  if (!canAccessMarketplacePlatform(authResult.auth, connection.platform)) {
+    return shopeeComingSoonResponse();
   }
   if (body.cursor !== undefined && (typeof body.cursor !== 'string' || body.cursor.length > 2_000)) {
     return NextResponse.json({ error: 'Cursor sinkronisasi tidak valid' }, { status: 400 });

@@ -16,9 +16,15 @@ export async function getMarketplaceOverview(input: {
   to: Date;
   platform?: MarketplacePlatform;
   connectionId?: string;
+  /** Hide the preview-only Shopee data for ordinary marketplace users. */
+  includeShopee?: boolean;
 }) {
-  const connectionWhere = {
-    ...(input.platform ? { platform: input.platform } : {}),
+  const connectionWhere: Prisma.MarketplaceConnectionWhereInput = {
+    ...(input.includeShopee === false
+      ? { platform: input.platform === 'TIKTOK_SHOP' ? 'TIKTOK_SHOP' : { not: 'SHOPEE' } }
+      : input.platform
+        ? { platform: input.platform }
+        : {}),
     ...(input.connectionId ? { id: input.connectionId } : {}),
   };
   const orderWhere: Prisma.MarketplaceOrderWhereInput = {
@@ -88,8 +94,7 @@ export async function getMarketplaceOverview(input: {
     prisma.marketplaceSyncLog.findMany({
       where: {
         companyId: input.companyId,
-        ...(input.connectionId ? { connectionId: input.connectionId } : {}),
-        ...(input.platform ? { connection: { platform: input.platform } } : {}),
+        ...(Object.keys(connectionWhere).length ? { connection: connectionWhere } : {}),
       },
       orderBy: { startedAt: 'desc' },
       take: 8,

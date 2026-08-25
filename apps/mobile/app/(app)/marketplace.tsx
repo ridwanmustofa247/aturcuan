@@ -30,6 +30,7 @@ import {
 import { CurrencyInput } from "@/components/currency-input";
 import { useApiData } from "@/hooks/use-api-data";
 import { apiFetch } from "@/lib/api";
+import { useAuth } from "@/providers/AuthProvider";
 
 type MarketplaceTab = "overview" | "orders" | "products" | "stores";
 type Platform = "ALL" | "SHOPEE" | "TIKTOK_SHOP";
@@ -292,6 +293,9 @@ function Metric({
 }
 
 export default function MarketplaceScreen() {
+  const { user } = useAuth();
+  const isSuperAdmin = Boolean(user?.isSuperAdmin);
+  const visiblePlatforms: Platform[] = isSuperAdmin ? ["ALL", "TIKTOK_SHOP", "SHOPEE"] : ["ALL", "TIKTOK_SHOP"];
   const [tab, setTab] = useState<MarketplaceTab>("overview");
   const [period, setPeriod] = useState(currentPeriod());
   const [platform, setPlatform] = useState<Platform>("ALL");
@@ -509,7 +513,7 @@ export default function MarketplaceScreen() {
       <SegmentTabs value={tab} onChange={setTab} />
 
       <View style={styles.platforms}>
-        {(["ALL", "TIKTOK_SHOP", "SHOPEE"] as const).map((item) => {
+        {visiblePlatforms.map((item) => {
           const active = platform === item;
           return (
             <Pressable
@@ -1099,22 +1103,28 @@ export default function MarketplaceScreen() {
             <View style={styles.connectCopy}>
               <Text style={styles.connectTitle}>Shopee</Text>
               <Text style={styles.connectText}>
-                Otorisasi dibuka melalui browser aman Shopee.
+                {isSuperAdmin
+                  ? "Otorisasi dibuka melalui browser aman Shopee."
+                  : "Integrasi Shopee sedang dalam pengembangan."}
               </Text>
             </View>
-            <Pressable
-              accessibilityRole="button"
-              disabled={Boolean(connectingPlatform)}
-              onPress={() => void connectMarketplace("SHOPEE")}
-              style={({ pressed }) => [
-                styles.connectButton,
-                pressed && styles.pressed,
-              ]}
-            >
-              <Text style={styles.connectButtonText}>
-                {connectingPlatform === "SHOPEE" ? "Membuka…" : "Hubungkan"}
-              </Text>
-            </Pressable>
+            {isSuperAdmin ? (
+              <Pressable
+                accessibilityRole="button"
+                disabled={Boolean(connectingPlatform)}
+                onPress={() => void connectMarketplace("SHOPEE")}
+                style={({ pressed }) => [
+                  styles.connectButton,
+                  pressed && styles.pressed,
+                ]}
+              >
+                <Text style={styles.connectButtonText}>
+                  {connectingPlatform === "SHOPEE" ? "Membuka…" : "Hubungkan"}
+                </Text>
+              </Pressable>
+            ) : (
+              <Pill label="Coming Soon" tone="warning" />
+            )}
           </Card>
         </>
       ) : null}

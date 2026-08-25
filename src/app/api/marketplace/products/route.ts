@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { Prisma } from '@prisma/client';
-import { requireMarketplaceAccess } from '@/lib/marketplace/access';
+import { canAccessMarketplacePlatform, requireMarketplaceAccess, shopeeComingSoonResponse } from '@/lib/marketplace/access';
 import { prisma } from '@/lib/prisma';
 import { recalculateMarketplaceProductCosts } from '@/lib/marketplace/analytics/recalculate';
 import { parseMarketplacePlatform } from '@/lib/marketplace/providers';
@@ -18,13 +18,25 @@ export async function GET(request: Request) {
   if (platformValue && !platform) {
     return NextResponse.json({ error: 'Platform tidak valid' }, { status: 400 });
   }
+  if (!canAccessMarketplacePlatform(authResult.auth, platform)) {
+    return shopeeComingSoonResponse();
+  }
+  const connectionId = query.get('connectionId') || undefined;
+  const connectionWhere: Prisma.MarketplaceConnectionWhereInput = {
+    ...(connectionId ? { id: connectionId } : {}),
+    ...(platform
+      ? { platform }
+      : !authResult.auth.isSuperAdmin
+        ? { platform: { not: 'SHOPEE' } }
+        : {}),
+  };
+
   const products = await prisma.marketplaceProduct.findMany({
     where: {
       companyId: authResult.auth.companyId,
       // Older rows may retain platform-native active labels; all new syncs normalize to ACTIVE.
       status: { in: ['ACTIVE', 'ACTIVATE', 'NORMAL', 'ONLINE', 'PUBLISHED'] },
-      ...(query.get('connectionId') ? { connectionId: query.get('connectionId')! } : {}),
-      ...(platform ? { connection: { platform } } : {}),
+      ...(Object.keys(connectionWhere).length ? { connection: connectionWhere } : {}),
     },
     include: {
       connection: { select: { platform: true, shopName: true } },
@@ -58,11 +70,15 @@ export async function PATCH(request: Request) {
   }
   const marketplaceProduct = await prisma.marketplaceProduct.findFirst({
     where: { id: body.marketplaceProductId, companyId: authResult.auth.companyId },
-    select: { id: true },
+    select: { id: true, connection: { select: { platform: true } } },
   });
   if (!marketplaceProduct) {
     return NextResponse.json({ error: 'Produk marketplace tidak ditemukan' }, { status: 404 });
   }
+  if (!canAccessMarketplacePlatform(authResult.auth, marketplaceProduct.connection.platform)) {
+    return shopeeComingSoonResponse();
+  }
+
 
   if (body.productId !== undefined && body.productId !== null) {
     const internalProduct = await prisma.product.findFirst({

@@ -32,7 +32,7 @@ describe('Shopee marketplace connection', () => {
   beforeEach(() => {
     mocks.requireAccess.mockResolvedValue({
       ok: true,
-      auth: { companyId: 'company-1', userId: 'user-1' },
+      auth: { companyId: 'company-1', userId: 'user-1', isSuperAdmin: true },
     });
     mocks.createState.mockResolvedValue('oauth-state');
     mocks.buildAuthorizationUrl.mockReturnValue('https://partner.example.test/authorize');
@@ -54,6 +54,11 @@ describe('Shopee marketplace connection', () => {
     );
 
     expect(response.status).toBe(307);
+    expect(mocks.requireAccess).toHaveBeenCalledWith({
+      write: true,
+      roles: ['OWNER', 'ADMIN'],
+      platform: 'SHOPEE',
+    });
     expect(response.headers.get('location')).toBe('https://partner.example.test/authorize');
     expect(mocks.createState).toHaveBeenCalledWith({
       companyId: 'company-1',
@@ -83,5 +88,24 @@ describe('Shopee marketplace connection', () => {
       redirectUri: 'https://app.example.test/api/marketplace/callback/shopee',
     });
     expect(mocks.marketplaceProvider).toHaveBeenCalledWith('SHOPEE');
+  });
+
+  it('menghentikan OAuth ketika pembatasan Shopee menolak akses', async () => {
+    mocks.requireAccess.mockResolvedValue({
+      ok: false,
+      response: new Response(JSON.stringify({ code: 'SHOPEE_COMING_SOON' }), {
+        status: 403,
+        headers: { 'content-type': 'application/json' },
+      }),
+    });
+
+    const response = await GET(
+      new Request('https://app.example.test/api/marketplace/connect/shopee'),
+      context
+    );
+
+    expect(response.status).toBe(403);
+    expect(mocks.createState).not.toHaveBeenCalled();
+    expect(mocks.marketplaceProvider).not.toHaveBeenCalled();
   });
 });

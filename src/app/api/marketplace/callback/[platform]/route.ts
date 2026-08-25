@@ -3,6 +3,7 @@ import { saveMarketplaceConnection } from '@/lib/marketplace/connections';
 import { consumeMarketplaceOAuthState } from '@/lib/marketplace/oauth';
 import { marketplaceProvider, parseMarketplacePlatform } from '@/lib/marketplace/providers';
 import { getAppBaseUrl } from '@/lib/app-url';
+import { prisma } from '@/lib/prisma';
 
 function marketplaceRedirect(request: Request, result: string) {
   const origin = getAppBaseUrl(new URL(request.url).origin);
@@ -24,6 +25,16 @@ export async function GET(
 
   const stored = await consumeMarketplaceOAuthState(state);
   if (!stored || stored.platform !== platform) return marketplaceRedirect(request, 'invalid_state');
+
+  // OAuth returns without the original session. Verify the current database role
+  // before exchanging the code so a stale state cannot grant Shopee access.
+  if (platform === 'SHOPEE') {
+    const user = await prisma.user.findUnique({
+      where: { id: stored.userId },
+      select: { isSuperAdmin: true },
+    });
+    if (!user?.isSuperAdmin) return marketplaceRedirect(request, 'coming_soon');
+  }
 
   try {
     const token = await marketplaceProvider(platform).exchangeAuthorizationCode({
