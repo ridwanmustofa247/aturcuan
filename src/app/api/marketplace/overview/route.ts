@@ -24,6 +24,7 @@ export async function GET(request: Request) {
   if (!canAccessMarketplacePlatform(authResult.auth, parsedPlatform)) {
     return shopeeComingSoonResponse();
   }
+  const shopeeAvailable = canAccessMarketplacePlatform(authResult.auth, 'SHOPEE');
   const from = parseDate(query.get('from'), startOfMonth(now));
   const to = parseDate(query.get('to'), endOfMonth(now));
   const connectionId = query.get('connectionId') || undefined;
@@ -36,7 +37,7 @@ export async function GET(request: Request) {
         to: to.toISOString(),
         platform: parsedPlatform ?? null,
         connectionId: connectionId ?? null,
-        includeShopee: authResult.auth.isSuperAdmin,
+        includeShopee: shopeeAvailable,
       },
       dependencies: ['marketplace-data'],
     },
@@ -47,7 +48,7 @@ export async function GET(request: Request) {
         to,
         platform: parsedPlatform ?? undefined,
         connectionId,
-        includeShopee: authResult.auth.isSuperAdmin,
+        includeShopee: shopeeAvailable,
       })
   );
   return NextResponse.json(data);

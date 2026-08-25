@@ -26,7 +26,7 @@ export async function GET(request: Request) {
     ...(connectionId ? { id: connectionId } : {}),
     ...(platform
       ? { platform }
-      : !authResult.auth.isSuperAdmin
+      : !canAccessMarketplacePlatform(authResult.auth, 'SHOPEE')
         ? { platform: { not: 'SHOPEE' } }
         : {}),
   };

@@ -5,13 +5,30 @@ import { requireCompanyAccess, type CompanyAuth, type MemberRole } from '@/lib/a
 
 export const SHOPEE_COMING_SOON_CODE = 'SHOPEE_COMING_SOON';
 export const SHOPEE_COMING_SOON_MESSAGE =
-  'Integrasi Shopee sedang dalam pengembangan dan sementara hanya tersedia untuk super admin.';
+  'Integrasi Shopee sedang dalam beta terbatas. Hubungi admin untuk memperoleh akses.';
+
+/** Comma-separated reviewer/tester emails that may use the Shopee beta. */
+export const SHOPEE_BETA_ACCESS_EMAILS_ENV = 'SHOPEE_BETA_ACCESS_EMAILS';
+
+function getShopeeBetaEmails() {
+  return new Set(
+    (process.env[SHOPEE_BETA_ACCESS_EMAILS_ENV] ?? '')
+      .split(/[,;\n]/)
+      .map((email) => email.trim().toLowerCase())
+      .filter(Boolean)
+  );
+}
+
+export function hasShopeeBetaAccess(auth: Pick<CompanyAuth, 'isSuperAdmin' | 'email'>) {
+  if (auth.isSuperAdmin) return true;
+  return getShopeeBetaEmails().has(auth.email.trim().toLowerCase());
+}
 
 export function canAccessMarketplacePlatform(
-  auth: Pick<CompanyAuth, 'isSuperAdmin'>,
+  auth: Pick<CompanyAuth, 'isSuperAdmin' | 'email'>,
   platform: MarketplacePlatform | string | null | undefined
 ) {
-  return platform !== 'SHOPEE' || auth.isSuperAdmin === true;
+  return platform !== 'SHOPEE' || hasShopeeBetaAccess(auth);
 }
 
 export function shopeeComingSoonResponse() {

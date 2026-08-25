@@ -44,6 +44,11 @@ type Connection = {
   lastSyncError: string | null;
 };
 
+type ConnectionsPayload = {
+  connections: Connection[];
+  shopeeAvailable?: boolean;
+};
+
 type Totals = {
   grossSales: number;
   netRevenue: number;
@@ -295,7 +300,6 @@ function Metric({
 export default function MarketplaceScreen() {
   const { user } = useAuth();
   const isSuperAdmin = Boolean(user?.isSuperAdmin);
-  const visiblePlatforms: Platform[] = isSuperAdmin ? ["ALL", "TIKTOK_SHOP", "SHOPEE"] : ["ALL", "TIKTOK_SHOP"];
   const [tab, setTab] = useState<MarketplaceTab>("overview");
   const [period, setPeriod] = useState(currentPeriod());
   const [platform, setPlatform] = useState<Platform>("ALL");
@@ -315,7 +319,7 @@ export default function MarketplaceScreen() {
   const searchParam = appliedSearch
     ? `&search=${encodeURIComponent(appliedSearch)}`
     : "";
-  const connectionsQuery = useApiData<{ connections: Connection[] }>(
+  const connectionsQuery = useApiData<ConnectionsPayload>(
     "marketplace-connections",
     "/api/marketplace/connections",
   );
@@ -333,6 +337,8 @@ export default function MarketplaceScreen() {
   );
 
   const connections = connectionsQuery.data?.connections || [];
+  const canUseShopee = Boolean(connectionsQuery.data?.shopeeAvailable || isSuperAdmin);
+  const visiblePlatforms: Platform[] = canUseShopee ? ["ALL", "TIKTOK_SHOP", "SHOPEE"] : ["ALL", "TIKTOK_SHOP"];
   const totals = overviewQuery.data?.totals || emptyTotals;
   const orders = ordersQuery.data?.orders || [];
   const products = productsQuery.data?.products || [];
@@ -1103,12 +1109,12 @@ export default function MarketplaceScreen() {
             <View style={styles.connectCopy}>
               <Text style={styles.connectTitle}>Shopee</Text>
               <Text style={styles.connectText}>
-                {isSuperAdmin
+                {canUseShopee
                   ? "Otorisasi dibuka melalui browser aman Shopee."
                   : "Integrasi Shopee sedang dalam pengembangan."}
               </Text>
             </View>
-            {isSuperAdmin ? (
+            {canUseShopee ? (
               <Pressable
                 accessibilityRole="button"
                 disabled={Boolean(connectingPlatform)}

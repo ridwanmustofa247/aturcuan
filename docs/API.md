@@ -167,9 +167,10 @@ Semua route di bawah ini memanggil `requireFeature(companyId, 'debts')`.
 
 ## Marketplace (Shopee preview)
 
-TikTok Shop mengikuti akses Marketplace biasa. Selama fase preview, integrasi Shopee hanya
-tersedia untuk `User.isSuperAdmin`; pengguna lain melihat status **Coming Soon** dan permintaan
-Shopee langsung ditolak dengan `403 SHOPEE_COMING_SOON`. Webhook dan cron tetap memakai
+TikTok Shop mengikuti akses Marketplace biasa. Selama fase beta terbatas, integrasi Shopee tersedia
+untuk `User.isSuperAdmin` dan email yang didaftarkan pada `SHOPEE_BETA_ACCESS_EMAILS` (pisahkan
+dengan koma, titik koma, atau baris baru). Pengguna lain melihat status **Coming Soon** dan
+permintaan Shopee langsung ditolak dengan `403 SHOPEE_COMING_SOON`. Webhook dan cron tetap memakai
 signature/secret masing-masing agar koneksi preview dapat diuji. Token seller disimpan terenkripsi
 dan tidak pernah dikirim ke browser.
 

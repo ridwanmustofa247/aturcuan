@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { hasShopeeBetaAccess } from '@/lib/marketplace/access';
 import { saveMarketplaceConnection } from '@/lib/marketplace/connections';
 import { consumeMarketplaceOAuthState } from '@/lib/marketplace/oauth';
 import { marketplaceProvider, parseMarketplacePlatform } from '@/lib/marketplace/providers';
@@ -31,9 +32,9 @@ export async function GET(
   if (platform === 'SHOPEE') {
     const user = await prisma.user.findUnique({
       where: { id: stored.userId },
-      select: { isSuperAdmin: true },
+      select: { email: true, isSuperAdmin: true },
     });
-    if (!user?.isSuperAdmin) return marketplaceRedirect(request, 'coming_soon');
+    if (!user || !hasShopeeBetaAccess(user)) return marketplaceRedirect(request, 'coming_soon');
   }
 
   try {

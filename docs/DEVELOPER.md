@@ -302,6 +302,7 @@ NEXTAUTH_SECRET=<random-kuat>
 | `GEMINI_API_KEY` | Opsional | Parse bahasa bebas chatbot |
 | `GEMINI_MODEL` | Opsional | Default `gemini-2.0-flash` |
 | `MARKETPLACE_ENCRYPTION_KEY` | Marketplace: ya | Base64 dari 32 byte untuk AES-256-GCM |
+| `SHOPEE_BETA_ACCESS_EMAILS` | Opsional | Email tester/reviewer Shopee beta, dipisahkan koma |
 | `SHOPEE_PARTNER_*` | Shopee: ya | Partner ID/key dari Open Platform |
 | `SHOPEE_API_BASE_URL` | Shopee: ya | Host API sesuai region/aplikasi |
 | `TIKTOK_SHOP_APP_*`, `TIKTOK_SHOP_SERVICE_ID` | TikTok Shop: ya | App key/secret dan Service ID Custom Service |

@@ -333,11 +333,13 @@ export default function MarketplacePage() {
   const isSuperAdmin = Boolean(
     (session?.user as { isSuperAdmin?: boolean } | undefined)?.isSuperAdmin
   );
-  const visiblePlatforms: Platform[] = isSuperAdmin ? ['TIKTOK_SHOP', 'SHOPEE'] : ['TIKTOK_SHOP'];
   const [tab, setTab] = useState<Tab>('overview');
   const [selectedPlatform, setSelectedPlatform] = useState<Platform>('TIKTOK_SHOP');
   const [syncRange, setSyncRange] = useState<SyncDateRange>(() => defaultSyncDateRange());
   const [connections, setConnections] = useState<Connection[]>([]);
+  const [shopeeAvailable, setShopeeAvailable] = useState(false);
+  const canUseShopee = isSuperAdmin || shopeeAvailable;
+  const visiblePlatforms: Platform[] = canUseShopee ? ['TIKTOK_SHOP', 'SHOPEE'] : ['TIKTOK_SHOP'];
   const [overview, setOverview] = useState<Overview | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
   const [ordersPage, setOrdersPage] = useState(1);
@@ -403,6 +405,7 @@ export default function MarketplacePage() {
         productsRes.json(),
       ]);
       setConnections(connectionData.connections);
+      setShopeeAvailable(Boolean(connectionData.shopeeAvailable));
       setOverview(overviewData);
       setProducts(productData.products);
       setCostDrafts(
@@ -1999,10 +2002,10 @@ export default function MarketplacePage() {
           <ConnectCard
             platform="shopee"
             title="Shopee Seller Center"
-            copy={isSuperAdmin
+            copy={canUseShopee
               ? 'Hubungkan akun Shopee untuk menyinkronkan pesanan, produk, dan keuangan.'
               : 'Integrasi Shopee sedang dalam pengembangan.'}
-            comingSoon={!isSuperAdmin}
+            comingSoon={!canUseShopee}
           />
           <ConnectCard platform="tiktok_shop" title="TikTok Shop" copy="Pesanan, finance/settlement, produk, dan Shop Ads. Aktifkan scope Product, Order, dan Finance di Partner Center." />
         </div>
