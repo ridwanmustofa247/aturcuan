@@ -3,7 +3,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 vi.mock('server-only', () => ({}));
 
-import { normalizeShopeeOrder, normalizeShopeeSettlement } from './shopee';
+import { normalizeShopeeOrder, normalizeShopeeSettlement, shopeeProvider } from './shopee';
 import { signShopeeRequest, signShopeeWebhook } from './shopee/signing';
 import {
   applyTikTokFinanceStatement,
@@ -47,6 +47,27 @@ describe('Shopee provider contract', () => {
     ).toBe(expected);
     expect(signShopeeWebhook('{"id":1}', 'secret')).toBe(
       createHmac('sha256', 'secret').update('{"id":1}').digest('hex')
+    );
+  });
+
+  it('menyimpan state pada redirect callback karena Shopee hanya mengembalikan code dan shop_id', () => {
+    vi.stubEnv('SHOPEE_PARTNER_ID', '123');
+    vi.stubEnv('SHOPEE_PARTNER_KEY', 'secret');
+    vi.stubEnv('SHOPEE_API_BASE_URL', 'https://openplatform.sandbox.test-stable.shopee.sg');
+
+    const authorizationUrl = new URL(
+      shopeeProvider.buildAuthorizationUrl({
+        redirectUri: 'https://aturcuan.com/api/marketplace/callback/shopee',
+        state: 'csrf-state',
+      })
+    );
+    const callbackUrl = new URL(authorizationUrl.searchParams.get('redirect')!);
+
+    expect(authorizationUrl.origin + authorizationUrl.pathname).toBe(
+      'https://openplatform.sandbox.test-stable.shopee.sg/api/v2/shop/auth_partner'
+    );
+    expect(callbackUrl.toString()).toBe(
+      'https://aturcuan.com/api/marketplace/callback/shopee?state=csrf-state'
     );
   });
 

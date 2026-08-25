@@ -199,9 +199,11 @@ export const shopeeProvider: MarketplaceProvider = {
 
   buildAuthorizationUrl({ redirectUri, state }) {
     const path = '/api/v2/shop/auth_partner';
-    const url = new URL(signedUrl(path, { redirect: redirectUri }));
-    url.searchParams.set('state', state);
-    return url.toString();
+    // Shopee only returns `code` and `shop_id` to the registered redirect URL.
+    // Put our CSRF state on that URL so it survives the authorization round-trip.
+    const callbackUrl = new URL(redirectUri);
+    callbackUrl.searchParams.set('state', state);
+    return signedUrl(path, { redirect: callbackUrl.toString() });
   },
 
   exchangeAuthorizationCode({ code, shopId }) {
