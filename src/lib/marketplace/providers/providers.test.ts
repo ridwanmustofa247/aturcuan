@@ -137,6 +137,31 @@ describe('Shopee provider contract', () => {
     });
   });
 
+  it('memakai rentang release time untuk sinkronisasi Keuangan Shopee', async () => {
+    vi.stubEnv('SHOPEE_PARTNER_ID', '123');
+    vi.stubEnv('SHOPEE_PARTNER_KEY', 'secret');
+    vi.stubEnv('SHOPEE_API_BASE_URL', 'https://openplatform.sandbox.test-stable.shopee.sg');
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({
+      response: { escrow_list: [], more: false },
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await shopeeProvider.listSettlements({
+      credentials: { accessToken: 'access-token', shopId: '987' },
+      from: new Date('2026-08-19T00:00:00Z'),
+      to: new Date('2026-08-25T23:59:59Z'),
+    });
+
+    const url = new URL(fetchMock.mock.calls[0][0]);
+    expect(url.origin + url.pathname).toBe(
+      'https://openplatform.sandbox.test-stable.shopee.sg/api/v2/payment/get_escrow_list'
+    );
+    expect(url.searchParams.get('release_time_from')).toBe('1787097600');
+    expect(url.searchParams.get('release_time_to')).toBe('1787702399');
+    expect(url.searchParams.get('create_time_from')).toBeNull();
+    expect(url.searchParams.get('create_time_to')).toBeNull();
+  });
+
   it('menormalisasi order dan item Shopee', () => {
     const order = normalizeShopeeOrder({
       order_sn: 'SHP-1',

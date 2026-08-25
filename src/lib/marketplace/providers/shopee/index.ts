@@ -325,8 +325,8 @@ export const shopeeProvider: MarketplaceProvider = {
       await getJson('/api/v2/payment/get_escrow_list', credentials, {
         page_size: 50,
         page_no: cursor ? Number(cursor) : 1,
-        create_time_from: Math.floor(from.getTime() / 1000),
-        create_time_to: Math.floor(to.getTime() / 1000),
+        release_time_from: Math.floor(from.getTime() / 1000),
+        release_time_to: Math.floor(to.getTime() / 1000),
       })
     );
     const rows = list(page.escrow_list ?? page.order_income_list);
