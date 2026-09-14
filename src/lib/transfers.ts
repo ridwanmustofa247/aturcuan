@@ -1,9 +1,10 @@
 import type { Prisma } from '@prisma/client';
 import { computeAccountBalances } from '@/lib/accounts';
 import { computeAllocationInsights } from '@/lib/allocation-insights';
-import { resolvePocketForAccount } from '@/lib/allocation-pockets';
+import { removeLedgerForTransaction, resolvePocketForAccount, syncLedgerForTransaction } from '@/lib/allocation-pockets';
 import { ALLOCATION_TRANSFER_PURPOSE } from '@/lib/allocation-tracking';
 import type { TransferRecommendation } from '@/lib/allocation-transfer-recommendations';
+import { TRANSFER_FEE_CATEGORY } from '@/lib/bootstrap-company';
 import { prisma } from '@/lib/prisma';
 import { requireAccountsWritable } from '@/lib/subscription/resource-lock';
 import { formatCurrency } from '@/lib/utils';
@@ -14,6 +15,7 @@ export type CreateTransferInput = {
   userId: string;
   date: Date | string;
   amount: number;
+  adminFee?: number | null;
   description?: string | null;
   fromAccountId: string;
   toAccountId: string;
@@ -26,10 +28,33 @@ export type TransferServiceResult<T> =
   | { ok: true; value: T }
   | { ok: false; error: string; status: number; code?: string };
 
+export async function ensureTransferFeeCategory(
+  db: Pick<Prisma.TransactionClient, 'category'>,
+  companyId: string
+) {
+  const existing = await db.category.findFirst({
+    where: {
+      companyId,
+      name: TRANSFER_FEE_CATEGORY.name,
+      type: TRANSFER_FEE_CATEGORY.type,
+    },
+    select: { id: true },
+  });
+  if (existing) return existing;
+  return db.category.create({
+    data: {
+      ...TRANSFER_FEE_CATEGORY,
+      companyId,
+    },
+    select: { id: true },
+  });
+}
+
 export async function createAccountTransfer(
   input: CreateTransferInput
 ): Promise<TransferServiceResult<Awaited<ReturnType<typeof createTransferRecord>>>> {
   const amount = Number(input.amount);
+  const adminFee = Number(input.adminFee ?? 0);
   if (!input.date || !input.fromAccountId || !input.toAccountId) {
     return { ok: false, error: 'Data transfer tidak lengkap', status: 400 };
   }
@@ -38,6 +63,9 @@ export async function createAccountTransfer(
   }
   if (!Number.isFinite(amount) || amount <= 0) {
     return { ok: false, error: 'Jumlah transfer harus lebih dari 0', status: 400 };
+  }
+  if (!Number.isFinite(adminFee) || adminFee < 0) {
+    return { ok: false, error: 'Biaya admin tidak valid', status: 400 };
   }
 
   const lock = await requireAccountsWritable(input.companyId, [
@@ -98,10 +126,11 @@ export async function createAccountTransfer(
 
   const balances = await computeAccountBalances(input.companyId);
   const fromBalance = balances.find((account) => account.id === input.fromAccountId)?.balance ?? 0;
-  if (Math.round(amount) > Math.round(fromBalance)) {
+  const totalDebit = amount + adminFee;
+  if (Math.round(totalDebit) > Math.round(fromBalance)) {
     return {
       ok: false,
-      error: `Jumlah transfer melebihi saldo ${fromAccount.name} (${formatCurrency(fromBalance)})`,
+      error: `Total transfer dan biaya admin melebihi saldo ${fromAccount.name} (${formatCurrency(fromBalance)})`,
       status: 400,
     };
   }
@@ -109,6 +138,7 @@ export async function createAccountTransfer(
   const transfer = await createTransferRecord({
     ...input,
     amount,
+    adminFee,
     fromAllocationCategoryId: sourcePocket.allocationCategoryId,
     recommendation,
     description:
@@ -122,34 +152,61 @@ export async function createAccountTransfer(
 
 async function createTransferRecord(
   input: CreateTransferInput & {
+    adminFee: number;
     description: string;
     recommendation: TransferRecommendation | null;
   }
 ) {
-  return prisma.accountTransfer.create({
-    data: {
-      date: new Date(input.date),
-      amount: input.amount,
-      description: input.description,
-      fromAccountId: input.fromAccountId,
-      toAccountId: input.toAccountId,
-      companyId: input.companyId,
-      createdById: input.userId,
-      fromAllocationCategoryId: input.fromAllocationCategoryId,
-      purpose: input.recommendation
-        ? ALLOCATION_TRANSFER_PURPOSE.RECOMMENDATION
-        : ALLOCATION_TRANSFER_PURPOSE.GENERAL,
-      recommendationId: input.recommendation?.id ?? null,
-      recommendationAmount: input.recommendation?.amount ?? null,
-      recommendationDetails: input.recommendation
-        ? (input.recommendation.calculation as unknown as Prisma.InputJsonValue)
-        : undefined,
-    },
-    include: {
-      fromAccount: { select: { id: true, name: true, color: true } },
-      toAccount: { select: { id: true, name: true, color: true } },
-      fromAllocationCategory: { select: { id: true, name: true, color: true } },
-    },
+  return prisma.$transaction(async (db) => {
+    const transfer = await db.accountTransfer.create({
+      data: {
+        date: new Date(input.date),
+        amount: input.amount,
+        adminFee: input.adminFee,
+        description: input.description,
+        fromAccountId: input.fromAccountId,
+        toAccountId: input.toAccountId,
+        companyId: input.companyId,
+        createdById: input.userId,
+        fromAllocationCategoryId: input.fromAllocationCategoryId,
+        purpose: input.recommendation
+          ? ALLOCATION_TRANSFER_PURPOSE.RECOMMENDATION
+          : ALLOCATION_TRANSFER_PURPOSE.GENERAL,
+        recommendationId: input.recommendation?.id ?? null,
+        recommendationAmount: input.recommendation?.amount ?? null,
+        recommendationDetails: input.recommendation
+          ? (input.recommendation.calculation as unknown as Prisma.InputJsonValue)
+          : undefined,
+      },
+    });
+
+    if (input.adminFee > 0) {
+      const feeCategory = await ensureTransferFeeCategory(db, input.companyId);
+      const feeTransaction = await db.transaction.create({
+        data: {
+          date: new Date(input.date),
+          amount: input.adminFee,
+          description: `Biaya admin transfer ${input.description}`,
+          type: 'EXPENSE',
+          categoryId: feeCategory.id,
+          accountId: input.fromAccountId,
+          allocationCategoryId: input.fromAllocationCategoryId ?? null,
+          companyId: input.companyId,
+          createdById: input.userId,
+          transferAdminFeeForId: transfer.id,
+        },
+      });
+      await syncLedgerForTransaction(db, feeTransaction);
+    }
+
+    return db.accountTransfer.findUniqueOrThrow({
+      where: { id: transfer.id },
+      include: {
+        fromAccount: { select: { id: true, name: true, color: true } },
+        toAccount: { select: { id: true, name: true, color: true } },
+        fromAllocationCategory: { select: { id: true, name: true, color: true } },
+      },
+    });
   });
 }
 
@@ -161,6 +218,7 @@ export async function deleteAccountTransfer(
     id: string;
     date: Date;
     amount: number;
+    adminFee: number;
     description: string | null;
     fromAccountId: string;
     toAccountId: string;
@@ -183,6 +241,7 @@ export async function deleteAccountTransfer(
       id: true,
       date: true,
       amount: true,
+      adminFee: true,
       description: true,
       fromAccountId: true,
       toAccountId: true,
@@ -197,6 +256,7 @@ export async function deleteAccountTransfer(
       fromAccount: { select: { name: true } },
       toAccount: { select: { name: true } },
       fromAllocationCategory: { select: { name: true } },
+      adminFeeTransaction: { select: { id: true } },
     },
   });
   if (!existing) {
@@ -219,7 +279,13 @@ export async function deleteAccountTransfer(
     return { ok: false, error: lock.message, status: 403, code: lock.code };
   }
 
-  await prisma.accountTransfer.delete({ where: { id: existing.id } });
+  await prisma.$transaction(async (db) => {
+    if (existing.adminFeeTransaction) {
+      await removeLedgerForTransaction(db, existing.adminFeeTransaction.id);
+      await db.transaction.delete({ where: { id: existing.adminFeeTransaction.id } });
+    }
+    await db.accountTransfer.delete({ where: { id: existing.id } });
+  });
   await invalidateCompanyData(companyId);
   return { ok: true, value: existing };
 }

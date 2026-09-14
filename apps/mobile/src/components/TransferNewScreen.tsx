@@ -141,6 +141,7 @@ export default function TransferNewScreen() {
   const [fromAllocationCategoryId, setFromAllocationCategoryId] = useState('');
   const [toAccountId, setToAccountId] = useState(suggestedToAccountId);
   const [amount, setAmount] = useState(suggestedAmount);
+  const [adminFee, setAdminFee] = useState('');
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -160,6 +161,9 @@ export default function TransferNewScreen() {
       fromAccountId === suggestedFromAccountId &&
       toAccountId === suggestedToAccountId
   );
+  const transferAmount = Number(amount) || 0;
+  const transferAdminFee = Number(adminFee) || 0;
+  const totalDebit = transferAmount + transferAdminFee;
   const loading = accountQuery.loading || budgetQuery.loading;
   const ready = accountQuery.data != null && budgetQuery.data != null;
   const loadError = accountQuery.error || budgetQuery.error;
@@ -215,6 +219,17 @@ export default function TransferNewScreen() {
       Alert.alert('Pilih kantong sumber', 'Rekening asal memiliki beberapa kantong.');
       return;
     }
+    if (
+      selectedFromAccount &&
+      Number.isFinite(totalDebit) &&
+      totalDebit > selectedFromAccount.balance
+    ) {
+      Alert.alert(
+        'Saldo tidak cukup',
+        `Total transfer dan biaya admin melebihi saldo ${selectedFromAccount.name} (${money(selectedFromAccount.balance)}).`
+      );
+      return;
+    }
 
     setSaving(true);
     try {
@@ -225,6 +240,7 @@ export default function TransferNewScreen() {
           fromAllocationCategoryId: fromAllocationCategoryId || null,
           toAccountId,
           amount: Number(amount),
+          adminFee: Number(adminFee || 0),
           description: note,
           date: new Date().toISOString(),
           recommendationId: isUsingRecommendation
@@ -236,7 +252,9 @@ export default function TransferNewScreen() {
         'Transfer tercatat',
         isUsingRecommendation
           ? 'Saran transfer sudah dijalankan dan alokasi akan dihitung ulang.'
-          : 'Perpindahan saldo berhasil dicatat.'
+          : transferAdminFee > 0
+            ? `Perpindahan saldo dan biaya admin ${money(transferAdminFee)} berhasil dicatat.`
+            : 'Perpindahan saldo berhasil dicatat.'
       );
       router.back();
     } catch (error) {
@@ -322,7 +340,7 @@ export default function TransferNewScreen() {
             onSelect={setFromAllocationCategoryId}
           />
           <Text style={styles.helper}>
-            Nominal transfer hanya dipotong dari kantong yang dipilih.
+            Nominal transfer dan biaya admin dipotong dari kantong yang dipilih.
           </Text>
         </View>
       ) : null}
@@ -338,6 +356,36 @@ export default function TransferNewScreen() {
         accessibilityLabel="Nominal transfer"
         containerStyle={styles.amountInput}
       />
+      <Text style={styles.feeLabel}>Biaya admin (opsional)</Text>
+      <CurrencyInput
+        value={adminFee}
+        onChangeValue={setAdminFee}
+        accessibilityLabel="Biaya admin transfer"
+        containerStyle={styles.feeInput}
+      />
+      <Text style={styles.feeHint}>
+        Dicatat otomatis sebagai pengeluaran Biaya Transfer.
+      </Text>
+      {transferAmount > 0 || transferAdminFee > 0 ? (
+        <View
+          style={styles.debitSummary}
+          accessible
+          accessibilityLabel={`Total didebit dari rekening asal ${formatRupiah(totalDebit)}`}
+        >
+          <View style={styles.debitRow}>
+            <Text style={styles.debitLabel}>Masuk ke rekening tujuan</Text>
+            <Text style={styles.debitAmount}>{formatRupiah(transferAmount)}</Text>
+          </View>
+          <View style={styles.debitRow}>
+            <Text style={styles.debitLabel}>Biaya admin</Text>
+            <Text style={styles.debitAmount}>{formatRupiah(transferAdminFee)}</Text>
+          </View>
+          <View style={styles.debitTotal}>
+            <Text style={styles.debitTotalLabel}>Total didebit dari rekening asal</Text>
+            <Text style={styles.debitTotalAmount}>{formatRupiah(totalDebit)}</Text>
+          </View>
+        </View>
+      ) : null}
       <TextInput
         value={note}
         onChangeText={setNote}
@@ -439,6 +487,50 @@ const styles = StyleSheet.create({
   amountInput: {
     marginBottom: 12,
   },
+  feeLabel: {
+    color: colors.ink,
+    fontSize: 13,
+    fontWeight: '800',
+    marginBottom: 8,
+  },
+  feeInput: {
+    marginBottom: 6,
+  },
+  feeHint: {
+    color: colors.muted,
+    fontSize: 11,
+    lineHeight: 16,
+    marginBottom: 12,
+  },
+  debitSummary: {
+    gap: 8,
+    marginBottom: 14,
+    padding: 13,
+    borderWidth: 1,
+    borderColor: colors.warningLine,
+    borderRadius: 12,
+    backgroundColor: colors.amberSoft,
+  },
+  debitRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  debitLabel: { color: colors.muted, fontSize: 12 },
+  debitAmount: { color: colors.ink, fontSize: 12, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  debitTotal: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    marginTop: 2,
+    paddingTop: 10,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.warningLine,
+  },
+  debitTotalLabel: { color: colors.ink, fontSize: 12, fontWeight: '800', flex: 1 },
+  debitTotalAmount: { color: colors.amber, fontSize: 14, fontWeight: '900', fontVariant: ['tabular-nums'] },
   input: {
     backgroundColor: colors.card,
     borderWidth: 1,

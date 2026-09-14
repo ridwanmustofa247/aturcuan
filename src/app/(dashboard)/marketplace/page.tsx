@@ -41,6 +41,8 @@ import SyncDateRangePicker, {
   defaultSyncDateRange,
   type SyncDateRange,
 } from '@/components/marketplace/SyncDateRangePicker';
+import AdsIntegrationPanel from '@/components/marketplace/AdsIntegrationPanel';
+import MarketplacePlatformLogo from '@/components/marketplace/MarketplacePlatformLogo';
 import CurrencyInput from '@/components/CurrencyInput';
 import DashboardHeaderActions from '@/components/DashboardHeaderActions';
 import UpgradePrompt from '@/components/UpgradePrompt';
@@ -423,7 +425,7 @@ export default function MarketplacePage() {
     } finally {
       setLoading(false);
     }
-  }, [range, selectedConnectionId, selectedPlatform]);
+  }, [range, selectedConnectionId, selectedPlatform, setCostDrafts]);
 
   const loadOrders = useCallback(async () => {
     setOrdersLoading(true);
@@ -1956,59 +1958,68 @@ export default function MarketplacePage() {
           ) : <EmptyState title="Belum ada produk" copy="Sinkronkan katalog toko untuk mengatur HPP setiap SKU." />}
         </div>
       ) : tab === 'ads' ? (
-        <div className="glass-card-static marketplace-table-card">
-          <div className="marketplace-section-heading"><div><h2>Analisis iklan</h2><p>Metrik mengikuti atribusi resmi dari platform iklan.</p></div></div>
-          {overview?.campaigns.length ? (
-            <div className="marketplace-table-wrap">
-              <table className="data-table marketplace-ads-table">
-                <thead><tr><th>Kampanye</th><th>Toko</th><th>Spend</th><th>Penjualan</th><th>ROAS</th><th>ACOS</th></tr></thead>
-                <tbody>{overview.campaigns.map((campaign) => (
-                  <tr key={campaign.id}>
-                    <td data-label="Kampanye"><strong>{campaign.name}</strong><small><span className={`badge ${statusClass(campaign.status)}`}>{campaign.status}</span></small></td>
-                    <td data-label="Toko">{platformLabel(campaign.platform)}<small>{campaign.shopName}</small></td>
-                    <td className="currency" data-label="Spend">{formatCurrency(campaign.spend)}</td>
-                    <td className="currency" data-label="Penjualan">{formatCurrency(campaign.attributedSales)}</td>
-                    <td data-label="ROAS">{campaign.roas?.toFixed(2) ?? '—'}x</td>
-                    <td data-label="ACOS">{campaign.acosPercent?.toFixed(1) ?? '—'}%</td>
-                  </tr>
-                ))}</tbody>
-              </table>
-            </div>
-          ) : <EmptyState title="Belum ada data iklan" copy="Scope Ads memerlukan persetujuan terpisah dari Shopee atau TikTok API for Business." />}
-        </div>
+        <>
+          <AdsIntegrationPanel shopeeAvailable={canUseShopee} />
+          <div className="glass-card-static marketplace-table-card">
+            <div className="marketplace-section-heading"><div><h2>Analisis iklan</h2><p>Metrik mengikuti atribusi resmi dari platform iklan.</p></div></div>
+            {overview?.campaigns.length ? (
+              <div className="marketplace-table-wrap">
+                <table className="data-table marketplace-ads-table">
+                  <thead><tr><th>Kampanye</th><th>Toko</th><th>Spend</th><th>Penjualan</th><th>ROAS</th><th>ACOS</th></tr></thead>
+                  <tbody>{overview.campaigns.map((campaign) => (
+                    <tr key={campaign.id}>
+                      <td data-label="Kampanye"><strong>{campaign.name}</strong><small><span className={`badge ${statusClass(campaign.status)}`}>{campaign.status}</span></small></td>
+                      <td data-label="Toko">{platformLabel(campaign.platform)}<small>{campaign.shopName}</small></td>
+                      <td className="currency" data-label="Spend">{formatCurrency(campaign.spend)}</td>
+                      <td className="currency" data-label="Penjualan">{formatCurrency(campaign.attributedSales)}</td>
+                      <td data-label="ROAS">{campaign.roas?.toFixed(2) ?? '—'}x</td>
+                      <td data-label="ACOS">{campaign.acosPercent?.toFixed(1) ?? '—'}%</td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+              </div>
+            ) : <EmptyState title="Belum ada data iklan" copy="Lihat panduan pada tombol Hubungkan TikTok Ads atau Hubungkan Shopee Ads untuk menyiapkan akses laporan iklan." />}
+          </div>
+        </>
       ) : (
-        <div className="marketplace-integrations-grid">
-          {connections.map((connection) => (
-            <div
-              key={connection.id}
-              className={`glass-card-static marketplace-connection-card ${
-                connection.platform === 'SHOPEE' ? 'shopee' : 'tiktok'
-              }`}
-            >
-              <MarketplacePlatformLogo platform={connection.platform} />
-              <div className="marketplace-connection-copy">
-                <span>{platformLabel(connection.platform)}</span>
-                <h3>{connection.shopName}</h3>
-                <p>{connection.lastOrderSyncAt ? `Sinkron terakhir ${new Date(connection.lastOrderSyncAt).toLocaleString('id-ID')}` : 'Belum pernah disinkronkan'}</p>
-                <small className="marketplace-connection-hint">Gunakan tombol “Sinkronisasi Data” di atas untuk menarik pesanan sesuai rentang tanggal.</small>
-                {connection.lastSyncError ? <small className="marketplace-negative">{connection.lastSyncError}</small> : null}
+        <>
+          <div className="marketplace-section-heading">
+            <div><h2>Koneksi toko</h2><p>Kelola koneksi untuk pesanan, produk, dan keuangan toko.</p></div>
+          </div>
+          <div className="marketplace-integrations-grid">
+            {connections.map((connection) => (
+              <div
+                key={connection.id}
+                className={`glass-card-static marketplace-connection-card ${
+                  connection.platform === 'SHOPEE' ? 'shopee' : 'tiktok'
+                }`}
+              >
+                <MarketplacePlatformLogo platform={connection.platform} />
+                <div className="marketplace-connection-copy">
+                  <span>{platformLabel(connection.platform)}</span>
+                  <h3>{connection.shopName}</h3>
+                  <p>{connection.lastOrderSyncAt ? `Sinkron terakhir ${new Date(connection.lastOrderSyncAt).toLocaleString('id-ID')}` : 'Belum pernah disinkronkan'}</p>
+                  <small className="marketplace-connection-hint">Gunakan tombol “Sinkronisasi Data” di atas untuk menarik pesanan sesuai rentang tanggal.</small>
+                  {connection.lastSyncError ? <small className="marketplace-negative">{connection.lastSyncError}</small> : null}
+                </div>
+                <span className={`badge ${statusClass(connection.status)}`}>{statusLabel(connection.status)}</span>
+                <div className="marketplace-connection-actions">
+                  <button className="btn btn-ghost btn-sm" onClick={() => disconnect(connection)} disabled={busy === `disconnect-${connection.id}`}><Unlink size={15} /> Putuskan</button>
+                </div>
               </div>
-              <span className={`badge ${statusClass(connection.status)}`}>{statusLabel(connection.status)}</span>
-              <div className="marketplace-connection-actions">
-                <button className="btn btn-ghost btn-sm" onClick={() => disconnect(connection)} disabled={busy === `disconnect-${connection.id}`}><Unlink size={15} /> Putuskan</button>
-              </div>
-            </div>
-          ))}
-          <ConnectCard
-            platform="shopee"
-            title="Shopee Seller Center"
-            copy={canUseShopee
-              ? 'Hubungkan akun Shopee untuk menyinkronkan pesanan, produk, dan keuangan.'
-              : 'Integrasi Shopee sedang dalam pengembangan.'}
-            comingSoon={!canUseShopee}
-          />
-          <ConnectCard platform="tiktok_shop" title="TikTok Shop" copy="Pesanan, finance/settlement, produk, dan Shop Ads. Aktifkan scope Product, Order, dan Finance di Partner Center." />
-        </div>
+            ))}
+            <ConnectCard
+              platform="shopee"
+              title="Shopee Seller Center"
+              copy={canUseShopee
+                ? 'Hubungkan akun Shopee untuk menyinkronkan pesanan, produk, dan keuangan.'
+                : 'Integrasi Shopee sedang dalam pengembangan.'}
+              comingSoon={!canUseShopee}
+            />
+            <ConnectCard platform="tiktok_shop" title="TikTok Shop" copy="Hubungkan toko TikTok Shop untuk menyinkronkan pesanan, produk, biaya marketplace, dan pencairan dana." />
+          </div>
+          <AdsIntegrationPanel shopeeAvailable={canUseShopee} />
+        </>
       )}
 
       {syncLoading ? (
@@ -2304,38 +2315,5 @@ function ConnectCard({
         </a>
       )}
     </div>
-  );
-}
-
-function MarketplacePlatformLogo({
-  platform,
-  compact = false,
-}: {
-  platform: Platform | string;
-  compact?: boolean;
-}) {
-  const isShopee = platform === 'SHOPEE' || platform === 'shopee';
-  const label = isShopee ? 'Shopee' : 'TikTok Shop';
-
-  return (
-    <span
-      className={`marketplace-platform-logo ${isShopee ? 'shopee' : 'tiktok'}${compact ? ' is-compact' : ''}`}
-      role="img"
-      aria-label={`Logo ${label}`}
-    >
-      {isShopee ? (
-        <svg viewBox="0 0 48 48" aria-hidden="true">
-          <path d="M12 16.5h24l2.5 22.1a3 3 0 0 1-3 3.4h-23a3 3 0 0 1-3-3.4L12 16.5Z" fill="#EE4D2D" />
-          <path d="M18.5 17v-2.4a5.5 5.5 0 0 1 11 0V17" fill="none" stroke="#EE4D2D" strokeWidth="3.2" strokeLinecap="round" />
-          <text x="24" y="33.5" textAnchor="middle" fill="#fff" fontFamily="Arial, sans-serif" fontSize="17" fontWeight="800">S</text>
-        </svg>
-      ) : (
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-2.88 2.5 2.89 2.89 0 0 1-2.89-2.89 2.89 2.89 0 0 1 2.89-2.89c.28 0 .54.04.79.1v-3.5a6.37 6.37 0 0 0-.79-.05A6.34 6.34 0 0 0 3.16 15.7a6.34 6.34 0 0 0 6.34 6.34 6.34 6.34 0 0 0 6.34-6.34V8.73a8.19 8.19 0 0 0 4.76 1.52V6.79a4.84 4.84 0 0 1-1.01-.1Z" fill="#25F4EE" transform="translate(-0.65 0.65)" />
-          <path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-2.88 2.5 2.89 2.89 0 0 1-2.89-2.89 2.89 2.89 0 0 1 2.89-2.89c.28 0 .54.04.79.1v-3.5a6.37 6.37 0 0 0-.79-.05A6.34 6.34 0 0 0 3.16 15.7a6.34 6.34 0 0 0 6.34 6.34 6.34 6.34 0 0 0 6.34-6.34V8.73a8.19 8.19 0 0 0 4.76 1.52V6.79a4.84 4.84 0 0 1-1.01-.1Z" fill="#FE2C55" transform="translate(0.65 -0.25)" />
-          <path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-2.88 2.5 2.89 2.89 0 0 1-2.89-2.89 2.89 2.89 0 0 1 2.89-2.89c.28 0 .54.04.79.1v-3.5a6.37 6.37 0 0 0-.79-.05A6.34 6.34 0 0 0 3.16 15.7a6.34 6.34 0 0 0 6.34 6.34 6.34 6.34 0 0 0 6.34-6.34V8.73a8.19 8.19 0 0 0 4.76 1.52V6.79a4.84 4.84 0 0 1-1.01-.1Z" fill="#111827" />
-        </svg>
-      )}
-    </span>
   );
 }

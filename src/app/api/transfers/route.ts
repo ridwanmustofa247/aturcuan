@@ -40,6 +40,7 @@ export async function POST(req: Request) {
       userId,
       date: body.date,
       amount: Number(body.amount),
+      adminFee: Number(body.adminFee ?? 0),
       description: body.description,
       fromAccountId: body.fromAccountId,
       toAccountId: body.toAccountId,
@@ -66,11 +67,12 @@ export async function POST(req: Request) {
       resourceId: result.value.id,
       title: 'Transfer antar rekening dibuat',
       description: result.value.description,
-      amount: -result.value.amount,
+      amount: -(result.value.amount + result.value.adminFee),
       metadata: {
         fromAccountName: result.value.fromAccount?.name,
         fromAllocationCategoryName: result.value.fromAllocationCategory?.name,
         toAccountName: result.value.toAccount?.name,
+        adminFee: result.value.adminFee,
       },
     });
     return NextResponse.json(result.value, { status: 201 });

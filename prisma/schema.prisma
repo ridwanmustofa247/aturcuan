@@ -715,6 +715,7 @@ model AccountTransfer {
   id                    String   @id @default(cuid())
   date                  DateTime
   amount                Float
+  adminFee              Float    @default(0)
   description           String
   fromAccountId         String
   toAccountId           String
@@ -730,6 +731,7 @@ model AccountTransfer {
   fromAccount           Account  @relation("FromAccount", fields: [fromAccountId], references: [id])
   toAccount             Account  @relation("ToAccount", fields: [toAccountId], references: [id])
   fromAllocationCategory AllocationCategory? @relation("TransferSourcePocket", fields: [fromAllocationCategoryId], references: [id], onDelete: SetNull)
+  adminFeeTransaction   Transaction? @relation("TransferAdminFee")
   company               Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   pocketAdvanceFunding  PocketAdvance?          @relation("PocketAdvanceFundingTransfer")
   pocketAdvanceReversal PocketAdvance?          @relation("PocketAdvanceReversalTransfer")
@@ -818,6 +820,7 @@ model Transaction {
   companyId            String
   createdById          String
   createdAt            DateTime              @default(now())
+  transferAdminFeeForId String?               @unique
   category             Category              @relation(fields: [categoryId], references: [id])
   account              Account?              @relation(fields: [accountId], references: [id])
   allocationCategory   AllocationCategory?   @relation(fields: [allocationCategoryId], references: [id], onDelete: SetNull)
@@ -828,6 +831,7 @@ model Transaction {
   debtAsOpening        Debt?                 @relation("DebtOpeningTransaction")
   payrollItem          PayrollItem?
   invoicePayment       InvoicePayment?
+  transferAdminFeeFor  AccountTransfer?       @relation("TransferAdminFee", fields: [transferAdminFeeForId], references: [id], onDelete: Cascade)
 }
 
 /// Marks the one-time cutover from legacy monthly transfer inference.

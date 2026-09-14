@@ -37,6 +37,7 @@ export async function GET(request: Request) {
         include: {
           category: { select: { name: true, color: true } },
           account: { select: { name: true } },
+          transferAdminFeeFor: { select: { id: true } },
         },
       }),
       prisma.accountTransfer.findMany({
@@ -104,7 +105,10 @@ export async function GET(request: Request) {
     );
 
     const transactionItems = transactions
-      .filter((transaction) => !loggedResourceKeys.has('TRANSACTION:' + transaction.id))
+      .filter(
+        (transaction) =>
+          !transaction.transferAdminFeeFor && !loggedResourceKeys.has('TRANSACTION:' + transaction.id)
+      )
       .map((transaction) => ({
         id: `transaction:${transaction.id}`,
         kind: (transaction.type === 'INCOME' ? 'INCOME' : 'EXPENSE') as ActivityKind,
@@ -135,7 +139,7 @@ export async function GET(request: Request) {
         kind: 'TRANSFER' as ActivityKind,
         title: 'Transfer antar rekening',
         description: transfer.description,
-        amount: -transfer.amount,
+        amount: -(transfer.amount + transfer.adminFee),
         activityAt: transfer.createdAt.toISOString(),
         transactionDate: transfer.date.toISOString(),
         categoryName: null,

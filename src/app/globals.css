@@ -13254,6 +13254,81 @@ select option:checked {
   height: 7px;
 }
 
+.transfer-fee-label-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.transfer-fee-label-row > span,
+.transfer-fee-help {
+  margin: 0.35rem 0 0;
+  color: var(--text-secondary);
+  font-size: 0.73rem;
+  line-height: 1.45;
+}
+
+.transfer-fee-label-row > span {
+  margin: 0;
+  color: var(--amber);
+  font-weight: 700;
+}
+
+.transfer-debit-summary {
+  display: grid;
+  gap: 0.45rem;
+  margin: -0.2rem 0 1rem;
+  padding: 0.8rem 0.9rem;
+  border: 1px solid color-mix(in srgb, var(--amber) 30%, var(--border));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--amber-bg) 52%, var(--bg-secondary));
+}
+
+.transfer-debit-summary-row,
+.transfer-debit-summary-total {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+}
+
+.transfer-debit-summary-row strong,
+.transfer-debit-summary-total strong {
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.transfer-debit-summary-total {
+  margin-top: 0.15rem;
+  padding-top: 0.6rem;
+  border-top: 1px dashed color-mix(in srgb, var(--amber) 38%, var(--border));
+  color: var(--text-primary);
+  font-weight: 750;
+}
+
+.transfer-debit-summary-total strong {
+  color: var(--amber);
+  font-size: 0.94rem;
+}
+
+.transfer-fee-history {
+  display: grid;
+  gap: 0.08rem;
+  margin-top: 0.22rem;
+  color: var(--amber);
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+
+.transfer-fee-history small {
+  color: var(--text-secondary);
+  font-size: 0.68rem;
+  font-weight: 600;
+}
+
 @media (max-width: 1024px) {
   .accounts-content-grid {
     grid-template-columns: 1fr;
@@ -14802,6 +14877,12 @@ select option:checked {
   .marketplace-sync-summary-kpis,
   .marketplace-sync-summary-resources {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .transfer-fee-label-row {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 0.18rem;
   }
 }
 

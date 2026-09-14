@@ -6,6 +6,7 @@ import { prisma } from '@/lib/prisma';
 import { requireSensitiveAccessForUser } from '@/lib/two-factor';
 import { removeLedgerForTransaction, syncLedgerForTransaction } from '@/lib/allocation-pockets';
 import { computeDebtStatus, debtPayableAmount, resyncInstallmentsFromPayments } from '@/lib/debts';
+import { ensureTransferFeeCategory } from '@/lib/transfers';
 import { writeWorkspaceActivity } from '@/lib/workspace-activity';
 
 type JsonObject = Record<string, unknown>;
@@ -272,11 +273,18 @@ async function restoreResource(
     }
 
     const recommendationDetails = jsonInput(snapshot.recommendationDetails);
-    await db.accountTransfer.create({
+    const adminFee =
+      snapshot.adminFee === null || snapshot.adminFee === undefined
+        ? 0
+        : numberValue(snapshot.adminFee, 'adminFee');
+    if (adminFee < 0) throw new RestoreFailure('Snapshot adminFee tidak valid');
+
+    const restoredTransfer = await db.accountTransfer.create({
       data: {
         id,
         date: dateValue(snapshot.date, 'date'),
         amount: numberValue(snapshot.amount, 'amount'),
+        adminFee,
         description: stringValue(snapshot.description, 'description'),
         fromAccountId,
         fromAllocationCategoryId,
@@ -292,9 +300,27 @@ async function restoreResource(
         ...(recommendationDetails ? { recommendationDetails } : {}),
       },
     });
+    if (adminFee > 0) {
+      const feeCategory = await ensureTransferFeeCategory(db, companyId);
+      const feeTransaction = await db.transaction.create({
+        data: {
+          date: restoredTransfer.date,
+          amount: adminFee,
+          description: `Biaya admin transfer ${restoredTransfer.description}`,
+          type: 'EXPENSE',
+          categoryId: feeCategory.id,
+          accountId: restoredTransfer.fromAccountId,
+          allocationCategoryId: restoredTransfer.fromAllocationCategoryId,
+          companyId,
+          createdById: restoredTransfer.createdById,
+          transferAdminFeeForId: restoredTransfer.id,
+        },
+      });
+      await syncLedgerForTransaction(db, feeTransaction);
+    }
     return {
       description: stringValue(snapshot.description, 'description'),
-      amount: -numberValue(snapshot.amount, 'amount'),
+      amount: -(numberValue(snapshot.amount, 'amount') + adminFee),
     };
   }
 

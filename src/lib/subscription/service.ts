@@ -34,6 +34,7 @@ export async function countMonthlyTransactions(companyId: string): Promise<numbe
     where: {
       companyId,
       date: { gte: startOfMonth(now), lte: endOfMonth(now) },
+      transferAdminFeeForId: null,
     },
   });
 }

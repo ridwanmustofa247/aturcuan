@@ -24,6 +24,7 @@ export async function GET(req: Request) {
     const month = searchParams.get('month'); // YYYY-MM
 
     const whereClause: Record<string, unknown> = { companyId };
+    whereClause.transferAdminFeeForId = null;
 
     if (type) whereClause.type = type;
     if (categoryId) whereClause.categoryId = categoryId;

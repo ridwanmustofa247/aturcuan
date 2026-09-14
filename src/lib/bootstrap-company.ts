@@ -6,6 +6,8 @@ import {
 } from '@/lib/subscription/service';
 import { resolveEffectivePlan } from '@/lib/subscription/trial';
 
+export const TRANSFER_FEE_CATEGORY = { name: 'Biaya Transfer', type: 'EXPENSE', icon: 'ArrowLeftRight', color: '#f59e0b' };
+
 const DEFAULT_EXPENSE_CATEGORIES = [
   { name: 'Makan & Minum', type: 'EXPENSE', icon: 'UtensilsCrossed', color: '#f97316' },
   { name: 'Belanja / Kebutuhan', type: 'EXPENSE', icon: 'ShoppingCart', color: '#a855f7' },
@@ -18,6 +20,7 @@ const DEFAULT_EXPENSE_CATEGORIES = [
   { name: 'Kesehatan', type: 'EXPENSE', icon: 'HeartPulse', color: '#ef4444' },
   { name: 'Lain-lain', type: 'EXPENSE', icon: 'MoreHorizontal', color: '#6b7280' },
   { name: 'Operasional Usaha', type: 'EXPENSE', icon: 'Building2', color: '#2563eb' },
+  TRANSFER_FEE_CATEGORY,
 ];
 
 export const UNALLOCATED_POCKET_NAME = 'Belum Dialokasikan';

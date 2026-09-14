@@ -93,7 +93,7 @@ export async function handleReadCommand(
 
   if (parsed.intent === 'recent_transactions') {
     const rows = await prisma.transaction.findMany({
-      where: { companyId: actor.companyId },
+      where: { companyId: actor.companyId, transferAdminFeeForId: null },
       include: { account: true, category: true },
       orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
       take: 10,
@@ -118,7 +118,7 @@ export async function handleReadCommand(
     return `Transfer terakhir:\n${rows
       .map(
         (row) =>
-          `• [${shortId(row.id)}] ${format(row.date, 'dd/MM')} ${formatRp(row.amount)} ${row.fromAccount.name} → ${row.toAccount.name}`
+          `• [${shortId(row.id)}] ${format(row.date, 'dd/MM')} ${formatRp(row.amount)} ${row.fromAccount.name} → ${row.toAccount.name}${row.adminFee > 0 ? ` (biaya ${formatRp(row.adminFee)})` : ''}`
       )
       .join('\n')}`;
   }
@@ -528,8 +528,12 @@ export async function executeCoreAction(
   if (action.kind === 'update_transaction') {
     const existing = await prisma.transaction.findFirst({
       where: { id: action.transactionId, companyId: actor.companyId },
+      include: { transferAdminFeeFor: { select: { id: true } } },
     });
     if (!existing) return { ok: false, reply: 'Transaksi tidak ditemukan.' };
+    if (existing.transferAdminFeeFor) {
+      return { ok: false, reply: 'Biaya admin hanya dapat diubah dari transfer terkait.' };
+    }
     if (!existing.accountId) return { ok: false, reply: 'Transaksi tidak memiliki rekening.' };
     const [accountLock, categoryLock] = await Promise.all([
       requireAccountWritable(actor.companyId, existing.accountId),
@@ -559,8 +563,12 @@ export async function executeCoreAction(
   if (action.kind === 'delete_transaction') {
     const existing = await prisma.transaction.findFirst({
       where: { id: action.transactionId, companyId: actor.companyId },
+      include: { transferAdminFeeFor: { select: { id: true } } },
     });
     if (!existing) return { ok: false, reply: 'Transaksi tidak ditemukan.' };
+    if (existing.transferAdminFeeFor) {
+      return { ok: false, reply: 'Biaya admin hanya dapat dihapus dari transfer terkait.' };
+    }
     if (existing.accountId) {
       const lock = await requireAccountWritable(actor.companyId, existing.accountId);
       if (lock) return { ok: false, reply: lock.message };

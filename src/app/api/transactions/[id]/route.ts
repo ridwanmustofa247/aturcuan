@@ -40,11 +40,20 @@ export async function PUT(
 
     const existing = await prisma.transaction.findFirst({
       where: { id, companyId },
-      include: { incomeAllocationPlan: { select: { mode: true } } },
+      include: {
+        incomeAllocationPlan: { select: { mode: true } },
+        transferAdminFeeFor: { select: { id: true } },
+      },
     });
 
     if (!existing) {
       return NextResponse.json({ error: 'Transaksi tidak ditemukan' }, { status: 404 });
+    }
+    if (existing.transferAdminFeeFor) {
+      return NextResponse.json(
+        { error: 'Biaya admin hanya dapat diubah dari transfer terkait' },
+        { status: 409 }
+      );
     }
 
     const nextAccountId = accountId || existing.accountId;
@@ -164,11 +173,20 @@ export async function DELETE(
 
     const existing = await prisma.transaction.findFirst({
       where: { id, companyId },
-      include: { incomeAllocationPlan: { select: { mode: true } } },
+      include: {
+        incomeAllocationPlan: { select: { mode: true } },
+        transferAdminFeeFor: { select: { id: true } },
+      },
     });
 
     if (!existing) {
       return NextResponse.json({ error: 'Transaksi tidak ditemukan' }, { status: 404 });
+    }
+    if (existing.transferAdminFeeFor) {
+      return NextResponse.json(
+        { error: 'Biaya admin hanya dapat dihapus dari transfer terkait' },
+        { status: 409 }
+      );
     }
 
     await prisma.$transaction(async (db) => {

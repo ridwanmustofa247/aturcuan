@@ -63,6 +63,7 @@ interface Transfer {
   id: string;
   date: string;
   amount: number;
+  adminFee: number;
   description: string;
   fromAccount: { id: string; name: string; color: string };
   toAccount: { id: string; name: string; color: string };
@@ -209,6 +210,7 @@ export default function AccountsView({
     fromAllocationCategoryId: "",
     toAccountId: "",
     amount: "",
+    adminFee: "",
     description: "",
     recommendationId: "",
   });
@@ -297,6 +299,9 @@ export default function AccountsView({
   const selectedTransferSourcePocket = transferSourcePockets.find(
     (pocket) => pocket.id === transferForm.fromAllocationCategoryId,
   );
+  const transferAmount = Number(transferForm.amount) || 0;
+  const transferAdminFee = Number(transferForm.adminFee) || 0;
+  const transferTotalDebit = transferAmount + transferAdminFee;
 
   const ungroupedAccounts = accounts.filter((a) => !a.accountGroupId);
   const groupsWithBalances = groups.map((g) => {
@@ -325,6 +330,7 @@ export default function AccountsView({
       toAccountId: prefills?.toAccountId || "",
       amount:
         prefills?.amount != null ? String(Math.round(prefills.amount)) : "",
+      adminFee: "",
       description: prefills?.description || "",
       recommendationId: prefills?.recommendationId || "",
     });
@@ -470,13 +476,15 @@ export default function AccountsView({
 
     const fromAcc = accounts.find((a) => a.id === transferForm.fromAccountId);
     const amount = parseFloat(transferForm.amount);
+    const adminFee = parseFloat(transferForm.adminFee || "0");
     if (
       fromAcc &&
       Number.isFinite(amount) &&
-      Math.round(amount) > Math.round(fromAcc.balance)
+      Number.isFinite(adminFee) &&
+      Math.round(amount + adminFee) > Math.round(fromAcc.balance)
     ) {
       alert(
-        `Jumlah transfer melebihi saldo ${fromAcc.name} (${formatCurrency(fromAcc.balance)})`,
+        `Total transfer dan biaya admin melebihi saldo ${fromAcc.name} (${formatCurrency(fromAcc.balance)})`,
       );
       return;
     }
@@ -495,6 +503,7 @@ export default function AccountsView({
           fromAllocationCategoryId: "",
           toAccountId: "",
           amount: "",
+          adminFee: "",
           description: "",
           recommendationId: "",
         });
@@ -554,7 +563,9 @@ export default function AccountsView({
   };
 
   const handleDeleteTransfer = async (id: string) => {
-    if (!confirm("Hapus transfer ini? Saldo rekening akan disesuaikan."))
+    if (
+      !confirm("Hapus transfer ini? Saldo dan biaya admin terkait akan disesuaikan.")
+    )
       return;
     try {
       const res = await guardedFetch(`/api/transfers/${id}`, {
@@ -1532,7 +1543,15 @@ export default function AccountsView({
                       style={{ textAlign: "right", fontWeight: 600 }}
                       className="currency"
                     >
-                      {formatCurrency(t.amount)}
+                      <strong>{formatCurrency(t.amount)}</strong>
+                      {t.adminFee > 0 ? (
+                        <span className="transfer-fee-history">
+                          + {formatCurrency(t.adminFee)} biaya
+                          <small>
+                            Total debit {formatCurrency(t.amount + t.adminFee)}
+                          </small>
+                        </span>
+                      ) : null}
                     </td>
                     <td>
                       <button
@@ -1894,7 +1913,8 @@ export default function AccountsView({
                               {formatCurrency(
                                 selectedTransferSourcePocket.pocketBalance,
                               )}
-                              . Nominal transfer dipotong dari kantong ini.
+                              . Nominal transfer dan biaya admin dipotong dari
+                              kantong ini.
                             </small>
                           </span>
                         </>
@@ -1963,6 +1983,42 @@ export default function AccountsView({
                       );
                     })()}
                 </div>
+                <div className="form-group">
+                  <div className="transfer-fee-label-row">
+                    <label className="form-label" htmlFor="transfer-admin-fee">
+                      Biaya admin (opsional)
+                    </label>
+                    <span>Tercatat sebagai pengeluaran</span>
+                  </div>
+                  <CurrencyInput
+                    id="transfer-admin-fee"
+                    className="form-input"
+                    value={transferForm.adminFee}
+                    onValueChange={(adminFee) =>
+                      setTransferForm({ ...transferForm, adminFee })
+                    }
+                    placeholder="0"
+                  />
+                  <p className="transfer-fee-help">
+                    Biaya dicatat otomatis pada kategori <strong>Biaya Transfer</strong>.
+                  </p>
+                </div>
+                {(transferAmount > 0 || transferAdminFee > 0) && (
+                  <div className="transfer-debit-summary" role="status">
+                    <div className="transfer-debit-summary-row">
+                      <span>Masuk ke rekening tujuan</span>
+                      <strong>{formatCurrency(transferAmount)}</strong>
+                    </div>
+                    <div className="transfer-debit-summary-row">
+                      <span>Biaya admin</span>
+                      <strong>{formatCurrency(transferAdminFee)}</strong>
+                    </div>
+                    <div className="transfer-debit-summary-total">
+                      <span>Total didebit dari rekening asal</span>
+                      <strong>{formatCurrency(transferTotalDebit)}</strong>
+                    </div>
+                  </div>
+                )}
                 <div className="form-group">
                   <label className="form-label">Keterangan</label>
                   <input
